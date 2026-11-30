@@ -4,38 +4,29 @@ import releaseHistory from "./release-history.json";
 export const dynamic = "force-dynamic";
 
 const releaseNotes = [
-  "The app now displays the installed marketing version and Android build code on the welcome screen and in Settings, including clear forward-update and rollback messaging.",
-  "Customer Lookup no-match results now show a clear red explanation instead of an ambiguous empty result.",
-  "The Check In bulk action is labeled Move all into In-Transit and explains when no eligible shipments are available.",
-  "Duplicate Camera ready feedback was removed from the main screen; compact scanner and consolidation dialogs keep the Report control at the top.",
-  "The Check In data reload control is now labeled Reload list so it is clearly separate from the global Refresh action that clears the active stage and manual entry.",
-  "Customer Lookup and Send to Ferry are available only inside the Admin tools menu; they no longer appear on every workflow stage.",
-  "Ferry destinations load when the Admin Send to Ferry tool opens, with continuous scan/manual-entry support for the selected dispatch batch.",
-  "Send to Ferry reads the newly created unloaded container and clearly reports when no eligible shipments exist for the selected destination.",
-  "Customer Lookup opens a dedicated Box History dialog when a tracking number is selected, including shipment history and billing totals.",
-  "Scans with an invalid, unknown, duplicate, or wrong-stage label show a clear error or warning with guidance; no status change is made.",
-  "The scanner now keeps scanned shipment details in a temporary dialog until Close or the next scan, and the camera/report controls use compact layouts.",
-  "The mobile Admin tools now return readable JSON errors instead of exposing a JSON parse error when the server responds with an error.",
-  "The Updates screen reads the complete server-published release history, including the last two mobile releases.",
-  "A new sign-in on another phone replaces the previous scanner session for that account. The older phone is signed out on its next API request.",
-  "When a newer version is available, sign-in shows a clear New version available popup asking the operator to update.",
-  "Client Pickup now has a dedicated customer search screen with separate Last name, Account number, and First name fields, clear controls, match count, and customer results.",
-  "Ferry-dispatched shipments remain visible while awaiting booking; a real booking number completes pickup, while NO does not.",
-  "Mobile TypeScript checks and 44 automated tests passed; physical-device acceptance testing remains required.",
+  "Receiving duplicate scans now use the distinct red scan-error banner, double error beat, and error haptic feedback instead of a generic dialog.",
+  "Container Unloading now automatically moves an eligible In Transit shipment to Unloaded after the scan and shows a success banner so scanning can continue immediately.",
+  "Scanning a shipment that is already Unloaded opens its shipment details for review; successful unload scans do not open the detail dialog.",
+  "The unnecessary workflow-action/status panel was removed from beneath Shipment Details while shipment information, internal notes, and scanning controls remain available.",
+  "Unknown, invalid, duplicate, and wrong-stage scans continue to use clear red error or warning feedback without making an unsafe status change.",
+  "The Android release is signed with the existing compatible Caribex update certificate so it can install over the previous app build.",
+  "The Updates screen reads these server-published notes and the complete release history from the updater endpoint.",
+  "Mobile TypeScript checks and 45 automated tests passed; physical-device acceptance testing remains required.",
 ];
 
 export async function GET() {
   return NextResponse.json(
     {
       app: "Caribex Warehouse Management",
-      version: "1.2.53",
-      version_code: 1273,
-      apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/lZAaxKKcAwVPtSqU.apk",
-      filename: "Caribex-Warehouse-Management-1.2.53.apk",
-      apk_sha256: "b3ebfa254bbecbd69c1c4dedcee9b79ae425e01baf4792ef2c7aa08a1dd1b5fd",
+      version: "1.2.54",
+      version_code: 1274,
+      apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/uIoUKsvTZDzCvwmm.apk",
+      filename: "Caribex-Warehouse-Management-1.2.54.apk",
+      apk_sha256: "3cfed3f03f905bca687d0e7175edb156a380bf813ad6c5f93ec990ed00e6b9f9",
       release_notes: releaseNotes,
       release_history: [
-        { version: "1.2.53", version_code: 1273, release_notes: releaseNotes },
+        { version: "1.2.54", version_code: 1274, release_notes: releaseNotes },
+        { version: "1.2.53", version_code: 1273, release_notes: ["Previous Android release before the 1.2.54 scan-feedback and unloading workflow improvements."] },
         { version: "1.2.52", version_code: 1269, release_notes: releaseNotes },
         { version: "1.2.51", version_code: 1264, release_notes: releaseNotes },
         { version: "1.2.50", version_code: 1262, release_notes: releaseNotes },
