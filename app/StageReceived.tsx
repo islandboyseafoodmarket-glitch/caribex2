@@ -158,9 +158,9 @@ const StageReceived: React.FC<StageReceivedProps> = ({
     resetForm();
   };
 
-  const applyDetectedTracking = (rawValue: string) => {
-    const text = rawValue.trim();
-    if (!text) return;
+	  const applyDetectedTracking = (rawValue: string) => {
+	    const text = rawValue.trim();
+	    if (!text) return;
 
     const info = detectCarrier(text);
     const carrierMap: Record<string, string> = {
@@ -171,10 +171,11 @@ const StageReceived: React.FC<StageReceivedProps> = ({
       amazon: "Amazon logistics",
       shein: "SheIn",
       speedx: "SpeedX",
-      swiftx: "SwiftX",
-      yanwen: "Yanwen Express",
-      gofo: "GOFO Express",
-    };
+	      swiftx: "SwiftX",
+	      yanwen: "Yanwen Express",
+	      gofo: "GOFO Express",
+	      caribex: "Caribex",
+	    };
 
     setBarcode(info.trackingNumber);
     setTracking(info.trackingNumber);
@@ -241,7 +242,7 @@ const StageReceived: React.FC<StageReceivedProps> = ({
           const text = decodedText.trim();
           if (!text) return;
 
-          applyDetectedTracking(text);
+	          applyDetectedTracking(text);
 
           console.log(
             "Detected Carrier:",
@@ -826,6 +827,7 @@ const StageReceived: React.FC<StageReceivedProps> = ({
                           if (value) {
                             setTracking(value);
                             setBarcode(value);
+                            setCarrier("Caribex");
                           }
                           setIsCaribexScannerOpen(false);
                         }}
@@ -852,6 +854,7 @@ const StageReceived: React.FC<StageReceivedProps> = ({
                     <option value="SpeedX">SpeedX</option>
                     <option value="Yanwen Express">Yanwen Express</option>
                     <option value="GOFO Express">GOFO Express</option>
+                    <option value="Caribex">Caribex</option>
                     <option value="SheIn">SheIn</option>
                     <option value="FedEx">FedEx</option>
                     <option value="DHL">DHL</option>

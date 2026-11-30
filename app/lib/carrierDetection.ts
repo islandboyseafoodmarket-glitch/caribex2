@@ -1,4 +1,4 @@
-export type CarrierType = "fedex" | "ups" | "dhl" | "usps" | "amazon" | "shein" | "speedx" | "swiftx" | "yanwen" | "gofo" | "unknown";
+export type CarrierType = "fedex" | "ups" | "dhl" | "usps" | "amazon" | "shein" | "speedx" | "swiftx" | "yanwen" | "gofo" | "caribex" | "unknown";
 
 export interface CarrierInfo {
   carrier: CarrierType;
@@ -80,6 +80,14 @@ export function detectCarrier(barcode: string): CarrierInfo {
   // Scanners may return the whole label text, including spaces, hyphens,
   // or text such as "UPS GROUND TRACKING #:" around the actual number.
   const cleanBarcode = rawBarcode.toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+  // Caribex-generated manual labels use the stable 5-digit-2026-Caribex
+  // tracking format. Preserve the printed value because it is also the
+  // database lookup key and should display exactly as printed.
+  const caribexManualLabel = rawBarcode.toUpperCase().match(/^\d{5}-2026-CARIBEX$/);
+  if (caribexManualLabel) {
+    return { carrier: "caribex", trackingNumber: caribexManualLabel[0], confidence: 100 };
+  }
 
   // UPS: extract the standard 1Z format even when it is embedded in label text.
   const upsMatch = cleanBarcode.match(/1Z[A-Z0-9]{16}/);
@@ -192,6 +200,7 @@ export function validateTrackingNumber(carrier: CarrierType, trackingNumber: str
     swiftx: /^SWX[A-Z0-9]{10,}$/,
     yanwen: /^YW[A-Z0-9]{10,}$/,
     gofo: /^GFUS[A-Z0-9]{10,}$/,
+    caribex: /^\d{5}-?2026-?CARIBEX$/,
     unknown: /^.+$/,
   };
 
@@ -209,4 +218,5 @@ export const CARRIER_LABELS: Record<Exclude<CarrierType, "unknown">, string> = {
   fedex: "FedEx",
   dhl: "DHL",
   usps: "USPS",
+  caribex: "Caribex",
 };

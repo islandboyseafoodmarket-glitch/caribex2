@@ -2,6 +2,11 @@ import { NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { CHECK_IN_STAGE_QUERY, RECEIVING_STAGE_QUERY } from "@/lib/shipping-rules";
 import { calculateWorkflowBilling } from "@/lib/workflow-billing";
+import { formatCustomerName } from "@/lib/customer-format";
+
+function escapeHtml(value: unknown) {
+  return String(value ?? "").replace(/[&<>'"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" })[character] || character);
+}
 
 export const dynamic = "force-dynamic";
 
@@ -52,6 +57,10 @@ function normalizeUspsTracking(tracking: string) {
   // Preserve it exactly; routing prefixes are removed by carrier detection
   // before this API is called, not by shortening a valid 20/22-digit number.
   return value;
+}
+
+function isCaribexManualTracking(tracking: string) {
+  return /^\d{5}-2026-CARIBEX$/i.test(tracking.trim());
 }
 
 function trackingCandidates(tracking: string, carrier = "") {
@@ -221,8 +230,11 @@ export async function POST(request: Request) {
       : jsonPhotoBase64
         ? [new File([Buffer.from(jsonPhotoBase64, "base64")], String(body.photo_name || "package-photo.jpg"), { type: String(body.photo_type || "image/jpeg") })]
         : [];
-    const carrier = value("carrier").trim();
+    const requestedCarrier = value("carrier").trim();
     const tracking = normalizeUspsTracking(value("tracking"));
+    // Generated staff/admin labels are Caribex shipments, even when an older
+    // mobile client submits an empty or unknown carrier value.
+    const carrier = isCaribexManualTracking(tracking) ? "Caribex" : requestedCarrier;
     const type = value("type") === "BOX" ? "BOX" : value("type") === "PACKAGE" ? "PACKAGE" : "";
     const dimensions = {
       alto: value("alto") === "" ? null : Number(value("alto")),
@@ -316,8 +328,8 @@ export async function POST(request: Request) {
         if (allowanceCustomer?.email && process.env.RESEND_API_KEY) {
           const gradient = level === 75 ? "#2563eb,#60a5fa" : level === 90 ? "#d97706,#fbbf24" : "#b91c1c,#fb7185";
           const subject = level === 100 ? "Caribex: prepaid cubic-foot allowance exceeded" : `Caribex: ${level}% of your prepaid cubic-foot allowance used`;
-          const greeting = allowanceCustomer.nombre ? `Hello ${allowanceCustomer.nombre},` : "Hello,";
-          const html = `<div style="font-family:Arial,sans-serif;color:#17324d"><div style="padding:24px;border-radius:14px;background:linear-gradient(135deg,${gradient});color:#fff"><h2 style="margin:0">Caribex space update</h2><p style="margin-bottom:0">${level === 100 ? "Your prepaid allowance has been exceeded and the new shipment is awaiting Admin review." : `You have used approximately ${level}% of your prepaid cubic-foot allowance.`}</p></div><p>${greeting}</p><p>You have used <strong>${projected.toFixed(2)} cubic feet</strong> of your <strong>${allowance.toFixed(2)} cubic-foot</strong> allowance.</p><p>Please contact Caribex if you want to request additional space.</p></div>`;
+          const greeting = allowanceCustomer.nombre ? `Hello ${escapeHtml(formatCustomerName(allowanceCustomer.nombre))},` : "Hello,";
+          const html = `<div style="font-family:Arial,sans-serif;color:#17324d"><div style="padding:24px;border-radius:14px;background:linear-gradient(135deg,${gradient});color:#fff"><h2 style="margin:0">Caribex space update</h2><p style="margin-bottom:0">${level === 100 ? "Your prepaid allowance has been exceeded. Please contact Caribex before sending additional shipments." : `You have used approximately ${level}% of your prepaid cubic-foot allowance.`}</p></div><p>${greeting}</p><p>You have used <strong>${projected.toFixed(2)} cubic feet</strong> of your <strong>${allowance.toFixed(2)} cubic-foot</strong> allowance.</p><p>Please contact Caribex if you want to request additional space.</p></div>`;
           try {
             await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ from: "info@caribexlogisticsgroup.com", to: allowanceCustomer.email, subject, html }) });
           } catch { /* email is best effort; the notification log remains authoritative */ }
@@ -344,7 +356,9 @@ export async function PATCH(request: Request) {
     if (!id) return NextResponse.json({ error: "Package id is required" }, { status: 400 });
     const customerId = String(body?.customer_id || "").trim() || null;
     const carrier = String(body?.carrier || "").trim();
-    const update = { tracking: normalizeUspsTracking(String(body?.tracking || "")), nombre_paqueteria: carrier, tipo_paquete: body?.type === "BOX" ? "BOX" : "PACKAGE", contenido: String(body?.contents || "").trim() || null, notas: removeUnknownOwnerMarker(String(body?.note || "").trim() || null, customerId), numero_cliente_id: customerId };
+    const updateTracking = normalizeUspsTracking(String(body?.tracking || ""));
+    const updateCarrier = isCaribexManualTracking(updateTracking) ? "Caribex" : carrier;
+    const update = { tracking: updateTracking, nombre_paqueteria: updateCarrier, tipo_paquete: body?.type === "BOX" ? "BOX" : "PACKAGE", contenido: String(body?.contents || "").trim() || null, notas: removeUnknownOwnerMarker(String(body?.note || "").trim() || null, customerId), numero_cliente_id: customerId };
     if (!update.tracking) return NextResponse.json({ error: "Tracking number is required" }, { status: 400 });
     const { data: existingPackage, error: existingPackageError } = await supabase
       .from("paquetes_registro")
