@@ -30,9 +30,9 @@ export async function GET() {
       app: "Caribex Warehouse Management",
       version: "1.2.53",
       version_code: 1273,
-      apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/RckCXCqcBRqbKDqh.apk",
+      apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/lZAaxKKcAwVPtSqU.apk",
       filename: "Caribex-Warehouse-Management-1.2.53.apk",
-      apk_sha256: "5da12c589a19a5385db163ecd867169a0d5075449b2031bf68a2365d4ec8e5e1",
+      apk_sha256: "b3ebfa254bbecbd69c1c4dedcee9b79ae425e01baf4792ef2c7aa08a1dd1b5fd",
       release_notes: releaseNotes,
       release_history: [
         { version: "1.2.53", version_code: 1273, release_notes: releaseNotes },
