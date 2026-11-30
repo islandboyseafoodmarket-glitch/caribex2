@@ -4,7 +4,7 @@ import {
   resolveShipmentContainerLabels,
   type ShipmentCheckinRow,
   type ShipmentContainerLinkRow,
-} from "./shipment-container-labels";
+} from "./shipment-container-labels.ts";
 
 const checkin = (paquete_id: string, parent_box_id: string | null, creado_en: string, id: string): ShipmentCheckinRow => ({
   id,
