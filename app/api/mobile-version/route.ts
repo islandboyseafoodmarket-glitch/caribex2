@@ -74,50 +74,14 @@ export async function GET() {
       rollback_releases: [
         {
           app: "Caribex Warehouse Management",
-          version: "1.2.50",
-          version_code: 1270,
-          apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/LBiuZwZnXeuvmlsj.apk",
-          filename: "Caribex-Warehouse-Management-1.2.50-rollback-code-1270.apk",
-          apk_sha256: "bd0f62b2f2a372c2ef63721f17d1047bf7f1867e0e01ce93488b1d1cbe61f963",
-          release_notes: [
-            "v1.2.50 application payload with Android code 1270 and the existing signing certificate so it can replace v1.2.51/code 1264 without uninstalling.",
-            "This rolls back the phone app only, not the server database. A later forward installation must use Android code greater than 1270.",
-          ],
-        },
-        {
-          app: "Caribex Warehouse Management",
-          version: "1.2.49",
-          version_code: 1271,
-          apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/laSsJPCvVaEhVgow.apk",
-          filename: "Caribex-Warehouse-Management-1.2.49-rollback-code-1271.apk",
-          apk_sha256: "d66d2c3b57bb1b91fbaac9597fcabeec453cc822a5179aa82b1af1f958938389",
-          release_notes: [
-            "v1.2.49 application payload with Android code 1271 and the existing signing certificate for multi-version rollback selection.",
-            "This rolls back the phone app only, not the server database. A later forward installation must use Android code greater than 1271.",
-          ],
-        },
-        {
-          app: "Caribex Warehouse Management",
           version: "1.2.48",
           version_code: 1272,
           apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/IHPcqLnNbpKdpEhc.apk",
           filename: "Caribex-Warehouse-Management-1.2.48-rollback-code-1272.apk",
           apk_sha256: "5d2163682aeb632d010b3b2087dd74d1bae3348f2e82ef1cf411917d50430168",
           release_notes: [
-            "v1.2.48 application payload with Android code 1272 and the existing signing certificate for multi-version rollback selection.",
+            "v1.2.48 is the immediately previous compatible application payload with Android code 1272 and the existing signing certificate.",
             "This rolls back the phone app only, not the server database. A later forward installation must use Android code greater than 1272.",
-          ],
-        },
-        {
-          app: "Caribex Warehouse Management",
-          version: "1.2.40",
-          version_code: 1265,
-          apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/fLVRaeiQSTDERYwo.apk",
-          filename: "Caribex-Warehouse-Management-1.2.40-rollback-code-1265.apk",
-          apk_sha256: "1f12313555b271a527d6c281d8d147490c9a317879c0eb3f0f7bec7de162b535",
-          release_notes: [
-            "v1.2.40 application payload with Android code 1265 and the existing signing certificate so it can replace v1.2.51/code 1264 without uninstalling.",
-            "This rolls back the phone app only, not the server database. A later forward installation must use Android code greater than 1265.",
           ],
         },
       ],
