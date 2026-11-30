@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { formatCustomerName } from "@/lib/customer-format";
 
 export const dynamic = "force-dynamic";
 
@@ -87,7 +88,7 @@ export async function POST(request: Request) {
       if (!linkError && linkData.properties?.action_link) {
         const recoveryLink = new URL(linkData.properties.action_link);
         recoveryLink.searchParams.set("redirect_to", resetUrl);
-        const safeName = escapeHtml(client.nombre || "Customer");
+        const safeName = escapeHtml(formatCustomerName(client.nombre));
         const safeLink = escapeHtml(recoveryLink.toString());
         const html = `<p>Hello ${safeName},</p><p>Use the button below to change your CARIBEX LOGISTICS GROUP portal password.</p><p><a href="${safeLink}" style="display:inline-block;background:#0f4c81;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:700">Change your password</a></p><p>Hola ${safeName},</p><p>Usa el botón para cambiar la contraseña de tu portal de CARIBEX LOGISTICS GROUP.</p><p>This link expires according to your Supabase Auth settings.</p>`;
         await fetch("https://api.resend.com/emails", {

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { calculateWorkflowBilling } from "@/lib/workflow-billing";
 import { parseInvoiceChargeLine } from "@/lib/invoice-pricing";
+import { formatCustomerName } from "@/lib/customer-format";
 
 const RESEND_API_KEY = process.env.RESEND_API_KEY;
 const escapeHtml = (value: string) => value.replace(/[&<>'"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[character] || character));
@@ -308,7 +309,7 @@ export async function POST(request: Request) {
     const invoiceTax = invoiceItems.reduce((sum, item) => sum + item.tax, 0);
     const invoiceTotal = invoiceItems.reduce((sum, item) => sum + item.total, 0);
 
-    const safeClientName = clientName && clientName.trim().length > 0 ? clientName : "-";
+    const safeClientName = escapeHtml(formatCustomerName(clientName, "-"));
     const normalizedCustomerNote = String(customerInvoiceNote || "").trim().replace(/\s+/g, " ").toLowerCase();
     const noteAlreadyShownUnderTracking = invoiceItems.some((item) => item.isManualInvoice) && Boolean(normalizedCustomerNote) && invoiceItems.some((item) =>
       String(item.contents || "").trim().replace(/\s+/g, " ").toLowerCase() === normalizedCustomerNote,

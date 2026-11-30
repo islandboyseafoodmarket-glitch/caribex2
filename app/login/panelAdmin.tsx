@@ -166,11 +166,11 @@ const WEB_TAB_VERSIONS: Record<string, string> = {
   dispatches: "1.0.2",
   facturas: "1.0.4",
   track: "1.0.3",
-  client360: CLIENT360_TAB_VERSION,
-  incidencias: "1.0.3",
-  clientes: "1.0.3",
-  prepaid: "1.0.3",
-  reports: "1.2.4",
+	  client360: CLIENT360_TAB_VERSION,
+	  incidencias: "1.0.3",
+	  clientes: "1.0.4",
+	  prepaid: "1.0.4",
+	  reports: "1.2.4",
   labels: CARIBEX_LABEL_TAB_VERSION,
   containers: "1.0.6",
   personal: "1.0.3",
@@ -1349,7 +1349,7 @@ const App = () => {
 
   const printPrepaidUsageReport = (customer: Cliente) => {
     if (customer.tipo_cuenta !== 'Developer / Builder — Prepaid') {
-      alert('Cubic-foot usage reports are available only for prepaid Developer / Builder accounts.');
+      alert('Cubic-foot usage reports are available only for Prepaid accounts.');
       return;
     }
     const allowance = Number(customer.prepaid_allowance_cubic_feet || 0);
@@ -3474,7 +3474,7 @@ const App = () => {
         {(activeTab === 'clientes' || activeTab === 'prepaid') && clientes.length > 0 && (
           <div style={{ width: '100%', overflowX: 'auto' }}>
             {activeTab === 'prepaid' && <section style={{ marginBottom: '1.25rem', padding: '1rem 1.1rem', borderRadius: '0.9rem', border: '1px solid #bfdbfe', background: '#eff6ff' }}>
-              <h3 style={{ margin: 0, color: '#1e3a8a' }}>Developer / Builder prepaid allowance</h3>
+              <h3 style={{ margin: 0, color: '#1e3a8a' }}>Prepaid allowance</h3>
               <p style={{ margin: '0.35rem 0 0.8rem', color: '#475569' }}>Select a prepaid customer to view allowance usage, remaining cubic feet, and add more prepaid space.</p>
               <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap', alignItems: 'end' }}>
                 <label style={{ display: 'grid', gap: '0.25rem', minWidth: 280, flex: '1 1 300px' }}><span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#475569' }}>Prepaid customer</span><select value={prepaidCustomerId} onChange={(event) => setPrepaidCustomerId(event.target.value)} style={{ padding: '0.6rem 0.7rem', border: '1px solid #cbd5e1', borderRadius: '0.55rem', background: '#fff' }}><option value="">Select a customer</option>{clientes.filter((customer) => customer.tipo_cuenta === 'Developer / Builder — Prepaid').map((customer) => <option key={customer.id} value={customer.id}>#{customer.numero_cliente} — {customer.nombre}</option>)}</select></label>
@@ -5267,7 +5267,7 @@ const App = () => {
                 >
                   <option value="Personal">Personal</option>
                   <option value="Negocios">Negocios</option>
-                  <option value="Developer / Builder — Prepaid">Developer / Builder — Prepaid</option>
+                  <option value="Developer / Builder — Prepaid">Prepaid</option>
                 </select>
               </div>
 
@@ -5304,7 +5304,7 @@ const App = () => {
                   onChange={(e) => setNuevoCliente((prev) => ({ ...prev, prepaidRatePerCubicFoot: e.target.value }))}
                   placeholder="18.50"
                 />
-                <small style={{ color: '#64748b' }}>Current standard rate: $18.50/ft³. This field is editable for prepaid Developer / Builder accounts.</small>
+                <small style={{ color: '#64748b' }}>Current standard rate: $18.50/ft³. This field is editable for prepaid accounts.</small>
               </div>
 
               <div className="pa-modal-actions">

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { formatCustomerName, formatPortName } from "@/lib/customer-format";
 
 const RESEND_API_KEY = process.env.RESEND_API_KEY;
 
@@ -45,13 +46,13 @@ export async function POST(request: Request) {
       );
     }
 
-    const safeName = escapeHtml(name && name.trim().length > 0 ? name.trim() : "Customer");
+    const safeName = escapeHtml(formatCustomerName(name));
     const safeEmail = escapeHtml(to.trim().toLowerCase());
     const safePhone = escapeHtml(phone?.trim() || "Not provided");
-    const safePort = escapeHtml(port?.trim() || "Not provided");
-    const safeAccountType = escapeHtml(accountType?.trim() || "Business");
+    const safePort = escapeHtml(formatPortName(port, "Not provided"));
     const isBusinessAccount = /business|negocio|empresa/i.test(accountType || "");
-    const isDeveloperAccount = /developer|builder|desarrollador|constructor/i.test(accountType || "");
+    const isPrepaidAccount = /prepaid|prepago|developer|builder|desarrollador|constructor/i.test(accountType || "");
+    const safeAccountType = escapeHtml(isPrepaidAccount ? "Prepaid / Prepago" : accountType?.trim() || "Business");
     const accountDescription = isBusinessAccount ? "business shipping account" : "customer shipping account";
     const accountDescriptionEs = isBusinessAccount ? "cuenta comercial de envíos" : "cuenta personal de envíos";
     const safeAccount = escapeHtml(clientNumberDisplay);
@@ -60,14 +61,14 @@ export async function POST(request: Request) {
     // The server-controlled production URL is authoritative; never trust a browser-supplied origin here.
     const safePortalUrl = escapeHtml(portalLoginUrl);
 
-    const subject = isDeveloperAccount
-      ? `Caribex Logistics — Developer / Builder account received ${clientNumberDisplay}`
+    const subject = isPrepaidAccount
+      ? `Caribex Logistics — Prepaid account received ${clientNumberDisplay}`
       : `Caribex Logistics — Your ${isBusinessAccount ? "business" : "personal"} account ${clientNumberDisplay}`;
-    const welcomeCopy = isDeveloperAccount
-      ? `<p style="line-height:1.6;margin:0 0 14px;">Thank you for registering for a Caribex Developer / Builder prepaid account. Your account has been received and your prepaid allowance will be shown in the Customer Portal.</p><p style="line-height:1.6;margin:0 0 18px;">Gracias por registrarse para una cuenta prepaga de Desarrollador / Constructor de Caribex. Su cuenta fue recibida y su límite prepago aparecerá en el Portal del Cliente.</p>`
+    const welcomeCopy = isPrepaidAccount
+      ? `<p style="line-height:1.6;margin:0 0 14px;">Thank you for registering for a Caribex prepaid account. Your account has been received and your prepaid allowance will be shown in the Customer Portal.</p><p style="line-height:1.6;margin:0 0 18px;">Gracias por registrarse para una cuenta prepaga de Caribex. Su cuenta fue recibida y su límite prepago aparecerá en el Portal del Cliente.</p>`
       : `<p style="line-height:1.6;margin:0 0 14px;">Thank you for opening a Caribex ${accountDescription}. Your account has been activated and is ready for use.</p><p style="line-height:1.6;margin:0 0 18px;">Gracias por abrir una ${accountDescriptionEs} con Caribex. Tu cuenta ya está activa.</p>`;
-    const allowanceGuidance = isDeveloperAccount
-      ? `<h2 style="font-size:17px;margin:24px 0 10px;">How the prepaid program works</h2><ol style="line-height:1.7;margin:0 0 16px;padding-left:22px;"><li>Caribex records your project, expected volume, and account information.</li><li>Caribex assigns a prepaid cubic-foot allowance to your account.</li><li>Your allowance is reduced as eligible shipments are received and measured.</li><li>You can view your allowance, used cubic feet, and remaining balance in the Customer Portal.</li><li>Shipments that exceed the remaining allowance may require Admin approval before operational completion.</li></ol><p style="line-height:1.6;margin:0 0 14px;">A prepaid allowance is not a guaranteed discount or an automatic rate approval. Your final rate and allowance are confirmed by Caribex.</p>`
+    const allowanceGuidance = isPrepaidAccount
+      ? `<h2 style="font-size:17px;margin:24px 0 10px;">How the prepaid program works</h2><ol style="line-height:1.7;margin:0 0 16px;padding-left:22px;"><li>Caribex records your project, expected volume, and account information.</li><li>Caribex assigns a prepaid cubic-foot allowance to your account.</li><li>Your allowance is reduced as eligible shipments are received and measured.</li><li>You can view your allowance, used cubic feet, and remaining balance in the Customer Portal.</li></ol><p style="line-height:1.6;margin:0 0 14px;">A prepaid allowance is not a guaranteed discount or an automatic rate approval. Your final rate and allowance are confirmed by Caribex.</p>`
       : "";
 
     const html = `<!DOCTYPE html>
@@ -89,7 +90,7 @@ export async function POST(request: Request) {
     <p style="line-height:1.6;margin:0 0 8px;">For your first sign-in, use your registered email and this temporary password:</p>
     <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:14px;margin:12px 0 16px;"><p style="margin:0;font-size:12px;color:#64748b;">Temporary password / Contraseña temporal</p><p style="font-size:20px;font-weight:800;margin:6px 0 0;color:#111827;">${safePassword}</p></div>
     <p style="line-height:1.6;margin:0 0 14px;">After signing in, create a new password when prompted. Supabase automatically creates the secure authentication account connected to this customer profile.</p>
-    ${isDeveloperAccount ? '<p style="line-height:1.6;margin:0 0 14px;"><strong>What you should do next:</strong> Keep this email, sign in to the portal, and send any requested project or account information to Caribex. We will update your prepaid allowance details when they are available.</p>' : ''}
+    ${isPrepaidAccount ? '<p style="line-height:1.6;margin:0 0 14px;"><strong>What you should do next:</strong> Keep this email, sign in to the portal, and send any requested account information to Caribex. We will update your prepaid allowance details when they are available.</p>' : ''}
     <p style="line-height:1.6;margin:0;">Need help? Contact Caribex at <strong>+50489467476</strong>.<br />¿Necesitas ayuda? Comunícate con Caribex al <strong>+50489467476</strong>.</p>
   </div><p style="font-size:12px;color:#64748b;text-align:center;margin:16px 0 0;">This is an automatic account-activation message. Please retain it for your business records.</p></div>
 </body></html>`;

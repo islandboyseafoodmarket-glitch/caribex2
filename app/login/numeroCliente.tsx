@@ -10,6 +10,7 @@ import {
   referralSourceNeedsDetails,
 } from "../../lib/referral-source";
 import PhoneCountryField from "../../components/PhoneCountryField";
+import { CUSTOMER_ACCOUNT_TYPES } from "../../lib/customer-account-type";
 
 /**
  * App Component
@@ -31,7 +32,7 @@ export default function App() {
     telefono: '',
     puerto: '',
     aceptaTerminos: false,
-    tipoCuenta: 'Personal',
+    tipoCuenta: '',
     heardAboutUs: '',
     heardAboutUsDetails: '',
   });
@@ -140,7 +141,7 @@ export default function App() {
       telefono: "",
       puerto: "",
       aceptaTerminos: false,
-      tipoCuenta: "Personal",
+      tipoCuenta: "",
       heardAboutUs: "",
       heardAboutUsDetails: "",
     });
@@ -263,18 +264,14 @@ export default function App() {
 
             <div className="form-group">
               <label>{isEn ? "Account type *" : "Tipo de cuenta *"}</label>
-              <select name="tipoCuenta" value={formData.tipoCuenta} onChange={handleChange}>
-                <option value="Personal">{isEn ? "Personal" : "Personal"}</option>
-                <option value="Negocio">{isEn ? "Business" : "Negocio"}</option>
-                <option value="Developer / Builder — Prepaid">{isEn ? "Developer / Builder — Prepaid" : "Desarrollador / Constructor — Prepago"}</option>
+              <select name="tipoCuenta" value={formData.tipoCuenta} onChange={handleChange} required>
+                <option value="">{isEn ? "Select account type" : "Seleccione el tipo de cuenta"}</option>
+                {CUSTOMER_ACCOUNT_TYPES.map((type) => (
+                  <option key={type.value} value={type.value}>
+                    {isEn ? type.labelEn : type.labelEs}
+                  </option>
+                ))}
               </select>
-              {formData.tipoCuenta === "Developer / Builder — Prepaid" && (
-                <p className="form-help-text">
-                  {isEn
-                    ? "This account requires Admin review and an assigned prepaid cubic-foot allowance before shipments can be processed."
-                    : "Esta cuenta requiere revisión administrativa y una asignación prepaga de pies cúbicos antes de procesar envíos."}
-                </p>
-              )}
             </div>
 
             <fieldset className="form-group full-width referral-group" aria-describedby="heard-about-us-help" aria-required="true">

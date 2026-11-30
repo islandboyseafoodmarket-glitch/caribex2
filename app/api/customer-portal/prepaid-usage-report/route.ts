@@ -100,7 +100,7 @@ export async function GET(request: Request) {
     if (customerError) throw customerError;
     if (!customer) return NextResponse.json({ error: "Customer profile not found" }, { status: 404 });
     if (customer.tipo_cuenta !== PREPAID_ACCOUNT_TYPE) {
-      return NextResponse.json({ error: "This report is available only to Developer / Builder prepaid accounts" }, { status: 403 });
+      return NextResponse.json({ error: "This report is available only to Prepaid accounts" }, { status: 403 });
     }
 
     const shipments = await fetchShipments(supabase, customer.id);

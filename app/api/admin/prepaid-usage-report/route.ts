@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient, type SupabaseClient, type User } from "@supabase/supabase-js";
 import { createPrepaidUsageReportPdf, type PrepaidReportShipment } from "@/lib/prepaid-usage-report";
+import { formatCustomerName, formatPortName } from "@/lib/customer-format";
 
 export const dynamic = "force-dynamic";
 
@@ -177,16 +178,18 @@ function reportDate(row: ShipmentRow): string | null {
 }
 
 function buildEmailBody(customer: CustomerRow, allowance: number, used: number, remaining: number, rate: number, shipmentCount: number): { html: string; text: string } {
-  const name = escapeHtml(customer.nombre || "Customer");
+  const displayName = formatCustomerName(customer.nombre);
+  const name = escapeHtml(displayName);
   const account = escapeHtml(customer.numero_cliente ?? "-");
-  const port = escapeHtml(customer.puerto || "Port not provided");
+  const displayPort = formatPortName(customer.puerto, "Port not provided");
+  const port = escapeHtml(displayPort);
   const allowanceText = allowance.toFixed(2);
   const usedText = used.toFixed(2);
   const remainingText = remaining.toFixed(2);
   const rateText = rate.toFixed(2);
   return {
     html: `<p>Hello ${name},</p><p>Attached is your Caribex prepaid cubic-foot usage report for account #${account}.</p><p><strong>Allowance:</strong> ${allowanceText} ft3<br><strong>Used:</strong> ${usedText} ft3<br><strong>Remaining:</strong> ${remainingText} ft3<br><strong>Rate:</strong> $${rateText}/ft3<br><strong>Port:</strong> ${port}<br><strong>Shipments listed:</strong> ${shipmentCount}</p><p>This report is provided for your records. Please contact Caribex Logistics Group with any questions.</p>`,
-    text: `Hello ${customer.nombre || "Customer"},\n\nAttached is your Caribex prepaid cubic-foot usage report for account #${customer.numero_cliente ?? "-"}.\n\nAllowance: ${allowanceText} ft3\nUsed: ${usedText} ft3\nRemaining: ${remainingText} ft3\nRate: $${rateText}/ft3\nPort: ${customer.puerto || "Port not provided"}\nShipments listed: ${shipmentCount}\n\nThis report is provided for your records. Please contact Caribex Logistics Group with any questions.`,
+    text: `Hello ${displayName},\n\nAttached is your Caribex prepaid cubic-foot usage report for account #${customer.numero_cliente ?? "-"}.\n\nAllowance: ${allowanceText} ft3\nUsed: ${usedText} ft3\nRemaining: ${remainingText} ft3\nRate: $${rateText}/ft3\nPort: ${displayPort}\nShipments listed: ${shipmentCount}\n\nThis report is provided for your records. Please contact Caribex Logistics Group with any questions.`,
   };
 }
 
@@ -217,7 +220,7 @@ export async function POST(request: Request) {
     if (customerError) throw new RouteError(500, `Could not load customer: ${customerError.message}`);
     if (!data) throw new RouteError(404, "Customer not found");
     customer = data as CustomerRow;
-    if (customer.tipo_cuenta !== PREPAID_ACCOUNT_TYPE) throw new RouteError(400, "Customer is not a Developer / Builder prepaid account");
+    if (customer.tipo_cuenta !== PREPAID_ACCOUNT_TYPE) throw new RouteError(400, "Customer is not a Prepaid account");
 
     const savedEmail = typeof customer.email === "string" ? customer.email.trim() : "";
     if (!savedEmail) throw new RouteError(400, "Customer does not have a saved email address");

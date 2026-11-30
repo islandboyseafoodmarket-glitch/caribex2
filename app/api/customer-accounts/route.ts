@@ -4,6 +4,7 @@ import {
   isReferralSource,
   referralSourceNeedsDetails,
 } from "../../../lib/referral-source";
+import { isAllowedCustomerAccountType } from "../../../lib/customer-account-type";
 
 const REFERRAL_DETAILS_MAX_LENGTH = 180;
 
@@ -59,6 +60,9 @@ export async function POST(request: Request) {
     const phone = String(body?.telefono || "").trim();
     const port = String(body?.puerto || "").trim();
     const accountType = String(body?.tipoCuenta || "Personal");
+    if (!isAllowedCustomerAccountType(accountType)) {
+      return NextResponse.json({ error: "Select a Personal, Business, or Prepaid account" }, { status: 400 });
+    }
 
     const rawReferralSource = body?.heardAboutUs;
     const rawReferralDetails = body?.heardAboutUsDetails;

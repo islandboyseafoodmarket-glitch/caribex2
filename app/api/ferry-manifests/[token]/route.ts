@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { formatCustomerName, formatPortName } from "@/lib/customer-format";
 
 export const dynamic = "force-dynamic";
 const RESEND_API_KEY = process.env.RESEND_API_KEY;
@@ -185,10 +186,11 @@ export async function PATCH(request: Request, { params }: { params: { token: str
         supabaseAdmin.from("paquetes_registro").select("tracking, contenido").in("id", (customerEntries || []).map((item) => item.paquete_id)),
       ]);
       if (customer?.email) {
-        const safeName = escapeHtml(customer.nombre || entry.nombre_cliente || "Customer");
+        const safeName = escapeHtml(formatCustomerName(customer.nombre || entry.nombre_cliente));
         const safeBooking = escapeHtml(bookingNumber);
         const safeTracking = escapeHtml((packageRow || []).map((item: any) => item.tracking).filter(Boolean).join(", ") || "your shipment");
-        const html = `<div style="font-family:Arial,sans-serif;color:#0f172a;max-width:620px;margin:auto"><h1 style="color:#0f4c81">Caribex Logistics Group</h1><h2>Ferry booking confirmed</h2><p>Hello ${safeName},</p><p>Your ferry booking number has been confirmed for ${customerEntries?.length || 1} shipment${(customerEntries?.length || 1) === 1 ? "" : "s"}.</p><div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:16px"><p><strong>Booking number:</strong> ${safeBooking}</p><p><strong>Tracking:</strong> ${safeTracking}</p><p><strong>Port:</strong> ${escapeHtml(customer.puerto || entry.puerto || "-")}</p></div><p>Please keep this booking number for pickup and future reference. You can view your shipment status and ferry bookings in the <a href="${escapeHtml(`${publicOrigin(request)}/portal/login`)}">Caribex Customer Portal</a>.</p><p>Thank you,<br />Caribex Logistics Group</p></div>`;
+        const safePort = escapeHtml(formatPortName(customer.puerto || entry.puerto, "-"));
+        const html = `<div style="font-family:Arial,sans-serif;color:#0f172a;max-width:620px;margin:auto"><h1 style="color:#0f4c81">Caribex Logistics Group</h1><h2>Ferry booking confirmed</h2><p>Hello ${safeName},</p><p>Your ferry booking number has been confirmed for ${customerEntries?.length || 1} shipment${(customerEntries?.length || 1) === 1 ? "" : "s"}.</p><div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:16px"><p><strong>Booking number:</strong> ${safeBooking}</p><p><strong>Tracking:</strong> ${safeTracking}</p><p><strong>Port:</strong> ${safePort}</p></div><p>Please keep this booking number for pickup and future reference. You can view your shipment status and ferry bookings in the <a href="${escapeHtml(`${publicOrigin(request)}/portal/login`)}">Caribex Customer Portal</a>.</p><p>Thank you,<br />Caribex Logistics Group</p></div>`;
         const sent = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ from: "info@caribexlogisticsgroup.com", to: customer.email, subject: `Ferry booking confirmed: ${bookingNumber}`, html }) });
         emailSent = sent.ok;
       }
