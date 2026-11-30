@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { RefreshCw, Truck } from "lucide-react";
 import { supabase } from "../../lib/supabaseClient";
+import { formatCustomerName } from "../../lib/customer-format";
 
 type Dispatch = {
   id: string;
@@ -105,8 +106,8 @@ export default function DispatchesAdmin() {
         .dispatches-filter { flex: 1 1 320px; min-width: 0; min-height: 2.45rem; padding: .55rem .75rem; border: 1px solid #bfd2df; border-radius: .55rem; background: #fff; color: #0f172a; }
         .dispatches-result-count { color: #64748b; font-size: .84rem; }
         .dispatches-refresh { display: inline-flex; align-items: center; gap: .4rem; border: 1px solid #93c5fd; border-radius: .55rem; background: #eff6ff; color: #1d4ed8; padding: .55rem .75rem; font-weight: 700; cursor: pointer; }
-        .dispatches-table-wrap { width: 100%; max-width: 100%; overflow: visible; border: 1px solid #dbe4ed; border-radius: .8rem; background: #fff; }
-        .dispatches-workspace table { width: 100%; min-width: 0; table-layout: fixed; border-collapse: collapse; }
+        .dispatches-table-wrap { width: 100%; max-width: 100%; overflow-x: auto; overflow-y: hidden; border: 1px solid #dbe4ed; border-radius: .8rem; background: #fff; }
+        .dispatches-workspace table { width: 100%; min-width: 980px; table-layout: auto; border-collapse: collapse; }
         .dispatches-workspace th, .dispatches-workspace td { min-width: 0; padding: .65rem .55rem; border-bottom: 1px solid #eef2f7; text-align: left; white-space: normal; overflow-wrap: anywhere; word-break: break-word; font-size: .78rem; line-height: 1.35; }
         .dispatches-workspace th { background: #f8fafc; color: #475569; font-size: .68rem; }
         .dispatches-tracking { color: #1d4ed8; font-weight: 800; }
@@ -125,7 +126,7 @@ export default function DispatchesAdmin() {
       <div className="dispatches-toolbar">
         <div>
           <h2><Truck size={19} style={{ verticalAlign: "-3px", marginRight: 7 }} />Dispatches</h2>
-          <p>Ferry shipments scanned out of the warehouse. Booking-number status is shown under the route.</p>
+          <p>Ferry Manifest shipments, including rows awaiting a booking number or scanner dispatch. Both statuses are shown in the table.</p>
         </div>
         <button type="button" className="dispatches-refresh" onClick={() => void load()} disabled={loading}>
           <RefreshCw size={15} />{loading ? "Loading…" : "Refresh"}
@@ -165,8 +166,8 @@ export default function DispatchesAdmin() {
             <tbody>
               {filteredRows.length ? filteredRows.map((row) => (
                 <tr key={row.id}>
-                  <td>{dateLabel(row.despachado_en)}</td>
-                  <td>{row.nombre_cliente || "—"}</td>
+                  <td>{dateLabel(row.despachado_en || row.enviado_en)}</td>
+                  <td>{formatCustomerName(row.nombre_cliente, "Unassigned")}</td>
                   <td>{row.numero_cuenta || "—"}</td>
                   <td>{showId(row.numero_cuenta, row.puerto)}</td>
                   <td>{routeLabel(row.ferry_location)}<small style={{ display: "block", color: "#64748b", marginTop: 3 }}>{row.puerto || "—"}</small></td>
@@ -177,7 +178,7 @@ export default function DispatchesAdmin() {
                   <td>{row.shipment_status}</td>
                 </tr>
               )) : (
-                <tr><td colSpan={10} className="dispatches-empty">{rows.length ? "No dispatches match this filter." : "No ferry dispatches have been scanned yet."}</td></tr>
+                <tr><td colSpan={10} className="dispatches-empty">{rows.length ? "No dispatches match this filter." : "No Ferry Manifest entries are available yet."}</td></tr>
               )}
             </tbody>
           </table>

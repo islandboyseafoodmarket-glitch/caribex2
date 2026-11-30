@@ -1,4 +1,5 @@
 import { FERRY_PORT_LABELS, FERRY_PORT_ORDER, type FerryPort } from "./shipping-rules";
+import { formatCustomerName } from "./customer-format";
 
 export type FerryManifestEntry = {
   id: string;
@@ -66,7 +67,7 @@ export function getFerryManifestExportRows(entries: FerryManifestEntry[], manife
           FERRY_PORT_LABELS[port],
           String(index + 1),
           formatFerryAccountNumber(entry.numero_cuenta, port),
-          entry.nombre_cliente,
+          formatCustomerName(entry.nombre_cliente),
           entry.etiqueta_cantidad,
           entry.numero_reserva || "",
           entry.nombre_receptor || "",

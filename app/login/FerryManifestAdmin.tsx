@@ -6,6 +6,7 @@ import { Archive, ChevronDown, Copy, Download, ExternalLink, List, LockKeyhole, 
 import { supabase } from "../../lib/supabaseClient";
 import { downloadFerryManifestExcel, FERRY_PORT_STYLES, formatFerryAccountNumber, type FerryManifestData, type FerryManifestEntry } from "../../lib/ferry-manifest-export";
 import { FERRY_PORT_LABELS, FERRY_PORT_ORDER } from "../../lib/shipping-rules";
+import { formatCustomerName } from "../../lib/customer-format";
 
 type Container = { id: string; codigo: string | null; creado_en?: string | null };
 type Manifest = {
@@ -413,7 +414,7 @@ export default function FerryManifestAdmin({ showBanner = true }: { showBanner?:
         <h4 style={{ margin: "0 0 0.6rem", color: "#0f3d68", fontSize: "0.9rem" }}>Packages in container awaiting official unload</h4>
         {!selectedContainer ? <p style={{ margin: 0, color: "#64748b" }}>Select a container to see packages that have not yet been officially unloaded.</p> : pendingLoading ? <p style={{ margin: 0, color: "#64748b" }}>Loading packages…</p> : pendingError ? <p style={{ margin: 0, color: "#b91c1c" }}>{pendingError}</p> : pendingPackages.length === 0 ? <p style={{ margin: 0, color: "#64748b" }}>No packages in this container are awaiting official unload.</p> : <div className="ferry-manifest-pending-list">
           <div className="ferry-manifest-pending-header"><strong>Tracking</strong><strong>Customer</strong><strong>Account</strong><strong>Status</strong></div>
-          {pendingPackages.map((item) => <div key={item.id} className="ferry-manifest-pending-row"><span data-label="Tracking">{item.tracking}</span><span data-label="Customer">{item.customer_name}</span><span data-label="Account">{item.customer_account || "—"}</span><span data-label="Status">{item.status}</span></div>)}
+          {pendingPackages.map((item) => <div key={item.id} className="ferry-manifest-pending-row"><span data-label="Tracking">{item.tracking}</span><span data-label="Customer">{formatCustomerName(item.customer_name, "Unassigned")}</span><span data-label="Account">{item.customer_account || "—"}</span><span data-label="Status">{item.status}</span></div>)}
         </div>}
       </section>}
 
@@ -445,7 +446,7 @@ export default function FerryManifestAdmin({ showBanner = true }: { showBanner?:
             <tbody>{entries.map((entry, index) => <tr key={entry.id}>
               <td>{index + 1}</td>
               <td className={`ferry-manifest-report-account ferry-acct-${port}`} style={{ color: `#${FERRY_PORT_STYLES[port].color}` }}>{formatFerryAccountNumber(entry.numero_cuenta, port)}</td>
-              <td><strong>{entry.nombre_cliente}</strong></td>
+              <td><strong>{formatCustomerName(entry.nombre_cliente)}</strong></td>
               <td>{entry.etiqueta_cantidad}</td>
               <td>{entry.numero_reserva || "—"}</td>
             </tr>)}</tbody>
@@ -458,7 +459,7 @@ export default function FerryManifestAdmin({ showBanner = true }: { showBanner?:
         {adminEntries.length === 0 ? <p style={{ color: "#64748b" }}>This manifest has no unloaded packages yet. Packages are added as they are scanned unloaded.</p> : adminEntries.map((entry) => {
           const draft = entryDrafts[entry.id] || { booking: "" };
           const accountColor = `#${FERRY_PORT_STYLES[entry.puerto].color}`;
-          return <div key={entry.id} className="ferry-manifest-manual-row"><strong>{entry.nombre_cliente}</strong><strong style={{ color: accountColor }}>{formatFerryAccountNumber(entry.numero_cuenta, entry.puerto)}</strong><input className="pa-input" value={draft.booking} placeholder="Booking # or NO" aria-label={`Booking number for ${entry.nombre_cliente}`} onChange={(event) => setEntryDrafts((current) => ({ ...current, [entry.id]: { booking: event.target.value } }))} /><button type="button" className="pa-primary-btn" disabled={!draft.booking.trim()} onClick={() => void saveAdminEntry(entry)}>Save</button></div>;
+          return <div key={entry.id} className="ferry-manifest-manual-row"><strong>{formatCustomerName(entry.nombre_cliente)}</strong><strong style={{ color: accountColor }}>{formatFerryAccountNumber(entry.numero_cuenta, entry.puerto)}</strong><input className="pa-input" value={draft.booking} placeholder="Booking # or NO" aria-label={`Booking number for ${formatCustomerName(entry.nombre_cliente)}`} onChange={(event) => setEntryDrafts((current) => ({ ...current, [entry.id]: { booking: event.target.value } }))} /><button type="button" className="pa-primary-btn" disabled={!draft.booking.trim()} onClick={() => void saveAdminEntry(entry)}>Save</button></div>;
         })}
       </section>}
 
