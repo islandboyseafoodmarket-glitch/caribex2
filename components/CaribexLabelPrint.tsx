@@ -66,6 +66,7 @@ export default function CaribexLabelPrint({ label, onClose, isEs = false, mode =
         .caribex-label-qr { display: block; width: 2.65in; height: 2.65in; margin: auto; image-rendering: pixelated; }
         .caribex-label-tracking { font-size: 31px; font-weight: 900; letter-spacing: .03em; line-height: 1; word-break: break-all; }
         .caribex-label-under-qr { font-size: 27px; font-weight: 900; letter-spacing: .03em; line-height: 1; }
+        .caribex-label-corner-qr { position: absolute; left: 6px; bottom: 6px; width: .65in; height: .65in; object-fit: contain; image-rendering: pixelated; }
         .caribex-label-vertical { position: absolute; right: 2px; top: 1.48in; height: 2.8in; display: flex; align-items: center; justify-content: center; font-size: 27px; font-weight: 900; letter-spacing: .03em; writing-mode: vertical-rl; transform: rotate(180deg); }
         .caribex-label-meta { width: 100%; display: flex; justify-content: space-between; border-top: 2px solid #000; padding-top: 6px; font-size: 10px; font-weight: 700; }
         .caribex-label-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 15px; text-align: left; font-size: 12px; }
@@ -97,7 +98,7 @@ export default function CaribexLabelPrint({ label, onClose, isEs = false, mode =
           <div className="caribex-label-tracking">{label.boxCode || label.tracking}</div>
           {qrCode ? <img className="caribex-label-qr" src={qrCode} alt={`QR code for ${label.tracking}`} /> : <div style={{ height: 260, display: "grid", placeItems: "center", color: "#64748b" }}>Generating QR…</div>}
           <div className="caribex-label-under-qr">{label.boxCode || label.tracking}</div>
-          <div className="caribex-label-tracking">{label.boxCode || label.tracking}</div>
+          {qrCode && <img className="caribex-label-corner-qr" src={qrCode} alt="" />}
           <div className="caribex-label-vertical">{label.boxCode || label.tracking}</div>
         </div>
         <div className="caribex-label-actions">

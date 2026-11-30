@@ -83,7 +83,7 @@ export default function CaribexBatchLabelPrint({ labels, onClose, isEs = false, 
           <div class="label-code">${escapeHtml(label.boxCode)}</div>
           <img src="${qrCodes[label.boxCode]}" alt="QR for ${escapeHtml(label.tracking)}">
           <div class="label-under-qr">${escapeHtml(label.boxCode)}</div>
-          <div class="label-code">${escapeHtml(label.boxCode)}</div>
+          <img class="label-corner-qr" src="${qrCodes[label.boxCode]}" alt="">
           <div class="label-vertical">${escapeHtml(label.boxCode)}</div>
         </article>
       `;
@@ -111,6 +111,7 @@ export default function CaribexBatchLabelPrint({ labels, onClose, isEs = false, 
       .label-under-qr{font-size:27px;font-weight:900;line-height:1;word-break:break-all}
       .label-meta{width:100%;display:flex;justify-content:space-between;border-top:2px solid #000;padding-top:6px;font-size:10px;font-weight:700}
       .label-vertical{position:absolute;right:2px;top:1.48in;height:2.8in;display:flex;align-items:center;justify-content:center;font-size:27px;font-weight:900;letter-spacing:.03em;writing-mode:vertical-rl;transform:rotate(180deg)}
+      .label-corner-qr{position:absolute;left:.07in;bottom:.07in;width:.65in;height:.65in;object-fit:contain}
       ${labelSize === "a4-12" ? ".label-top{min-height:.3in}.label-brand{font-size:15px}.label-route{font-size:10px}.route-badge{width:.25in;height:.25in;font-size:10px}.label-account{font-size:12px}.label-code{font-size:13px}" : ""}
       @media print{html,body{width:auto!important;height:auto!important;overflow:visible!important}.label{break-inside:avoid;page-break-inside:avoid}}
     </style></head><body><main class="label-grid">${labelMarkup}</main><script>
@@ -141,6 +142,7 @@ export default function CaribexBatchLabelPrint({ labels, onClose, isEs = false, 
         .caribex-batch-label-tagline { font-size: 9px; font-weight: 700; letter-spacing: .08em; }
         .caribex-batch-label-type { font-size: 21px; font-weight: 900; letter-spacing: .3em; }
         .caribex-batch-label-under-qr { font-size: 27px; font-weight: 900; line-height: 1; }
+        .caribex-batch-label-corner-qr { position: absolute; left: 6px; bottom: 6px; width: .65in !important; height: .65in !important; margin: 0 !important; object-fit: contain; }
         .caribex-batch-label-meta { width: 100%; display: flex; justify-content: space-between; border-top: 2px solid #000; padding-top: 6px; font-size: 10px; font-weight: 700; }
         .caribex-batch-label-vertical { position: absolute; right: 2px; top: 1.48in; height: 2.8in; display: flex; align-items: center; justify-content: center; font-size: 27px; font-weight: 900; letter-spacing: .03em; writing-mode: vertical-rl; transform: rotate(180deg); }
         @media print {
@@ -175,7 +177,7 @@ export default function CaribexBatchLabelPrint({ labels, onClose, isEs = false, 
               <div className="caribex-batch-label-code">{label.boxCode}</div>
               {qrCodes[label.boxCode] ? <img src={qrCodes[label.boxCode]} alt={isEs ? `Código QR para ${label.tracking}` : `QR for ${label.tracking}`} /> : <div style={{ height: 240, display: "grid", placeItems: "center" }}>{isEs ? "Generando código QR…" : "Generating QR…"}</div>}
               <div className="caribex-batch-label-under-qr">{label.boxCode}</div>
-              <div className="caribex-batch-label-code">{label.boxCode}</div>
+              {qrCodes[label.boxCode] && <img className="caribex-batch-label-corner-qr" src={qrCodes[label.boxCode]} alt="" />}
               <div className="caribex-batch-label-vertical">{label.boxCode}</div>
             </div>
           ))}
