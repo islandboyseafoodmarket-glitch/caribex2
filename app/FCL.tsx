@@ -321,10 +321,10 @@ ${formData.additionalInfo}
 
       <div style={{ maxWidth: '896px', margin: '0 auto 28px', padding: '16px 18px', borderRadius: 12, background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1e3a8a', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
         <div>
-          <strong>{isEn ? 'Builders & Developers' : 'Constructores y desarrolladores'}</strong>
-          <div style={{ marginTop: 4, lineHeight: 1.45 }}>{isEn ? 'Request a private prepaid-rate review for your project directly through the FCL service.' : 'Solicite una revisión privada de tarifa prepagada para su proyecto directamente dentro del servicio FCL.'}</div>
+          <strong>{isEn ? 'Prepaid Customers & Businesses' : 'Clientes prepagos y empresas'}</strong>
+          <div style={{ marginTop: 4, lineHeight: 1.45 }}>{isEn ? 'Request a private prepaid or business rate review for recurring shipments, commercial cargo, or project volume directly through the FCL service.' : 'Solicite una revisión privada de tarifa prepaga o comercial para envíos recurrentes, carga comercial o volumen de proyecto directamente dentro del servicio FCL.'}</div>
         </div>
-        {onOpenBuilderRate && <button type="button" onClick={onOpenBuilderRate} style={{ border: 0, borderRadius: 999, padding: '10px 16px', background: '#0a7ea4', color: '#fff', fontWeight: 700, cursor: 'pointer' }}>{isEn ? 'Request special rate' : 'Solicitar tarifa especial'}</button>}
+        {onOpenBuilderRate && <button type="button" onClick={onOpenBuilderRate} style={{ border: 0, borderRadius: 999, padding: '10px 16px', background: '#0a7ea4', color: '#fff', fontWeight: 700, cursor: 'pointer' }}>{isEn ? 'Request Prepaid or Business Rate' : 'Solicitar tarifa prepaga o comercial'}</button>}
       </div>
 
       <div style={styles.content}>
@@ -356,7 +356,7 @@ ${formData.additionalInfo}
               </li>
               <li style={styles.featureItem}>
                 <Globe style={styles.icon} size={20} />
-                {isEn ? 'Global network coverage' : 'Cobertura de red global'}
+                {isEn ? 'Predictable capacity for recurring shipments' : 'Capacidad predecible para envíos recurrentes'}
               </li>
             </ul>
           </div>

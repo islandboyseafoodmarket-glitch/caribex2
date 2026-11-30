@@ -418,7 +418,7 @@ export function InicioSection({
               <p>
                 {isEn
                   ? "Need Help Purchasing? You Pay The Store Price Plus A 25% Personal Shopper Service Fee. Shipping Is Charged Separately."
-                  : "¿Necesita ayuda con su compra? Paga el precio de la tienda más un 25% por el servicio de comprador personal. El costo de envío se cobra por separado."}
+                  : "¿Necesita ayuda con su compra? Pague el precio de la tienda más un 25% por el servicio de comprador personal. El costo de envío se cobra por separado."}
               </p>
             </div>
           </div>

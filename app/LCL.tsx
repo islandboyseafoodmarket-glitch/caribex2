@@ -227,25 +227,25 @@ const App = () => {
           icon: <DollarSign size={32} color="#009688" />,
           title: "Pague solo por el espacio utilizado",
           description:
-            "No es necesario alquilar un contenedor completo: pague solo por el espacio que ocupa su carga",
+            "No es necesario alquilar un contenedor completo: pague solo por el espacio que ocupa su carga.",
         },
         {
           icon: <Zap size={32} color="#009688" />,
           title: "Envío flexible",
           description:
-            "Envíe cantidades más pequeñas sin la carga de costos de las tarifas de contenedor completo",
+            "Envíe cantidades más pequeñas sin la carga de costos de las tarifas de contenedor completo.",
         },
         {
           icon: <Clock size={32} color="#009688" />,
           title: "Horarios regulares",
           description:
-            "Los envíos consolidados parten según horarios fijos para una entrega predecible",
+            "Los envíos consolidados parten según horarios fijos para una entrega predecible.",
         },
         {
           icon: <Globe size={32} color="#009688" />,
           title: "Acceso mundial",
           description:
-            "Acceso a servicios de consolidación que conectan los principales puertos a nivel mundial",
+            "Acceso a servicios de consolidación que conectan los principales puertos a nivel mundial.",
         },
       ];
 
@@ -333,25 +333,25 @@ const App = () => {
           number: 1,
           title: "Reserva",
           description:
-            "Proporcione los detalles del envío, incluyendo el peso, las dimensiones y el destino",
+            "Proporcione los detalles del envío, incluyendo el peso, las dimensiones y el destino.",
         },
         {
           number: 2,
           title: "Consolidación",
           description:
-            "Su carga se consolida con otros envíos en nuestro almacén",
+            "Su carga se consolida con otros envíos en nuestro almacén.",
         },
         {
           number: 3,
           title: "Documentación",
           description:
-            "Todos los documentos de aduanas y envío se preparan y procesan",
+            "Todos los documentos de aduanas y envío se preparan y procesan.",
         },
         {
           number: 4,
           title: "Salida",
           description:
-            "Su envío consolidado sale en el próximo viaje programado",
+            "Su envío consolidado sale en el próximo viaje programado.",
         },
         {
           number: 5,
@@ -399,7 +399,7 @@ const App = () => {
         },
         {
           q: "¿Puedo rastrear mi envío LCL?",
-          a: "¡Sí! Ofrecemos información de seguimiento desde la recogida hasta la entrega, y puedes acceder a nuestro portal de seguimiento en cualquier momento.",
+          a: "¡Sí! Ofrecemos información de seguimiento desde la recogida hasta la entrega, y puede acceder a nuestro portal de seguimiento en cualquier momento.",
         },
         {
           q: "¿Qué tipos de carga se pueden enviar mediante LCL?",
@@ -416,7 +416,7 @@ const App = () => {
         <p style={styles.headerP}>
           {isEn
             ? "Affordable and flexible shipping solutions for smaller loads."
-            : "Soluciones de envío asequibles y flexibles para envíos más pequeños"}
+            : "Soluciones de envío asequibles y flexibles para envíos más pequeños."}
         </p>
         <Link href="/registro-cliente" style={styles.button}>
           {isEn ? "Get started today" : "Empieza hoy mismo"}

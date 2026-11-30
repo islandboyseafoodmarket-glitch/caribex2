@@ -86,7 +86,7 @@ export default function HomePage() {
     const volume = String(data.get("builder_volume") || "").trim();
     const project = String(data.get("builder_project") || "").trim();
     const message = [
-      "Builder / Developer special prepaid cubic-foot rate request",
+      "Prepaid customer and business special rate request",
       `Company or project: ${company || "Not provided"}`,
       `Estimated monthly volume: ${volume || "Not provided"}`,
       `Project details: ${project || "Not provided"}`,
@@ -94,7 +94,7 @@ export default function HomePage() {
     try {
       const [{ error: contactError }, { error: leadError }] = await Promise.all([
         supabase.from("contact_submissions").insert({ nombre: name, email, telefono: phone || null, mensaje: message, service_type: "PREPAID_SPECIAL_RATE" }),
-        supabase.from("customer_leads").insert({ nombre: name, email, mensaje: message, asunto: "Prepaid special rate — Builder / Developer", fuente: "landing_page_builder_rate" }),
+        supabase.from("customer_leads").insert({ nombre: name, email, mensaje: message, asunto: "Prepaid customer and business special rate", fuente: "landing_page_builder_rate" }),
       ]);
       if (contactError && leadError) throw new Error("Could not submit the request");
       setBuilderRateState("sent");
@@ -210,7 +210,7 @@ export default function HomePage() {
               {i18n.language.startsWith("en") ? "Create Your Account" : "Cree su cuenta"}
             </Link>
             <button type="button" className="caribex-popup__secondary-button" onClick={() => { closePromotion(); setIsBuilderRateOpen(true); }}>
-              {i18n.language.startsWith("en") ? "Builders & Developers: Request a Special Prepaid Rate" : "Constructores y desarrolladores: solicitar tarifa prepaga especial"}
+              {i18n.language.startsWith("en") ? "Prepaid Customers & Businesses: Request a Special Rate" : "Clientes prepagos y empresas: solicitar una tarifa especial"}
             </button>
           </section>
         </div>
@@ -221,8 +221,8 @@ export default function HomePage() {
           <section className="caribex-popup__card caribex-builder-form">
             <button type="button" className="caribex-popup__close" aria-label="Close builder rate form" onClick={closeBuilderRate}><X size={22} /></button>
             <p className="caribex-popup__eyebrow">Caribex Logistics Group</p>
-            <h2 id="builder-rate-title">{i18n.language.startsWith("en") ? "Special Prepaid Cubic-Foot Rates" : "Tarifas especiales prepagadas por pie cúbico"}</h2>
-            <p>{i18n.language.startsWith("en") ? "Hello, and thank you for considering Caribex. Tell us about your building, development, or recurring shipping needs and our team will prepare a personalized rate review." : "Hola, gracias por considerar a Caribex. Cuéntenos sobre su proyecto de construcción, desarrollo o necesidades de envíos recurrentes y prepararemos una revisión personalizada de su tarifa."}</p>
+            <h2 id="builder-rate-title">{i18n.language.startsWith("en") ? "Special Prepaid and Business Rates" : "Tarifas especiales prepagas y comerciales"}</h2>
+            <p>{i18n.language.startsWith("en") ? "Hello, and thank you for considering Caribex. Tell us about your business, commercial cargo, or recurring shipping needs and our team will prepare a personalized rate review." : "Hola, gracias por considerar a Caribex. Cuéntenos sobre su empresa, carga comercial o necesidades de envíos recurrentes y prepararemos una revisión personalizada de su tarifa."}</p>
             <form onSubmit={handleSubmitBuilderRate} style={{ display: "grid", gap: "0.8rem", marginTop: "1.2rem" }}>
               <label>{i18n.language.startsWith("en") ? "Full name" : "Nombre completo"}<input name="builder_name" required autoComplete="name" placeholder={i18n.language.startsWith("en") ? "Your name" : "Su nombre"} /></label>
               <label>{i18n.language.startsWith("en") ? "Email" : "Correo electrónico"}<input name="builder_email" required type="email" autoComplete="email" placeholder="you@example.com" /></label>
