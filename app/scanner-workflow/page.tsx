@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { ArrowRight, CheckCircle2, Keyboard, LogOut, PackageCheck, ScanLine, Search, UserRound, XCircle } from "lucide-react";
+import { ArrowRight, CheckCircle2, Keyboard, LogOut, PackageCheck, Play, ScanLine, Search, Square, UserRound, XCircle } from "lucide-react";
+import { Html5Qrcode, Html5QrcodeSupportedFormats } from "html5-qrcode";
 import { supabase } from "../../lib/supabaseClient";
 import { detectCarrier } from "../lib/carrierDetection";
 import { formatPortName } from "../../lib/port-format";
@@ -52,8 +53,19 @@ export default function ScannerWorkflowPage() {
   const [message, setMessage] = useState<{ tone: "success" | "error" | "info"; text: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const [updating, setUpdating] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const scannerRef = useRef<Html5Qrcode | null>(null);
   const [scannerSessionToken, setScannerSessionToken] = useState<string | null>(null);
   const manualInputRef = useRef<HTMLInputElement | null>(null);
+
+  const stopCamera = useCallback(async () => {
+    const scanner = scannerRef.current;
+    if (!scanner) return;
+    scannerRef.current = null;
+    try { await scanner.stop(); } catch { /* already stopped */ }
+    try { scanner.clear(); } catch { /* already cleared */ }
+    setScanning(false);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -85,16 +97,16 @@ export default function ScannerWorkflowPage() {
       setSessionReady(true);
     };
     void loadUser();
-    return () => { active = false; };
-  }, [router]);
+    return () => { active = false; void stopCamera(); };
+  }, [router, stopCamera]);
 
   useEffect(() => {
-    if (!sessionReady) return;
+    if (!sessionReady || scanning) return;
     const focusInput = () => manualInputRef.current?.focus();
     focusInput();
     const timer = window.setTimeout(focusInput, 250);
     return () => window.clearTimeout(timer);
-  }, [sessionReady, shipment]);
+  }, [sessionReady, scanning, shipment]);
 
   const lookup = useCallback(async (code: string) => {
     const parsedCode = parseCode(code);
@@ -114,6 +126,48 @@ export default function ScannerWorkflowPage() {
       setMessage({ tone: "error", text: error instanceof Error ? error.message : "The scanner could not look up this shipment." });
     } finally { setLoading(false); }
   }, [scannerSessionToken]);
+
+  const startCamera = async () => {
+    setMessage(null);
+    setScanning(true);
+    try {
+      if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+        throw new Error("Camera requires the secure HTTPS site. Open the Caribex page using https:// and allow camera access in the browser.");
+      }
+      const formatsToSupport = [
+        Html5QrcodeSupportedFormats.QR_CODE,
+        Html5QrcodeSupportedFormats.CODE_128,
+        Html5QrcodeSupportedFormats.CODE_39,
+        Html5QrcodeSupportedFormats.CODE_93,
+        Html5QrcodeSupportedFormats.CODABAR,
+        Html5QrcodeSupportedFormats.ITF,
+        Html5QrcodeSupportedFormats.EAN_13,
+        Html5QrcodeSupportedFormats.EAN_8,
+        Html5QrcodeSupportedFormats.UPC_A,
+        Html5QrcodeSupportedFormats.UPC_E,
+        Html5QrcodeSupportedFormats.PDF_417,
+        Html5QrcodeSupportedFormats.DATA_MATRIX,
+      ];
+      const scanner = new Html5Qrcode("workflow-qr-reader");
+      scannerRef.current = scanner;
+      await scanner.start({ facingMode: "environment" }, {
+        fps: 15,
+        qrbox: (viewfinderWidth: number, viewfinderHeight: number) => ({
+          width: Math.min(Math.max(Math.floor(viewfinderWidth * 0.92), 280), 720),
+          height: Math.min(Math.max(Math.floor(viewfinderHeight * 0.32), 160), 260),
+        }),
+        formatsToSupport,
+      } as any, async (decoded) => {
+        await stopCamera();
+        await lookup(decoded);
+      }, () => undefined);
+    } catch (error) {
+      setScanning(false);
+      scannerRef.current = null;
+      const reason = error instanceof Error ? error.message : "The browser could not open the camera.";
+      setMessage({ tone: "error", text: `${reason} You can use the handheld scanner or enter the tracking number.` });
+    }
+  };
 
   const activateHandheldScanner = () => {
     setMessage({ tone: "info", text: "Handheld scanner ready — scan the barcode now. A scanner that types into the field and sends Enter will submit automatically." });
@@ -176,8 +230,9 @@ export default function ScannerWorkflowPage() {
         })}
       </div>
       <div className={styles.scanCard}>
-        <div className={styles.cardTitle}><div><h2>Scan shipment</h2><p>Use the dedicated handheld scanner or type the tracking number.</p></div><ScanLine size={25} /></div>
-        <div className={styles.scanActions}><button type="button" className={styles.primaryButton} onClick={activateHandheldScanner}><Keyboard size={18} /> Activate handheld scanner</button><div className={styles.or}><span>or type manually</span></div><form className={styles.manualForm} onSubmit={(event) => { event.preventDefault(); void lookup(manualCode); }}><Keyboard size={18} /><input ref={manualInputRef} autoFocus autoComplete="off" value={manualCode} onChange={(event) => setManualCode(event.target.value)} placeholder="Scan or enter tracking number" aria-label="Tracking number" /><button type="submit" disabled={loading || !manualCode.trim()}><Search size={17} /> Find</button></form></div>
+        <div className={styles.cardTitle}><div><h2>Scan shipment</h2><p>Use your phone camera, a dedicated handheld scanner, or type the tracking number.</p></div><ScanLine size={25} /></div>
+        {scanning && <div className={styles.cameraWrap}><div id="workflow-qr-reader" /><button type="button" className={styles.secondaryButton} onClick={() => void stopCamera()}><Square size={16} /> Stop camera</button></div>}
+        {!scanning && <div className={styles.scanActions}><button type="button" className={styles.primaryButton} onClick={() => void startCamera()}><Play size={18} /> Scan with camera</button><div className={styles.or}><span>or</span></div><button type="button" className={styles.secondaryButton} onClick={activateHandheldScanner}><Keyboard size={18} /> Activate handheld scanner</button><form className={styles.manualForm} onSubmit={(event) => { event.preventDefault(); void lookup(manualCode); }}><Keyboard size={18} /><input ref={manualInputRef} autoFocus autoComplete="off" value={manualCode} onChange={(event) => setManualCode(event.target.value)} placeholder="Scan or enter tracking number" aria-label="Tracking number" /><button type="submit" disabled={loading || !manualCode.trim()}><Search size={17} /> Find</button></form></div>}
         {loading && <div className={styles.busy}>Looking up shipment…</div>}
         {message && <div className={`${styles.message} ${styles[message.tone]}`} role={message.tone === "error" ? "alert" : "status"} aria-live="assertive">{message.tone === "success" ? <CheckCircle2 size={20} /> : message.tone === "error" ? <XCircle size={20} /> : <ScanLine size={20} />}<div><strong>{message.tone === "error" ? "SCAN ERROR" : message.tone === "success" ? "SCAN COMPLETE" : "SCANNER READY"}</strong><span>{message.text}</span></div></div>}
       </div>
