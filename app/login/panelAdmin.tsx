@@ -163,7 +163,7 @@ const WEB_TAB_VERSIONS: Record<string, string> = {
   finanzas: "1.0.4",
   expenses: "1.0.4",
   ferry: "1.0.5",
-  dispatches: "1.0.3",
+  dispatches: "1.0.4",
   facturas: "1.0.4",
   track: "1.0.3",
 	  client360: CLIENT360_TAB_VERSION,

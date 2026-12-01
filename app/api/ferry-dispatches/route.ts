@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
 export const dynamic = "force-dynamic";
-const locations = ["la_ceiba_utila", "guanaja", "san_pedro_sula", "tegucigalpa"] as const;
 
 function adminClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -31,12 +30,13 @@ export async function GET(request: Request) {
     const supabase = await requireAccess(request);
     const url = new URL(request.url);
     const location = url.searchParams.get("location") || "ALL";
-    const { data: manifests, error: manifestError } = await supabase
+    const manifestsQuery = supabase
       .from("ferry_manifests")
       .select("id, contenedor_id, ubicacion, estado, semana_inicio, semana_fin")
-      .in("ubicacion", location === "ALL" ? [...locations] : [location])
-      .order("semana_inicio", { ascending: false })
-      .limit(200);
+      .order("semana_inicio", { ascending: false });
+    const { data: manifests, error: manifestError } = await (location === "ALL"
+      ? manifestsQuery.limit(500)
+      : manifestsQuery.eq("ubicacion", location).limit(500));
     if (manifestError) throw manifestError;
     const ids = (manifests || []).map((row) => row.id);
     if (!ids.length) return NextResponse.json({ dispatches: [] });
