@@ -108,7 +108,7 @@ export default function CaribexBatchLabelPrint({ labels, onClose, isEs = false, 
       .label-type{font-size:21px;font-weight:900;letter-spacing:.3em}
       .label img{display:block;width:2.65in;height:2.65in;margin:auto;object-fit:contain;image-rendering:pixelated}
       .label-code{width:100%;font-size:31px;font-weight:900;line-height:1;word-break:break-all}
-      .label-under-qr{font-size:27px;font-weight:900;line-height:1;word-break:break-all}
+      .label-under-qr{margin-top:.12in;font-size:27px;font-weight:900;line-height:1;word-break:break-all}
       .label-meta{width:100%;display:flex;justify-content:space-between;border-top:2px solid #000;padding-top:6px;font-size:10px;font-weight:700}
       .label-vertical{position:absolute;right:2px;top:1.48in;height:2.8in;display:flex;align-items:center;justify-content:center;font-size:27px;font-weight:900;letter-spacing:.03em;writing-mode:vertical-rl;transform:rotate(180deg)}
       .label-corner-qr{position:absolute;left:.07in;bottom:.07in;width:.65in;height:.65in;object-fit:contain}
@@ -141,7 +141,7 @@ export default function CaribexBatchLabelPrint({ labels, onClose, isEs = false, 
         .caribex-batch-label-brand { width: 100%; border-bottom: 3px solid #000; padding-bottom: 7px; font-size: 21px; font-weight: 900; letter-spacing: .06em; line-height: 1.05; }
         .caribex-batch-label-tagline { font-size: 9px; font-weight: 700; letter-spacing: .08em; }
         .caribex-batch-label-type { font-size: 21px; font-weight: 900; letter-spacing: .3em; }
-        .caribex-batch-label-under-qr { font-size: 27px; font-weight: 900; line-height: 1; }
+        .caribex-batch-label-under-qr { margin-top: 0.12in; font-size: 27px; font-weight: 900; line-height: 1; }
         .caribex-batch-label-corner-qr { position: absolute; left: 6px; bottom: 6px; width: .65in !important; height: .65in !important; margin: 0 !important; object-fit: contain; }
         .caribex-batch-label-meta { width: 100%; display: flex; justify-content: space-between; border-top: 2px solid #000; padding-top: 6px; font-size: 10px; font-weight: 700; }
         .caribex-batch-label-vertical { position: absolute; right: 2px; top: 1.48in; height: 2.8in; display: flex; align-items: center; justify-content: center; font-size: 27px; font-weight: 900; letter-spacing: .03em; writing-mode: vertical-rl; transform: rotate(180deg); }

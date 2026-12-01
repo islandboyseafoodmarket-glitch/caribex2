@@ -32,6 +32,19 @@ type Props = {
   labelSize?: CaribexLabelSize;
 };
 
+const LABEL_PRINT_SIZES: Record<CaribexLabelSize, { page: string; width: string; height: string; qr: string }> = {
+  "1.5x2.25": { page: "1.5in 2.25in", width: "1.5in", height: "2.25in", qr: "0.85in" },
+  "40x60mm": { page: "40mm 60mm", width: "40mm", height: "60mm", qr: "28mm" },
+  "2x3": { page: "2in 3in", width: "2in", height: "3in", qr: "1.4in" },
+  "2x2": { page: "2in 2in", width: "2in", height: "2in", qr: "0.9in" },
+  "4x6": { page: "4in 6in", width: "4in", height: "6in", qr: "2.4in" },
+  "a4-12": { page: "2.48in 3.86in", width: "2.48in", height: "3.86in", qr: "0.9in" },
+};
+
+function escapeHtml(value: string) {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
 export default function CaribexLabelPrint({ label, onClose, isEs = false, mode = "box", labelSize = "4x6" }: Props) {
   const [qrCode, setQrCode] = useState("");
   const [labelCode] = useState(createCaribexLabelCode);
@@ -54,6 +67,41 @@ export default function CaribexLabelPrint({ label, onClose, isEs = false, mode =
     return () => { mounted = false; };
   }, [isQrReprint, label.boxCode, label.tracking, labelCode]);
 
+  const printLabel = () => {
+    if (!qrCode) {
+      window.alert(isEs ? "El código QR todavía se está cargando. Espere un momento e inténtelo de nuevo." : "The label QR code is still loading. Please wait a moment and try again.");
+      return;
+    }
+    const printWindow = window.open("", "_blank", "popup,width=700,height=700");
+    if (!printWindow) {
+      window.alert("Please allow pop-ups for Caribex to print labels. / Permita las ventanas emergentes de Caribex para imprimir etiquetas.");
+      return;
+    }
+    const size = LABEL_PRINT_SIZES[labelSize];
+    const code = escapeHtml(label.boxCode || label.tracking);
+    const tracking = escapeHtml(label.tracking);
+    printWindow.document.open();
+    printWindow.document.write(`<!doctype html><html lang="${isEs ? "es" : "en"}><head><meta charset="utf-8"><title>${isEs ? "Etiqueta Caribex" : "Caribex label"}</title><style>
+      @page{size:${size.page};margin:0}
+      *{box-sizing:border-box}
+      html,body{margin:0;padding:0;background:#fff;color:#000;font-family:Arial,Helvetica,sans-serif}
+      .label{position:relative;width:${size.width};height:${size.height};margin:0;padding:.16in .38in .18in .18in;border:3px solid #000;text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:space-between;overflow:hidden;color:#000}
+      .brand{width:100%;border-bottom:3px solid #000;padding-bottom:.07in;font-size:21px;font-weight:900;letter-spacing:.06em;line-height:1.05}
+      .tagline{font-size:9px;font-weight:700;letter-spacing:.08em}
+      .code{width:100%;font-size:31px;font-weight:900;line-height:1;word-break:break-all}
+      .qr{display:block;width:2.65in;height:2.65in;margin:auto;object-fit:contain;image-rendering:pixelated}
+      .under-qr{margin-top:.12in;font-size:27px;font-weight:900;line-height:1;word-break:break-all}
+      .corner-qr{position:absolute;left:.07in;bottom:.07in;width:.65in;height:.65in;object-fit:contain;image-rendering:pixelated}
+      .vertical{position:absolute;right:2px;top:1.48in;height:2.8in;display:flex;align-items:center;justify-content:center;font-size:27px;font-weight:900;letter-spacing:.03em;writing-mode:vertical-rl;transform:rotate(180deg)}
+      ${labelSize === "1.5x2.25" ? `.qr{width:${size.qr};height:${size.qr}}` : ""}
+      ${labelSize === "40x60mm" ? `.qr{width:${size.qr};height:${size.qr}}` : ""}
+      ${labelSize === "2x3" ? `.qr{width:${size.qr};height:${size.qr}}` : ""}
+      ${labelSize === "2x2" ? `.qr{width:${size.qr};height:${size.qr}}` : ""}
+      ${labelSize === "a4-12" ? `.qr{width:${size.qr};height:${size.qr}}.brand{font-size:15px}.code,.under-qr{font-size:13px}` : ""}
+    </style></head><body><article class="label"><div class="brand">CARIBEX LOGISTICS GROUP</div><div class="tagline">YOUR CARGO · OUR COMMITMENT</div><div class="code">${code}</div><img class="qr" src="${qrCode}" alt="QR for ${tracking}"><div class="under-qr">${code}</div><img class="corner-qr" src="${qrCode}" alt=""><div class="vertical">${code}</div></article><script>window.addEventListener('load',function(){var images=Array.from(document.images);Promise.all(images.map(function(image){return image.decode?image.decode().catch(function(){}):Promise.resolve()})).then(function(){window.focus();setTimeout(function(){window.print()},150)})});window.addEventListener('afterprint',function(){window.close()});</script></body></html>`);
+    printWindow.document.close();
+  };
+
   return (
     <div className="caribex-label-overlay" role="dialog" aria-modal="true">
       <style>{`
@@ -65,7 +113,7 @@ export default function CaribexLabelPrint({ label, onClose, isEs = false, mode =
         .caribex-label-type { font-size: 21px; font-weight: 900; letter-spacing: .3em; }
         .caribex-label-qr { display: block; width: 2.65in; height: 2.65in; margin: auto; image-rendering: pixelated; }
         .caribex-label-tracking { font-size: 31px; font-weight: 900; letter-spacing: .03em; line-height: 1; word-break: break-all; }
-        .caribex-label-under-qr { font-size: 27px; font-weight: 900; letter-spacing: .03em; line-height: 1; }
+        .caribex-label-under-qr { margin-top: 0.12in; font-size: 27px; font-weight: 900; letter-spacing: .03em; line-height: 1; }
         .caribex-label-corner-qr { position: absolute; left: 6px; bottom: 6px; width: .65in; height: .65in; object-fit: contain; image-rendering: pixelated; }
         .caribex-label-vertical { position: absolute; right: 2px; top: 1.48in; height: 2.8in; display: flex; align-items: center; justify-content: center; font-size: 27px; font-weight: 900; letter-spacing: .03em; writing-mode: vertical-rl; transform: rotate(180deg); }
         .caribex-label-meta { width: 100%; display: flex; justify-content: space-between; border-top: 2px solid #000; padding-top: 6px; font-size: 10px; font-weight: 700; }
@@ -103,7 +151,7 @@ export default function CaribexLabelPrint({ label, onClose, isEs = false, mode =
         </div>
         <div className="caribex-label-actions">
           <button type="button" onClick={onClose}>{isEs ? "Cerrar" : "Close"}</button>
-          <button type="button" onClick={() => window.print()}>{isEs ? "Imprimir etiqueta" : "Print label"}</button>
+          <button type="button" onClick={printLabel}>{isEs ? "Imprimir etiqueta" : "Print label"}</button>
         </div>
       </div>
     </div>
