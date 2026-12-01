@@ -17,6 +17,7 @@ type Dispatch = {
   numero_reserva: string | null;
   enviado_en: string | null;
   email_status: string;
+  email_error: string | null;
   booking_status: string;
   package_type: string | null;
 };
@@ -54,6 +55,15 @@ const dateLabel = (value: string | null) =>
         timeZone: "America/Tegucigalpa",
       }).format(new Date(value))
     : "—";
+
+const emailStatusLabel = (row: Pick<Dispatch, "email_status" | "email_error">) => {
+  if (row.email_status === "sent") return "Sent";
+  if (row.email_status === "no_email") return "No email address";
+  if (row.email_status === "failed") return row.email_error ? `Failed: ${row.email_error}` : "Failed";
+  if (row.email_status === "unknown") return "Unknown (legacy)";
+  if (row.email_status === "not_applicable") return "Not applicable";
+  return "Not sent";
+};
 
 export default function DispatchesAdmin() {
   const [rows, setRows] = useState<Dispatch[]>([]);
@@ -171,10 +181,8 @@ export default function DispatchesAdmin() {
                   <td>{row.container_code}</td>
                   <td className="dispatches-tracking">{row.tracking}</td>
                   <td>{row.package_type || "Package"}</td>
-                  <td className={`dispatches-booking ${row.numero_reserva ? "sent" : "pending"}`}>{row.numero_reserva ? `Sent: ${row.numero_reserva}` : "Awaiting booking number"}</td>
-                  <td className={`dispatches-booking ${row.email_status === "sent" ? "sent" : "pending"}`}>
-                    {row.email_status === "sent" ? "Sent" : row.email_status === "no_email" ? "No email address" : row.email_status === "failed" ? "Failed" : row.email_status === "unknown" ? "Unknown (legacy)" : row.email_status === "not_applicable" ? "Not applicable" : "Not sent"}
-                  </td>
+                  <td className={`dispatches-booking ${row.numero_reserva ? "sent" : "pending"}`}>{row.numero_reserva ? `Submitted: ${row.numero_reserva}` : "Awaiting booking number"}</td>
+                  <td className={`dispatches-booking ${row.email_status === "sent" ? "sent" : "pending"}`} title={row.email_error || undefined}>{emailStatusLabel(row)}</td>
                 </tr>
               )) : (
                 <tr><td colSpan={9} className="dispatches-empty">{rows.length ? "No dispatches match this filter." : "No Ferry Manifest entries are available yet."}</td></tr>
