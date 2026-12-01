@@ -4,9 +4,12 @@ import releaseHistory from "./release-history.json";
 export const dynamic = "force-dynamic";
 
 const releaseNotes = [
+  "The Android Ferry scanner is invalidated when Admin closes or the operator changes roles, preventing a stale scan from reopening the Ferry screen.",
+  "Role changes now clear Admin and Ferry state so the selected role remains on its own workflow screen.",
+  "Manual-invoice-only records are excluded from Send to Ferry; only physical unloaded shipments are eligible for dispatch.",
   "Send to Ferry removes a container from the visible list after its final pending shipment is dispatched, while continuous scanning remains available.",
   "The Android Report button and alert badge are smaller and remain available from the workflow and Admin tools.",
-  "Android TypeScript checks and 47 automated tests passed, with one test skipped by design; the signed Gradle release build completed successfully.",
+  "Android TypeScript checks and 48 automated tests passed, with one test skipped by design; the signed Gradle release build completed successfully.",
   "Receiving duplicate scans now use the distinct red scan-error banner, double error beat, and error haptic feedback instead of a generic dialog.",
   "Container Unloading now automatically moves an eligible In Transit shipment to Unloaded after the scan and shows a success banner so scanning can continue immediately.",
   "Scanning a shipment that is already Unloaded opens its shipment details for review; successful unload scans do not open the detail dialog.",
@@ -14,21 +17,22 @@ const releaseNotes = [
   "Unknown, invalid, duplicate, and wrong-stage scans continue to use clear red error or warning feedback without making an unsafe status change.",
   "The Android release is signed with the existing compatible Caribex update certificate so it can install over the previous app build.",
   "The Updates screen reads these server-published notes and the complete release history from the updater endpoint.",
-  "Mobile TypeScript checks and 45 automated tests passed; physical-device acceptance testing remains required.",
+  "Physical-device acceptance testing remains required.",
 ];
 
 export async function GET() {
   return NextResponse.json(
     {
       app: "Caribex Warehouse Management",
-      version: "1.2.55",
-      version_code: 1276,
-      apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/MqrTsEyttJhKsYBU.apk",
-      filename: "Caribex-Warehouse-Management-1.2.55-1276-release.apk",
-      apk_sha256: "fbe31d0a63a54e3fc3dbe07b6aa9d31372a901f6610aed5761c2fe3f3c1d2ed2",
+      version: "1.2.56",
+      version_code: 1277,
+      apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/aMEqzrICYgACwWpk.apk",
+      filename: "Caribex-Warehouse-Management-1.2.56-1277-release.apk",
+      apk_sha256: "ef0ddc2d260ef2d7cf9e0d084c41d63bb1de72bdaea306cc0107ea71394b5361",
       release_notes: releaseNotes,
       release_history: [
-        { version: "1.2.55", version_code: 1276, release_notes: releaseNotes },
+        { version: "1.2.56", version_code: 1277, release_notes: releaseNotes },
+        { version: "1.2.55", version_code: 1276, release_notes: ["Previous Android release before the role-navigation and stale Ferry scanner safeguards."] },
         { version: "1.2.54", version_code: 1274, release_notes: ["Previous Android release before the Ferry container-list and smaller Report button improvements."] },
         { version: "1.2.53", version_code: 1273, release_notes: ["Previous Android release before the 1.2.54 scan-feedback and unloading workflow improvements."] },
         { version: "1.2.52", version_code: 1269, release_notes: releaseNotes },
