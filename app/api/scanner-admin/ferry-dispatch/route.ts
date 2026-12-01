@@ -2,6 +2,7 @@ import { randomBytes } from "crypto";
 import { NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { DATABASE_STATUS, FERRY_PORT, FERRY_PORT_LABELS, type FerryPort, normalizeFerryPort, statusMatches } from "@/lib/shipping-rules";
+import { isInvoiceOnlyShipment } from "@/lib/shipment-eligibility";
 
 export const dynamic = "force-dynamic";
 
@@ -60,7 +61,7 @@ async function getDispatchedIds(supabase: SupabaseClient, packageIds: string[]) 
 }
 
 function isReadyToDispatch(row: any) {
-  return statusMatches(row.estado, DATABASE_STATUS.UNLOADED) && !row.fecha_entregado && !row.hora_entregado;
+  return !isInvoiceOnlyShipment(row) && statusMatches(row.estado, DATABASE_STATUS.UNLOADED) && !row.fecha_entregado && !row.hora_entregado;
 }
 
 export async function GET(request: Request) {
