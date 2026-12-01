@@ -312,7 +312,7 @@ export default function FerryManifestAdmin({ showBanner = true }: { showBanner?:
         </div>
       </header>}
 
-      <div className="ferry-manifest-email-note">Customer confirmation emails are sent after a booking number is submitted. Dispatches shows the same manifest entries as soon as they are added to a manifest, including rows that are still awaiting a booking number or scanner dispatch. No email is sent for a row marked <strong>NO</strong>.</div>
+      <div className="ferry-manifest-email-note">Customer confirmation emails include the submitted booking number. Dispatches shows the same manifest entries as soon as they are added, including rows still awaiting a booking number, and reports whether that booking-number email was sent. No email is sent for a row marked <strong>NO</strong>.</div>
       <details className="ferry-manifest-instructions">
         <summary>Ferry workflow instructions</summary>
         <ol>

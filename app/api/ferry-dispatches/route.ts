@@ -43,7 +43,7 @@ export async function GET(request: Request) {
 
     const { data: entries, error: entryError } = await supabase
       .from("ferry_manifest_entries")
-      .select("id, manifiesto_id, paquete_id, numero_cliente_id, puerto, numero_cuenta, nombre_cliente, numero_reserva, enviado_en, despachado_en")
+      .select("id, manifiesto_id, paquete_id, numero_cliente_id, puerto, numero_cuenta, nombre_cliente, numero_reserva, enviado_en, email_status, email_sent_at, email_error, despachado_en")
       .in("manifiesto_id", ids)
       .order("despachado_en", { ascending: false, nullsFirst: false })
       .limit(5000);

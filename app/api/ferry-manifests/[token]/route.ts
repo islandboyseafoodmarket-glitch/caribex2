@@ -74,7 +74,7 @@ async function getManifest(token: string) {
   const [{ data: entries, error: entriesError }, { data: container, error: containerError }] = await Promise.all([
     supabaseAdmin
       .from("ferry_manifest_entries")
-      .select("id, manifiesto_id, paquete_id, numero_cliente_id, puerto, numero_cuenta, nombre_cliente, etiqueta_cantidad, numero_reserva, nombre_receptor, enviado_en")
+      .select("id, manifiesto_id, paquete_id, numero_cliente_id, puerto, numero_cuenta, nombre_cliente, etiqueta_cantidad, numero_reserva, nombre_receptor, enviado_en, email_status, email_sent_at, email_error")
       .eq("manifiesto_id", manifest.id)
       .order("puerto", { ascending: true })
       .order("nombre_cliente", { ascending: true }),
@@ -150,7 +150,7 @@ export async function PATCH(request: Request, { params }: { params: { token: str
 
     const { data: entry, error: entryLookupError } = await supabaseAdmin
       .from("ferry_manifest_entries")
-      .select("id, paquete_id, numero_cliente_id, numero_cuenta, nombre_cliente, puerto")
+      .select("id, paquete_id, numero_cliente_id, numero_cuenta, nombre_cliente, puerto, email_status")
       .eq("id", entryId)
       .eq("manifiesto_id", manifest.id)
       .maybeSingle();
@@ -165,14 +165,14 @@ export async function PATCH(request: Request, { params }: { params: { token: str
       .eq("puerto", entry.puerto);
     if (customerEntriesError) throw customerEntriesError;
 
+    const isNotFound = bookingNumber.toUpperCase() === "NO";
     const { error } = await supabaseAdmin
       .from("ferry_manifest_entries")
-      .update({ numero_reserva: bookingNumber, enviado_en: new Date().toISOString() })
+      .update({ numero_reserva: bookingNumber, enviado_en: new Date().toISOString(), email_status: isNotFound ? "not_applicable" : "not_sent", email_sent_at: null, email_error: null })
       .eq("manifiesto_id", manifest.id)
       .eq("numero_cliente_id", entry.numero_cliente_id)
       .eq("puerto", entry.puerto);
     if (error) throw error;
-    const isNotFound = bookingNumber.toUpperCase() === "NO";
     if (!isNotFound) {
       const deliveredAt = new Date();
       const { error: pickupError } = await supabaseAdmin.from("paquetes_registro").update({ estado: "Entregado", fecha_entregado: deliveredAt.toISOString().slice(0, 10), hora_entregado: deliveredAt.toTimeString().slice(0, 8), entregado_por: "Ferry booking" }).in("id", (customerEntries || []).map((item) => item.paquete_id).filter(Boolean));
@@ -180,22 +180,44 @@ export async function PATCH(request: Request, { params }: { params: { token: str
     }
 
     let emailSent = false;
+    let emailStatus = isNotFound ? "not_applicable" : "not_sent";
+    let emailError: string | null = null;
     if (sendNotification && !isNotFound && RESEND_API_KEY && entry.numero_cliente_id) {
       const [{ data: customer }, { data: packageRow }] = await Promise.all([
         supabaseAdmin.from("numero_cliente").select("nombre, email, puerto").eq("id", entry.numero_cliente_id).maybeSingle(),
         supabaseAdmin.from("paquetes_registro").select("tracking, contenido").in("id", (customerEntries || []).map((item) => item.paquete_id)),
       ]);
-      if (customer?.email) {
+      if (!customer?.email) {
+        emailStatus = "no_email";
+        emailError = "Customer email address is missing";
+      } else {
         const safeName = escapeHtml(formatCustomerName(customer.nombre || entry.nombre_cliente));
         const safeBooking = escapeHtml(bookingNumber);
         const safeTracking = escapeHtml((packageRow || []).map((item: any) => item.tracking).filter(Boolean).join(", ") || "your shipment");
         const safePort = escapeHtml(formatPortName(customer.puerto || entry.puerto, "-"));
         const html = `<div style="font-family:Arial,sans-serif;color:#0f172a;max-width:620px;margin:auto"><h1 style="color:#0f4c81">Caribex Logistics Group</h1><h2>Ferry booking confirmed</h2><p>Hello ${safeName},</p><p>Your ferry booking number has been confirmed for ${customerEntries?.length || 1} shipment${(customerEntries?.length || 1) === 1 ? "" : "s"}.</p><div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:16px"><p><strong>Booking number:</strong> ${safeBooking}</p><p><strong>Tracking:</strong> ${safeTracking}</p><p><strong>Port:</strong> ${safePort}</p></div><p>Please keep this booking number for pickup and future reference. You can view your shipment status and ferry bookings in the <a href="${escapeHtml(`${publicOrigin(request)}/portal/login`)}">Caribex Customer Portal</a>.</p><p>Thank you,<br />Caribex Logistics Group</p></div>`;
-        const sent = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ from: "info@caribexlogisticsgroup.com", to: customer.email, subject: `Ferry booking confirmed: ${bookingNumber}`, html }) });
-        emailSent = sent.ok;
+        try {
+          const sent = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ from: "info@caribexlogisticsgroup.com", to: customer.email, subject: `Ferry booking confirmed: ${bookingNumber}`, html }) });
+          emailSent = sent.ok;
+          emailStatus = sent.ok ? "sent" : "failed";
+          if (!sent.ok) emailError = `Resend returned HTTP ${sent.status}`;
+        } catch (error: any) {
+          emailStatus = "failed";
+          emailError = error?.message || "Email request failed";
+        }
       }
+    } else if (!isNotFound && sendNotification) {
+      emailStatus = "failed";
+      emailError = RESEND_API_KEY ? "Customer could not be identified" : "Email service is not configured";
     }
-    return NextResponse.json({ ok: true, email_sent: emailSent });
+    const { error: emailStatusError } = await supabaseAdmin
+      .from("ferry_manifest_entries")
+      .update({ email_status: emailStatus, email_sent_at: emailSent ? new Date().toISOString() : null, email_error: emailError })
+      .eq("manifiesto_id", manifest.id)
+      .eq("numero_cliente_id", entry.numero_cliente_id)
+      .eq("puerto", entry.puerto);
+    if (emailStatusError) throw emailStatusError;
+    return NextResponse.json({ ok: true, email_sent: emailSent, email_status: emailStatus });
   } catch (error: any) {
     return NextResponse.json({ error: error?.message || "Could not submit booking" }, { status: 500 });
   }

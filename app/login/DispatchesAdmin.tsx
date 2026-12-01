@@ -16,14 +16,13 @@ type Dispatch = {
   ferry_location: string;
   numero_reserva: string | null;
   enviado_en: string | null;
+  email_status: string;
   booking_status: string;
-  shipment_status: string;
   package_type: string | null;
 };
 
 const routeLabel = (value: string) =>
   ({
-    la_ceiba_utila: "La Ceiba + Utila",
     guanaja: "Guanaja",
     san_pedro_sula: "San Pedro Sula",
     tegucigalpa: "Tegucigalpa",
@@ -126,7 +125,7 @@ export default function DispatchesAdmin() {
       <div className="dispatches-toolbar">
         <div>
           <h2><Truck size={19} style={{ verticalAlign: "-3px", marginRight: 7 }} />Dispatches</h2>
-          <p>Ferry Manifest shipments, including rows awaiting a booking number or scanner dispatch. Both statuses are shown in the table.</p>
+          <p>Ferry Manifest shipments, including rows awaiting a booking number. Email status confirms whether the booking number was sent to the customer.</p>
         </div>
         <button type="button" className="dispatches-refresh" onClick={() => void load()} disabled={loading}>
           <RefreshCw size={15} />{loading ? "Loading…" : "Refresh"}
@@ -138,8 +137,8 @@ export default function DispatchesAdmin() {
           className="dispatches-filter"
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
-          placeholder="Search by Client ID, Show ID, or booking number"
-          aria-label="Search dispatches by Client ID, Show ID, or booking number"
+          placeholder="Search by Show ID or booking number"
+          aria-label="Search dispatches by Show ID or booking number"
         />
         <span className="dispatches-result-count">{filteredRows.length} of {rows.length} dispatches</span>
       </div>
@@ -153,14 +152,13 @@ export default function DispatchesAdmin() {
               <tr>
                 <th>Date</th>
                 <th>Client</th>
-                <th>Client ID</th>
                 <th>Show ID</th>
                 <th>Route</th>
                 <th>Container</th>
                 <th>Tracking</th>
                 <th>Packages</th>
                 <th>Booking number status</th>
-                <th>Shipment status</th>
+                <th>Email status</th>
               </tr>
             </thead>
             <tbody>
@@ -168,17 +166,18 @@ export default function DispatchesAdmin() {
                 <tr key={row.id}>
                   <td>{dateLabel(row.despachado_en || row.enviado_en)}</td>
                   <td>{formatCustomerName(row.nombre_cliente, "Unassigned")}</td>
-                  <td>{row.numero_cuenta || "—"}</td>
                   <td>{showId(row.numero_cuenta, row.puerto)}</td>
-                  <td>{routeLabel(row.ferry_location)}<small style={{ display: "block", color: "#64748b", marginTop: 3 }}>{row.puerto || "—"}</small></td>
+                  <td>{routeLabel(row.puerto)}</td>
                   <td>{row.container_code}</td>
                   <td className="dispatches-tracking">{row.tracking}</td>
                   <td>{row.package_type || "Package"}</td>
                   <td className={`dispatches-booking ${row.numero_reserva ? "sent" : "pending"}`}>{row.numero_reserva ? `Sent: ${row.numero_reserva}` : "Awaiting booking number"}</td>
-                  <td>{row.shipment_status}</td>
+                  <td className={`dispatches-booking ${row.email_status === "sent" ? "sent" : "pending"}`}>
+                    {row.email_status === "sent" ? "Sent" : row.email_status === "no_email" ? "No email address" : row.email_status === "failed" ? "Failed" : row.email_status === "unknown" ? "Unknown (legacy)" : row.email_status === "not_applicable" ? "Not applicable" : "Not sent"}
+                  </td>
                 </tr>
               )) : (
-                <tr><td colSpan={10} className="dispatches-empty">{rows.length ? "No dispatches match this filter." : "No Ferry Manifest entries are available yet."}</td></tr>
+                <tr><td colSpan={9} className="dispatches-empty">{rows.length ? "No dispatches match this filter." : "No Ferry Manifest entries are available yet."}</td></tr>
               )}
             </tbody>
           </table>
