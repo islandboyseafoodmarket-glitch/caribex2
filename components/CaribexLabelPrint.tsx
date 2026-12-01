@@ -33,10 +33,10 @@ type Props = {
 };
 
 const LABEL_PRINT_SIZES: Record<CaribexLabelSize, { page: string; width: string; height: string; qr: string }> = {
-  "1.5x2.25": { page: "1.5in 2.25in", width: "1.5in", height: "2.25in", qr: "0.85in" },
-  "40x60mm": { page: "40mm 60mm", width: "40mm", height: "60mm", qr: "28mm" },
-  "2x3": { page: "2in 3in", width: "2in", height: "3in", qr: "1.4in" },
-  "2x2": { page: "2in 2in", width: "2in", height: "2in", qr: "0.9in" },
+  "1.5x2.25": { page: "1.5in 2.25in", width: "1.5in", height: "2.25in", qr: "0.68in" },
+  "40x60mm": { page: "40mm 60mm", width: "40mm", height: "60mm", qr: "24mm" },
+  "2x3": { page: "2in 3in", width: "2in", height: "3in", qr: "1.15in" },
+  "2x2": { page: "2in 2in", width: "2in", height: "2in", qr: "0.72in" },
   "4x6": { page: "4in 6in", width: "4in", height: "6in", qr: "2.4in" },
   "a4-12": { page: "2.48in 3.86in", width: "2.48in", height: "3.86in", qr: "0.9in" },
 };
@@ -93,12 +93,12 @@ export default function CaribexLabelPrint({ label, onClose, isEs = false, mode =
       .under-qr{margin-top:.12in;font-size:27px;font-weight:900;line-height:1;word-break:break-all}
       .corner-qr{position:absolute;left:.07in;bottom:.07in;width:.65in;height:.65in;object-fit:contain;image-rendering:pixelated}
       .vertical{position:absolute;right:2px;top:1.48in;height:2.8in;display:flex;align-items:center;justify-content:center;font-size:27px;font-weight:900;letter-spacing:.03em;writing-mode:vertical-rl;transform:rotate(180deg)}
-      ${labelSize === "1.5x2.25" ? `.qr{width:${size.qr};height:${size.qr}}` : ""}
-      ${labelSize === "40x60mm" ? `.qr{width:${size.qr};height:${size.qr}}` : ""}
-      ${labelSize === "2x3" ? `.qr{width:${size.qr};height:${size.qr}}` : ""}
-      ${labelSize === "2x2" ? `.qr{width:${size.qr};height:${size.qr}}` : ""}
+      .label[data-size="1.5x2.25"] .qr{width:${LABEL_PRINT_SIZES["1.5x2.25"].qr};height:${LABEL_PRINT_SIZES["1.5x2.25"].qr}}.label[data-size="1.5x2.25"] .brand{font-size:10px}.label[data-size="1.5x2.25"] .code,.label[data-size="1.5x2.25"] .under-qr{font-size:9px;line-height:1.1;overflow-wrap:anywhere}.label[data-size="1.5x2.25"] .under-qr{width:calc(100% - .42in);margin-left:.42in}.label[data-size="1.5x2.25"] .corner-qr{width:.36in;height:.36in;z-index:2;background:#fff}.label[data-size="1.5x2.25"] .vertical{top:.75in;height:1.15in;font-size:11px}
+      .label[data-size="40x60mm"] .qr{width:${LABEL_PRINT_SIZES["40x60mm"].qr};height:${LABEL_PRINT_SIZES["40x60mm"].qr}}.label[data-size="40x60mm"] .brand{font-size:11px}.label[data-size="40x60mm"] .code,.label[data-size="40x60mm"] .under-qr{font-size:10px;line-height:1.1;overflow-wrap:anywhere}.label[data-size="40x60mm"] .under-qr{width:calc(100% - .44in);margin-left:.44in}.label[data-size="40x60mm"] .corner-qr{width:.38in;height:.38in;z-index:2;background:#fff}.label[data-size="40x60mm"] .vertical{top:.8in;height:1.2in;font-size:11px}
+      .label[data-size="2x3"] .qr{width:${LABEL_PRINT_SIZES["2x3"].qr};height:${LABEL_PRINT_SIZES["2x3"].qr}}.label[data-size="2x3"] .brand{font-size:14px}.label[data-size="2x3"] .code,.label[data-size="2x3"] .under-qr{font-size:12px;line-height:1.1;overflow-wrap:anywhere}.label[data-size="2x3"] .under-qr{width:calc(100% - .48in);margin-left:.48in}.label[data-size="2x3"] .corner-qr{width:.42in;height:.42in;z-index:2;background:#fff}.label[data-size="2x3"] .vertical{top:1.05in;height:1.55in;font-size:13px}
+      .label[data-size="2x2"] .qr{width:${LABEL_PRINT_SIZES["2x2"].qr};height:${LABEL_PRINT_SIZES["2x2"].qr}}.label[data-size="2x2"] .brand{font-size:11px}.label[data-size="2x2"] .code,.label[data-size="2x2"] .under-qr{font-size:9px;line-height:1.1;overflow-wrap:anywhere}.label[data-size="2x2"] .under-qr{width:calc(100% - .42in);margin-left:.42in}.label[data-size="2x2"] .corner-qr{width:.36in;height:.36in;z-index:2;background:#fff}.label[data-size="2x2"] .vertical{top:.72in;height:1.05in;font-size:10px}
       ${labelSize === "a4-12" ? `.qr{width:${size.qr};height:${size.qr}}.brand{font-size:15px}.code,.under-qr{font-size:13px}` : ""}
-    </style></head><body><article class="label"><div class="brand">CARIBEX LOGISTICS GROUP</div><div class="tagline">YOUR CARGO · OUR COMMITMENT</div><div class="code">${code}</div><img class="qr" src="${qrCode}" alt="QR for ${tracking}"><div class="under-qr">${code}</div><img class="corner-qr" src="${qrCode}" alt=""><div class="vertical">${code}</div></article><script>window.addEventListener('load',function(){var images=Array.from(document.images);Promise.all(images.map(function(image){return image.decode?image.decode().catch(function(){}):Promise.resolve()})).then(function(){window.focus();setTimeout(function(){window.print()},150)})});window.addEventListener('afterprint',function(){window.close()});</script></body></html>`);
+    </style></head><body><article class="label" data-size="${labelSize}"><div class="brand">CARIBEX LOGISTICS GROUP</div><div class="tagline">YOUR CARGO · OUR COMMITMENT</div><div class="code">${code}</div><img class="qr" src="${qrCode}" alt="QR for ${tracking}"><div class="under-qr">${code}</div><img class="corner-qr" src="${qrCode}" alt=""><div class="vertical">${code}</div></article><script>window.addEventListener('load',function(){var images=Array.from(document.images);Promise.all(images.map(function(image){return image.decode?image.decode().catch(function(){}):Promise.resolve()})).then(function(){window.focus();setTimeout(function(){window.print()},150)})});window.addEventListener('afterprint',function(){window.close()});</script></body></html>`);
     printWindow.document.close();
   };
 
@@ -138,6 +138,32 @@ export default function CaribexLabelPrint({ label, onClose, isEs = false, mode =
         .caribex-label-card[data-size="2x2"] { --label-width: 2in; --label-height: 2in; }
         .caribex-label-card[data-size="4x6"] { --label-width: 4in; --label-height: 6in; }
         .caribex-label-card[data-size="a4-12"] { --label-width: 2.48in; --label-height: 3.86in; }
+        .caribex-label-card[data-size="1.5x2.25"] .caribex-label-qr { width: .68in; height: .68in; }
+        .caribex-label-card[data-size="40x60mm"] .caribex-label-qr { width: 24mm; height: 24mm; }
+        .caribex-label-card[data-size="2x3"] .caribex-label-qr { width: 1.15in; height: 1.15in; }
+        .caribex-label-card[data-size="2x2"] .caribex-label-qr { width: .72in; height: .72in; }
+        .caribex-label-card[data-size="a4-12"] .caribex-label-qr { width: .9in; height: .9in; }
+        .caribex-label-card[data-size="1.5x2.25"] .caribex-label-brand { font-size: 10px; }
+        .caribex-label-card[data-size="40x60mm"] .caribex-label-brand { font-size: 11px; }
+        .caribex-label-card[data-size="2x3"] .caribex-label-brand { font-size: 14px; }
+        .caribex-label-card[data-size="2x2"] .caribex-label-brand { font-size: 11px; }
+        .caribex-label-card[data-size="1.5x2.25"] .caribex-label-tracking, .caribex-label-card[data-size="1.5x2.25"] .caribex-label-under-qr { font-size: 9px; line-height: 1.1; overflow-wrap: anywhere; }
+        .caribex-label-card[data-size="40x60mm"] .caribex-label-tracking, .caribex-label-card[data-size="40x60mm"] .caribex-label-under-qr { font-size: 10px; line-height: 1.1; overflow-wrap: anywhere; }
+        .caribex-label-card[data-size="2x3"] .caribex-label-tracking, .caribex-label-card[data-size="2x3"] .caribex-label-under-qr { font-size: 12px; line-height: 1.1; overflow-wrap: anywhere; }
+        .caribex-label-card[data-size="2x2"] .caribex-label-tracking, .caribex-label-card[data-size="2x2"] .caribex-label-under-qr { font-size: 9px; line-height: 1.1; overflow-wrap: anywhere; }
+        .caribex-label-card[data-size="1.5x2.25"] .caribex-label-under-qr { width: calc(100% - .42in); margin-left: .42in; }
+        .caribex-label-card[data-size="40x60mm"] .caribex-label-under-qr { width: calc(100% - .44in); margin-left: .44in; }
+        .caribex-label-card[data-size="2x3"] .caribex-label-under-qr { width: calc(100% - .48in); margin-left: .48in; }
+        .caribex-label-card[data-size="2x2"] .caribex-label-under-qr { width: calc(100% - .42in); margin-left: .42in; }
+        .caribex-label-card[data-size="1.5x2.25"] .caribex-label-corner-qr { width: .36in; height: .36in; z-index: 2; background: #fff; }
+        .caribex-label-card[data-size="40x60mm"] .caribex-label-corner-qr { width: .38in; height: .38in; z-index: 2; background: #fff; }
+        .caribex-label-card[data-size="2x3"] .caribex-label-corner-qr { width: .42in; height: .42in; z-index: 2; background: #fff; }
+        .caribex-label-card[data-size="2x2"] .caribex-label-corner-qr { width: .36in; height: .36in; z-index: 2; background: #fff; }
+        .caribex-label-card[data-size="a4-12"] .caribex-label-corner-qr { width: .42in; height: .42in; }
+        .caribex-label-card[data-size="1.5x2.25"] .caribex-label-vertical { top: .75in; height: 1.15in; font-size: 11px; }
+        .caribex-label-card[data-size="40x60mm"] .caribex-label-vertical { top: .8in; height: 1.2in; font-size: 11px; }
+        .caribex-label-card[data-size="2x3"] .caribex-label-vertical { top: 1.05in; height: 1.55in; font-size: 13px; }
+        .caribex-label-card[data-size="2x2"] .caribex-label-vertical { top: .72in; height: 1.05in; font-size: 10px; }
       `}</style>
       <div className="caribex-label-sheet">
         <div className="caribex-label-card" data-size={labelSize}>

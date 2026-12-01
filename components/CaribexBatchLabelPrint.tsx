@@ -59,10 +59,10 @@ export default function CaribexBatchLabelPrint({ labels, onClose, isEs = false, 
       return;
     }
     const sizes: Record<CaribexLabelSize, { page: string; width: string; height: string; qr: string }> = {
-      "1.5x2.25": { page: "1.5in 2.25in", width: "1.5in", height: "2.25in", qr: "0.85in" },
-      "40x60mm": { page: "40mm 60mm", width: "40mm", height: "60mm", qr: "28mm" },
-      "2x3": { page: "2in 3in", width: "2in", height: "3in", qr: "1.4in" },
-      "2x2": { page: "2in 2in", width: "2in", height: "2in", qr: "0.9in" },
+      "1.5x2.25": { page: "1.5in 2.25in", width: "1.5in", height: "2.25in", qr: "0.68in" },
+      "40x60mm": { page: "40mm 60mm", width: "40mm", height: "60mm", qr: "24mm" },
+      "2x3": { page: "2in 3in", width: "2in", height: "3in", qr: "1.15in" },
+      "2x2": { page: "2in 2in", width: "2in", height: "2in", qr: "0.72in" },
       "4x6": { page: "4in 6in", width: "4in", height: "6in", qr: "2.4in" },
       "a4-12": { page: "A4 portrait", width: "3.8in", height: "1.8in", qr: "0.9in" },
     };
@@ -112,6 +112,10 @@ export default function CaribexBatchLabelPrint({ labels, onClose, isEs = false, 
       .label-meta{width:100%;display:flex;justify-content:space-between;border-top:2px solid #000;padding-top:6px;font-size:10px;font-weight:700}
       .label-vertical{position:absolute;right:2px;top:1.48in;height:2.8in;display:flex;align-items:center;justify-content:center;font-size:27px;font-weight:900;letter-spacing:.03em;writing-mode:vertical-rl;transform:rotate(180deg)}
       .label-corner-qr{position:absolute;left:.07in;bottom:.07in;width:.65in;height:.65in;object-fit:contain}
+      .label[data-size="1.5x2.25"]>img:not(.label-corner-qr){width:.68in;height:.68in}.label[data-size="1.5x2.25"] .label-brand{font-size:10px}.label[data-size="1.5x2.25"] .label-code,.label[data-size="1.5x2.25"] .label-under-qr{font-size:9px;line-height:1.1;overflow-wrap:anywhere}.label[data-size="1.5x2.25"] .label-under-qr{width:calc(100% - .42in);margin-left:.42in}.label[data-size="1.5x2.25"] .label-corner-qr{width:.36in;height:.36in;z-index:2;background:#fff}.label[data-size="1.5x2.25"] .label-vertical{top:.75in;height:1.15in;font-size:11px}
+      .label[data-size="40x60mm"]>img:not(.label-corner-qr){width:24mm;height:24mm}.label[data-size="40x60mm"] .label-brand{font-size:11px}.label[data-size="40x60mm"] .label-code,.label[data-size="40x60mm"] .label-under-qr{font-size:10px;line-height:1.1;overflow-wrap:anywhere}.label[data-size="40x60mm"] .label-under-qr{width:calc(100% - .44in);margin-left:.44in}.label[data-size="40x60mm"] .label-corner-qr{width:.38in;height:.38in;z-index:2;background:#fff}.label[data-size="40x60mm"] .label-vertical{top:.8in;height:1.2in;font-size:11px}
+      .label[data-size="2x3"]>img:not(.label-corner-qr){width:1.15in;height:1.15in}.label[data-size="2x3"] .label-brand{font-size:14px}.label[data-size="2x3"] .label-code,.label[data-size="2x3"] .label-under-qr{font-size:12px;line-height:1.1;overflow-wrap:anywhere}.label[data-size="2x3"] .label-under-qr{width:calc(100% - .48in);margin-left:.48in}.label[data-size="2x3"] .label-corner-qr{width:.42in;height:.42in;z-index:2;background:#fff}.label[data-size="2x3"] .label-vertical{top:1.05in;height:1.55in;font-size:13px}
+      .label[data-size="2x2"]>img:not(.label-corner-qr){width:.72in;height:.72in}.label[data-size="2x2"] .label-brand{font-size:11px}.label[data-size="2x2"] .label-code,.label[data-size="2x2"] .label-under-qr{font-size:9px;line-height:1.1;overflow-wrap:anywhere}.label[data-size="2x2"] .label-under-qr{width:calc(100% - .42in);margin-left:.42in}.label[data-size="2x2"] .label-corner-qr{width:.36in;height:.36in;z-index:2;background:#fff}.label[data-size="2x2"] .label-vertical{top:.72in;height:1.05in;font-size:10px}
       ${labelSize === "a4-12" ? ".label-top{min-height:.3in}.label-brand{font-size:15px}.label-route{font-size:10px}.route-badge{width:.25in;height:.25in;font-size:10px}.label-account{font-size:12px}.label-code{font-size:13px}" : ""}
       @media print{html,body{width:auto!important;height:auto!important;overflow:visible!important}.label{break-inside:avoid;page-break-inside:avoid}}
     </style></head><body><main class="label-grid">${labelMarkup}</main><script>
@@ -162,6 +166,30 @@ export default function CaribexBatchLabelPrint({ labels, onClose, isEs = false, 
         .caribex-batch-label[data-size="2x2"] img { width: .9in; height: .9in; }
         .caribex-batch-label[data-size="a4-12"] { --label-width: 3.8in; --label-height: 1.8in; }
         .caribex-batch-label[data-size="a4-12"] img { width: .9in; height: .9in; }
+        .caribex-batch-label[data-size="1.5x2.25"] > img:not(.caribex-batch-label-corner-qr) { width: .68in; height: .68in; }
+        .caribex-batch-label[data-size="40x60mm"] > img:not(.caribex-batch-label-corner-qr) { width: 24mm; height: 24mm; }
+        .caribex-batch-label[data-size="2x3"] > img:not(.caribex-batch-label-corner-qr) { width: 1.15in; height: 1.15in; }
+        .caribex-batch-label[data-size="2x2"] > img:not(.caribex-batch-label-corner-qr) { width: .72in; height: .72in; }
+        .caribex-batch-label[data-size="1.5x2.25"] .caribex-batch-label-brand { font-size: 10px; }
+        .caribex-batch-label[data-size="40x60mm"] .caribex-batch-label-brand { font-size: 11px; }
+        .caribex-batch-label[data-size="2x3"] .caribex-batch-label-brand { font-size: 14px; }
+        .caribex-batch-label[data-size="2x2"] .caribex-batch-label-brand { font-size: 11px; }
+        .caribex-batch-label[data-size="1.5x2.25"] .caribex-batch-label-code, .caribex-batch-label[data-size="1.5x2.25"] .caribex-batch-label-under-qr { font-size: 9px; line-height: 1.1; overflow-wrap: anywhere; }
+        .caribex-batch-label[data-size="40x60mm"] .caribex-batch-label-code, .caribex-batch-label[data-size="40x60mm"] .caribex-batch-label-under-qr { font-size: 10px; line-height: 1.1; overflow-wrap: anywhere; }
+        .caribex-batch-label[data-size="2x3"] .caribex-batch-label-code, .caribex-batch-label[data-size="2x3"] .caribex-batch-label-under-qr { font-size: 12px; line-height: 1.1; overflow-wrap: anywhere; }
+        .caribex-batch-label[data-size="2x2"] .caribex-batch-label-code, .caribex-batch-label[data-size="2x2"] .caribex-batch-label-under-qr { font-size: 9px; line-height: 1.1; overflow-wrap: anywhere; }
+        .caribex-batch-label[data-size="1.5x2.25"] .caribex-batch-label-under-qr { width: calc(100% - .42in); margin-left: .42in; }
+        .caribex-batch-label[data-size="40x60mm"] .caribex-batch-label-under-qr { width: calc(100% - .44in); margin-left: .44in; }
+        .caribex-batch-label[data-size="2x3"] .caribex-batch-label-under-qr { width: calc(100% - .48in); margin-left: .48in; }
+        .caribex-batch-label[data-size="2x2"] .caribex-batch-label-under-qr { width: calc(100% - .42in); margin-left: .42in; }
+        .caribex-batch-label[data-size="1.5x2.25"] .caribex-batch-label-corner-qr { width: .36in !important; height: .36in !important; z-index: 2; background: #fff; }
+        .caribex-batch-label[data-size="40x60mm"] .caribex-batch-label-corner-qr { width: .38in !important; height: .38in !important; z-index: 2; background: #fff; }
+        .caribex-batch-label[data-size="2x3"] .caribex-batch-label-corner-qr { width: .42in !important; height: .42in !important; z-index: 2; background: #fff; }
+        .caribex-batch-label[data-size="2x2"] .caribex-batch-label-corner-qr { width: .36in !important; height: .36in !important; z-index: 2; background: #fff; }
+        .caribex-batch-label[data-size="1.5x2.25"] .caribex-batch-label-vertical { top: .75in; height: 1.15in; font-size: 11px; }
+        .caribex-batch-label[data-size="40x60mm"] .caribex-batch-label-vertical { top: .8in; height: 1.2in; font-size: 11px; }
+        .caribex-batch-label[data-size="2x3"] .caribex-batch-label-vertical { top: 1.05in; height: 1.55in; font-size: 13px; }
+        .caribex-batch-label[data-size="2x2"] .caribex-batch-label-vertical { top: .72in; height: 1.05in; font-size: 10px; }
       `}</style>
       <div className="caribex-batch-label-sheet">
         <div className="caribex-batch-label-actions">
