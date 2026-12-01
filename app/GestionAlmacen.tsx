@@ -11,6 +11,7 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { centralAmericaDateParts, formatStaffDateTime } from "../lib/staff-date-format";
 import { formatPortName } from "../lib/port-format";
+import { formatCustomerName } from "../lib/customer-name";
 import { invoiceApprovalStatus } from "../lib/invoice-approval";
 import { detectCarrier } from "./lib/carrierDetection";
 import { NAV_SECTION_COLORS, WORKFLOW_STAGE_COLORS, tabColorStyle } from "../lib/shipment-colors";
@@ -910,7 +911,7 @@ export default function GestionAlmacen() {
 
     const clientEmail = rawClientEmail;
 
-    const clientName = invoicePackage.clienteNombre || "";
+    const clientName = formatCustomerName(invoicePackage.clienteNombre);
     const clientNumber = invoicePackage.numeroCliente ?? null;
     const tracking = invoicePackage.tracking;
     const typeLabel = getCategoryLabel(invoicePackage.type, false);

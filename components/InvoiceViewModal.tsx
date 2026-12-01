@@ -45,6 +45,7 @@ function dateTime(value: string | null | undefined) {
 
 export default function InvoiceViewModal({ invoice, onClose, actions, onOpenShipment }: { invoice: InvoiceViewData; onClose: () => void; actions?: ReactNode; onOpenShipment?: (shipmentId: string) => void }) {
   const [packages, setPackages] = useState<InvoicePackage[]>([{ id: invoice.id, tracking: invoice.tracking, typeLabel: invoice.typeLabel, status: "-" }]);
+  const [consolidationCount, setConsolidationCount] = useState(0);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -58,14 +59,23 @@ export default function InvoiceViewModal({ invoice, onClose, actions, onOpenShip
         .or(`paquete_id.eq.${invoice.id},parent_box_id.eq.${invoice.id}`)
         .order("creado_en", { ascending: true });
       if (!active || controller.signal.aborted) return;
-      const rows = (data || []).map((row: any) => row.paquetes_registro).filter(Boolean);
-      const all = [
-        { id: invoice.id, tracking: invoice.tracking, typeLabel: invoice.typeLabel, status: "-" },
-        ...rows.map((row: any) => ({ id: String(row.id), tracking: String(row.tracking || "-"), typeLabel: String(row.tipo_paquete || "Package"), status: String(row.estado || "-") })),
-      ];
-      const seen = new Set<string>();
-      setPackages(all.filter((item) => !seen.has(item.id) && seen.add(item.id)));
-      if (error) setPackages([{ id: invoice.id, tracking: invoice.tracking, typeLabel: invoice.typeLabel, status: "-" }]);
+      const rows = (data || []).filter((row: any) => row.paquetes_registro).map((row: any) => ({
+        ...row.paquetes_registro,
+        parent_box_id: row.parent_box_id,
+      }));
+      const childIds = new Set(
+        rows
+          .filter((row: any) => String(row.parent_box_id || "") === String(invoice.id))
+          .map((row: any) => String(row.id)),
+      );
+      // Consolidated children are represented by the parent shipment and a
+      // count, not as separate invoice package lines or exposed child tracks.
+      setConsolidationCount(childIds.size);
+      setPackages([{ id: invoice.id, tracking: invoice.tracking, typeLabel: invoice.typeLabel, status: "-" }]);
+      if (error) {
+        setConsolidationCount(0);
+        setPackages([{ id: invoice.id, tracking: invoice.tracking, typeLabel: invoice.typeLabel, status: "-" }]);
+      }
       setLoading(false);
     };
     void loadPackages();
@@ -97,8 +107,8 @@ export default function InvoiceViewModal({ invoice, onClose, actions, onOpenShip
           <span style={{ color: "#64748b" }}>Container</span><strong style={{ minWidth: 0, overflowWrap: "anywhere" }}>{invoice.container || invoice.containerLabels?.filter(Boolean).join(", ") || "-"}</strong>
           <span style={{ color: "#64748b" }}>Created</span><strong>{dateTime(invoice.serviceDate)}</strong>
         </div>
-        <section style={{ borderTop: "1px solid #e2e8f0", paddingTop: "1rem" }}><h3 style={{ margin: "0 0 0.55rem", fontSize: "1.05rem" }}>Packages on this invoice ({packages.length})</h3>
-          {loading ? <p style={{ color: "#64748b", margin: 0 }}>Loading packages…</p> : <div style={{ display: "grid", gap: "0.35rem" }}>{packages.map((item) => <div key={item.id} style={{ display: "grid", gridTemplateColumns: "minmax(0,1.8fr) minmax(0,1fr) minmax(0,1fr)", gap: "0.75rem", color: "#475569", padding: "0.2rem 0" }}><button type="button" style={{ minWidth: 0, border: 0, padding: 0, background: "transparent", textAlign: "left", color: "#2563eb", font: "inherit", cursor: "pointer", textDecoration: "underline", overflowWrap: "anywhere" }} onClick={() => onOpenShipment ? onOpenShipment(item.id) : onClose()}>{item.tracking}</button><span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{item.typeLabel}</span><span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{item.id === invoice.id && item.status === "-" ? "" : item.status}</span></div>)}</div>}
+        <section style={{ borderTop: "1px solid #e2e8f0", paddingTop: "1rem" }}><h3 style={{ margin: "0 0 0.55rem", fontSize: "1.05rem" }}>Shipment on this invoice</h3>
+          {loading ? <p style={{ color: "#64748b", margin: 0 }}>Loading shipment…</p> : <div style={{ display: "grid", gap: "0.35rem" }}>{packages.map((item) => <div key={item.id} style={{ display: "grid", gridTemplateColumns: "minmax(0,1.8fr) minmax(0,1fr) minmax(0,1fr)", gap: "0.75rem", color: "#475569", padding: "0.2rem 0" }}><button type="button" style={{ minWidth: 0, border: 0, padding: 0, background: "transparent", textAlign: "left", color: "#2563eb", font: "inherit", cursor: "pointer", textDecoration: "underline", overflowWrap: "anywhere" }} onClick={() => onOpenShipment ? onOpenShipment(item.id) : onClose()}>{item.tracking}</button><span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{item.typeLabel}</span><span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{item.id === invoice.id && item.status === "-" ? "" : item.status}</span></div>)}{consolidationCount > 0 && <div style={{ color: "#475569", padding: "0.2rem 0" }}>Consolidations: {consolidationCount}</div>}</div>}
         </section>
         {actions && <div style={{ display: "flex", justifyContent: "flex-end", flexWrap: "wrap", gap: ".6rem", marginTop: "1rem", paddingTop: "1rem", borderTop: "1px solid #e2e8f0" }}>{actions}</div>}
       </div>

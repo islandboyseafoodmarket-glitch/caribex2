@@ -2,6 +2,7 @@
 
 import React from "react";
 import { parseInvoiceChargeLine } from "../lib/invoice-pricing";
+import { formatCustomerName } from "../lib/customer-name";
 
 export type InvoicePreviewProps = {
   clientName?: string | null;
@@ -110,7 +111,7 @@ const InvoicePreview: React.FC<InvoicePreviewProps> = ({
   invoiceSentAt,
   lateFeeApplied,
 }) => {
-  const safeClientName = clientName && clientName.trim().length > 0 ? clientName : "-";
+  const safeClientName = formatCustomerName(clientName) || "-";
   const safeClientNumber =
     typeof clientNumber === "number" ? `#${clientNumber}` : "-";
   const safeContainers = (containerLabels || []).filter(Boolean).join(", ");
@@ -362,10 +363,9 @@ const InvoicePreview: React.FC<InvoicePreviewProps> = ({
               <tr style={{ borderBottom: "1px solid #e5e7eb" }}>
                 <td style={{ padding: "8px 0" }}>
                   <div>
-                    Consolidation box
                     {consolidatedPackagesCount > 0
-                      ? ` with ${consolidatedPackagesCount} packages`
-                      : ""}
+                      ? `Consolidations: ${consolidatedPackagesCount}`
+                      : "Consolidations"}
                   </div>
                 </td>
                 <td style={{ textAlign: "right" }}>$0.00</td>
