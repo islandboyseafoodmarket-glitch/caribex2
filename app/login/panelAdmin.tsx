@@ -174,7 +174,7 @@ const WEB_TAB_VERSIONS: Record<string, string> = {
   labels: CARIBEX_LABEL_TAB_VERSION,
   containers: "1.0.6",
   personal: "1.0.3",
-  activityLogs: "1.0.3",
+  activityLogs: "1.0.4",
   leads: "1.0.3",
   portal: "1.0.3",
 };
@@ -2975,7 +2975,11 @@ const App = () => {
                     <td data-label="Staff Member"><strong>{actor}</strong><br /><small>{role}</small>{log.actor_email && <><br /><small>{log.actor_email}</small></>}</td>
                     <td data-label="Action">{auditActionLabel(log.action)}</td>
                     <td data-label="Area">{log.entity_type}</td>
-                    <td data-label="Shipment / Customer">{log.tracking || log.customer_name || log.entity_id || '-'}</td>
+                    <td data-label="Shipment / Customer">
+                      {log.tracking && <strong>{log.tracking}</strong>}
+                      {log.customer_name && <>{log.tracking && <br />}<small>{log.customer_name}</small></>}
+                      {!log.tracking && !log.customer_name ? log.entity_id || '-' : null}
+                    </td>
                     <td data-label="Result"><span style={{ color: log.success ? '#166534' : '#b91c1c', fontWeight: 700 }}>{log.success ? 'Success' : 'Failed'}</span>{log.error_message && <><br /><small>{log.error_message}</small></>}</td>
                     <td data-label="What Changed">{changes.length ? changes.map((change) => <div key={change} style={{ whiteSpace: 'pre-wrap' }}>{change}</div>) : <span style={{ color: '#64748b' }}>No tracked field changes</span>}</td>
                   </tr>;
