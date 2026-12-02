@@ -83,7 +83,6 @@ export default function CaribexBatchLabelPrint({ labels, onClose, isEs = false, 
           <div class="label-code">${escapeHtml(label.boxCode)}</div>
           <div class="label-qr-group"><img src="${qrCodes[label.boxCode]}" alt="QR for ${escapeHtml(label.tracking)}"><div class="label-under-qr">${escapeHtml(label.boxCode)}</div></div>
           <img class="label-corner-qr" src="${qrCodes[label.boxCode]}" alt="">
-          <div class="label-vertical">${escapeHtml(label.boxCode)}</div>
         </article>
       `;
     }).join("");
@@ -113,12 +112,11 @@ export default function CaribexBatchLabelPrint({ labels, onClose, isEs = false, 
       .label-qr-group{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.04in}
       .label-qr-group img{margin:0}
       .label-meta{width:100%;display:flex;justify-content:space-between;border-top:2px solid #000;padding-top:6px;font-size:10px;font-weight:700}
-      .label-vertical{position:absolute;right:2px;top:1.48in;height:2.8in;display:flex;align-items:center;justify-content:center;font-size:27px;font-weight:900;letter-spacing:.03em;writing-mode:vertical-rl;transform:rotate(180deg)}
       .label-corner-qr{position:absolute;left:.07in;bottom:.07in;width:.65in;height:.65in;object-fit:contain}
-      .label[data-size="1.5x2.25"] .label-qr-group>img{width:.68in;height:.68in}.label[data-size="1.5x2.25"] .label-brand{font-size:10px}.label[data-size="1.5x2.25"] .label-code,.label[data-size="1.5x2.25"] .label-under-qr{font-size:9px;line-height:1.1;overflow-wrap:anywhere}.label[data-size="1.5x2.25"] .label-under-qr{width:calc(100% - .42in);margin-left:.42in}.label[data-size="1.5x2.25"] .label-corner-qr{width:.36in;height:.36in;z-index:2;background:#fff}.label[data-size="1.5x2.25"] .label-vertical{top:.75in;height:1.15in;font-size:11px}
-      .label[data-size="40x60mm"] .label-qr-group>img{width:24mm;height:24mm}.label[data-size="40x60mm"] .label-brand{font-size:11px}.label[data-size="40x60mm"] .label-code,.label[data-size="40x60mm"] .label-under-qr{font-size:10px;line-height:1.1;overflow-wrap:anywhere}.label[data-size="40x60mm"] .label-under-qr{width:calc(100% - .44in);margin-left:.44in}.label[data-size="40x60mm"] .label-corner-qr{width:.38in;height:.38in;z-index:2;background:#fff}.label[data-size="40x60mm"] .label-vertical{top:.8in;height:1.2in;font-size:11px}
-      .label[data-size="2x3"] .label-qr-group>img{width:1.15in;height:1.15in}.label[data-size="2x3"] .label-brand{font-size:14px}.label[data-size="2x3"] .label-code,.label[data-size="2x3"] .label-under-qr{font-size:12px;line-height:1.1;overflow-wrap:anywhere}.label[data-size="2x3"] .label-under-qr{width:calc(100% - .48in);margin-left:.48in}.label[data-size="2x3"] .label-corner-qr{width:.42in;height:.42in;z-index:2;background:#fff}.label[data-size="2x3"] .label-vertical{top:1.05in;height:1.55in;font-size:13px}
-      .label[data-size="2x2"] .label-qr-group>img{width:.72in;height:.72in}.label[data-size="2x2"] .label-brand{font-size:11px}.label[data-size="2x2"] .label-code,.label[data-size="2x2"] .label-under-qr{font-size:9px;line-height:1.1;overflow-wrap:anywhere}.label[data-size="2x2"] .label-under-qr{width:calc(100% - .42in);margin-left:.42in}.label[data-size="2x2"] .label-corner-qr{width:.36in;height:.36in;z-index:2;background:#fff}.label[data-size="2x2"] .label-vertical{top:.72in;height:1.05in;font-size:10px}
+      .label[data-size="1.5x2.25"] .label-qr-group>img{width:.68in;height:.68in}.label[data-size="1.5x2.25"] .label-brand{font-size:10px}.label[data-size="1.5x2.25"] .label-code,.label[data-size="1.5x2.25"] .label-under-qr{font-size:9px;line-height:1.1;overflow-wrap:anywhere}.label[data-size="1.5x2.25"] .label-under-qr{width:calc(100% - .42in);margin-left:.42in}.label[data-size="1.5x2.25"] .label-corner-qr{width:.36in;height:.36in;z-index:2;background:#fff}
+      .label[data-size="40x60mm"] .label-qr-group>img{width:24mm;height:24mm}.label[data-size="40x60mm"] .label-brand{font-size:11px}.label[data-size="40x60mm"] .label-code,.label[data-size="40x60mm"] .label-under-qr{font-size:10px;line-height:1.1;overflow-wrap:anywhere}.label[data-size="40x60mm"] .label-under-qr{width:calc(100% - .44in);margin-left:.44in}.label[data-size="40x60mm"] .label-corner-qr{width:.38in;height:.38in;z-index:2;background:#fff}
+      .label[data-size="2x3"] .label-qr-group>img{width:1.15in;height:1.15in}.label[data-size="2x3"] .label-brand{font-size:14px}.label[data-size="2x3"] .label-code,.label[data-size="2x3"] .label-under-qr{font-size:12px;line-height:1.1;overflow-wrap:anywhere}.label[data-size="2x3"] .label-under-qr{width:calc(100% - .48in);margin-left:.48in}.label[data-size="2x3"] .label-corner-qr{width:.42in;height:.42in;z-index:2;background:#fff}
+      .label[data-size="2x2"] .label-qr-group>img{width:.72in;height:.72in}.label[data-size="2x2"] .label-brand{font-size:11px}.label[data-size="2x2"] .label-code,.label[data-size="2x2"] .label-under-qr{font-size:9px;line-height:1.1;overflow-wrap:anywhere}.label[data-size="2x2"] .label-under-qr{width:calc(100% - .42in);margin-left:.42in}.label[data-size="2x2"] .label-corner-qr{width:.36in;height:.36in;z-index:2;background:#fff}
       ${labelSize === "a4-12" ? ".label-top{min-height:.3in}.label-brand{font-size:15px}.label-route{font-size:10px}.route-badge{width:.25in;height:.25in;font-size:10px}.label-account{font-size:12px}.label-code{font-size:13px}" : ""}
       .label[data-size="1.5x2.25"] .label-qr-group,.label[data-size="40x60mm"] .label-qr-group,.label[data-size="2x3"] .label-qr-group,.label[data-size="2x2"] .label-qr-group{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.04in;margin:auto 0 .32in}
       .label[data-size="1.5x2.25"] .label-qr-group img,.label[data-size="40x60mm"] .label-qr-group img,.label[data-size="2x3"] .label-qr-group img,.label[data-size="2x2"] .label-qr-group img{margin:0}
@@ -197,10 +195,6 @@ export default function CaribexBatchLabelPrint({ labels, onClose, isEs = false, 
         .caribex-batch-label[data-size="40x60mm"] .caribex-batch-label-corner-qr { width: .38in !important; height: .38in !important; z-index: 2; background: #fff; }
         .caribex-batch-label[data-size="2x3"] .caribex-batch-label-corner-qr { width: .42in !important; height: .42in !important; z-index: 2; background: #fff; }
         .caribex-batch-label[data-size="2x2"] .caribex-batch-label-corner-qr { width: .36in !important; height: .36in !important; z-index: 2; background: #fff; }
-        .caribex-batch-label[data-size="1.5x2.25"] .caribex-batch-label-vertical { top: .75in; height: 1.15in; font-size: 11px; }
-        .caribex-batch-label[data-size="40x60mm"] .caribex-batch-label-vertical { top: .8in; height: 1.2in; font-size: 11px; }
-        .caribex-batch-label[data-size="2x3"] .caribex-batch-label-vertical { top: 1.05in; height: 1.55in; font-size: 13px; }
-        .caribex-batch-label[data-size="2x2"] .caribex-batch-label-vertical { top: .72in; height: 1.05in; font-size: 10px; }
       `}</style>
       <div className="caribex-batch-label-sheet">
         <div className="caribex-batch-label-actions">
@@ -219,7 +213,6 @@ export default function CaribexBatchLabelPrint({ labels, onClose, isEs = false, 
                 <div className="caribex-batch-label-under-qr">{label.boxCode}</div>
               </div>
               {qrCodes[label.boxCode] && <img className="caribex-batch-label-corner-qr" src={qrCodes[label.boxCode]} alt="" />}
-              <div className="caribex-batch-label-vertical">{label.boxCode}</div>
             </div>
           ))}
         </div>

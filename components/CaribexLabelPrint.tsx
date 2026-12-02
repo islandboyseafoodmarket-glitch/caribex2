@@ -103,7 +103,7 @@ export default function CaribexLabelPrint({ label, onClose, isEs = false, mode =
       .label[data-size="1.5x2.25"] .qr-group,.label[data-size="40x60mm"] .qr-group,.label[data-size="2x3"] .qr-group,.label[data-size="2x2"] .qr-group{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.04in;margin:auto 0 .32in}
       .label[data-size="1.5x2.25"] .qr,.label[data-size="40x60mm"] .qr,.label[data-size="2x3"] .qr,.label[data-size="2x2"] .qr{margin:0}
       .label[data-size="1.5x2.25"] .under-qr,.label[data-size="40x60mm"] .under-qr,.label[data-size="2x3"] .under-qr,.label[data-size="2x2"] .under-qr{margin-top:0!important}
-    </style></head><body><article class="label" data-size="${labelSize}"><div class="brand">CARIBEX LOGISTICS GROUP</div><div class="tagline">YOUR CARGO · OUR COMMITMENT</div><div class="code">${code}</div><div class="qr-group"><img class="qr" src="${qrCode}" alt="QR for ${tracking}"><div class="under-qr">${code}</div></div><img class="corner-qr" src="${qrCode}" alt=""><div class="vertical">${code}</div></article><script>window.addEventListener('load',function(){var images=Array.from(document.images);Promise.all(images.map(function(image){return image.decode?image.decode().catch(function(){}):Promise.resolve()})).then(function(){window.focus();setTimeout(function(){window.print()},150)})});window.addEventListener('afterprint',function(){window.close()});</script></body></html>`);
+    </style></head><body><article class="label" data-size="${labelSize}"><div class="brand">CARIBEX LOGISTICS GROUP</div><div class="tagline">YOUR CARGO · OUR COMMITMENT</div><div class="code">${code}</div><div class="qr-group"><img class="qr" src="${qrCode}" alt="QR for ${tracking}"><div class="under-qr">${code}</div></div><img class="corner-qr" src="${qrCode}" alt=""></article><script>window.addEventListener('load',function(){var images=Array.from(document.images);Promise.all(images.map(function(image){return image.decode?image.decode().catch(function(){}):Promise.resolve()})).then(function(){window.focus();setTimeout(function(){window.print()},150)})});window.addEventListener('afterprint',function(){window.close()});</script></body></html>`);
     printWindow.document.close();
   };
 
@@ -122,7 +122,6 @@ export default function CaribexLabelPrint({ label, onClose, isEs = false, mode =
         .caribex-label-qr-group { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .04in; }
         .caribex-label-qr-group .caribex-label-qr { margin: 0; }
         .caribex-label-corner-qr { position: absolute; left: 6px; bottom: 6px; width: .65in; height: .65in; object-fit: contain; image-rendering: pixelated; }
-        .caribex-label-vertical { position: absolute; right: 2px; top: 1.48in; height: 2.8in; display: flex; align-items: center; justify-content: center; font-size: 27px; font-weight: 900; letter-spacing: .03em; writing-mode: vertical-rl; transform: rotate(180deg); }
         .caribex-label-meta { width: 100%; display: flex; justify-content: space-between; border-top: 2px solid #000; padding-top: 6px; font-size: 10px; font-weight: 700; }
         .caribex-label-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 15px; text-align: left; font-size: 12px; }
         .caribex-label-meta div { padding: 7px; border-radius: 6px; background: #f1f5f9; }
@@ -169,10 +168,6 @@ export default function CaribexLabelPrint({ label, onClose, isEs = false, mode =
         .caribex-label-card[data-size="2x3"] .caribex-label-corner-qr { width: .42in; height: .42in; z-index: 2; background: #fff; }
         .caribex-label-card[data-size="2x2"] .caribex-label-corner-qr { width: .36in; height: .36in; z-index: 2; background: #fff; }
         .caribex-label-card[data-size="a4-12"] .caribex-label-corner-qr { width: .42in; height: .42in; }
-        .caribex-label-card[data-size="1.5x2.25"] .caribex-label-vertical { top: .75in; height: 1.15in; font-size: 11px; }
-        .caribex-label-card[data-size="40x60mm"] .caribex-label-vertical { top: .8in; height: 1.2in; font-size: 11px; }
-        .caribex-label-card[data-size="2x3"] .caribex-label-vertical { top: 1.05in; height: 1.55in; font-size: 13px; }
-        .caribex-label-card[data-size="2x2"] .caribex-label-vertical { top: .72in; height: 1.05in; font-size: 10px; }
       `}</style>
       <div className="caribex-label-sheet">
         <div className="caribex-label-card" data-size={labelSize}>
@@ -184,7 +179,6 @@ export default function CaribexLabelPrint({ label, onClose, isEs = false, mode =
             <div className="caribex-label-under-qr">{label.boxCode || label.tracking}</div>
           </div>
           {qrCode && <img className="caribex-label-corner-qr" src={qrCode} alt="" />}
-          <div className="caribex-label-vertical">{label.boxCode || label.tracking}</div>
         </div>
         <div className="caribex-label-actions">
           <button type="button" onClick={onClose}>{isEs ? "Cerrar" : "Close"}</button>
