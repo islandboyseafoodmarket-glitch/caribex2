@@ -4,6 +4,10 @@ import releaseHistory from "./release-history.json";
 export const dynamic = "force-dynamic";
 
 const releaseNotes = [
+  "Carrier detection now supports Walmart, Lowe's, Victoria's Secret, and Home Depot when the retailer is explicitly present on the scanned label.",
+  "OnTrac tracking formats including 1LS, LS, LX, and BN are recognized; retailer identity is never guessed from a shared carrier barcode alone.",
+  "SpeedX detection remains supported for SPX tracking labels.",
+  "Receiving, Check In, Consolidation, keyboard visibility, and active-stage preservation fixes are included in this signed release.",
   "The Android Ferry scanner is invalidated when Admin closes or the operator changes roles, preventing a stale scan from reopening the Ferry screen.",
   "Role changes now clear Admin and Ferry state so the selected role remains on its own workflow screen.",
   "Manual-invoice-only records are excluded from Send to Ferry; only physical unloaded shipments are eligible for dispatch.",
@@ -24,13 +28,15 @@ export async function GET() {
   return NextResponse.json(
     {
       app: "Caribex Warehouse Management",
-      version: "1.2.56",
-      version_code: 1277,
-      apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/wsKaoccjBgQsOrRe.apk",
-      filename: "Caribex-Warehouse-Management-1.2.56-1277-final.apk",
-      apk_sha256: "41ce0828b4d7c66eac2be89e974aaeb52cf6d51c15fdccce15c01150ae8fb409",
+      version: "1.2.58",
+      version_code: 1279,
+      apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/wYTsvTkmHXHvnkGW.apk",
+      filename: "Caribex-Warehouse-Management-1.2.58-1279-final.apk",
+      apk_sha256: "52a87243730976ba5553642e3438aa9dd1b1070e462d68b31d3dd5c29cba0fe2",
       release_notes: releaseNotes,
       release_history: [
+        { version: "1.2.58", version_code: 1279, release_notes: releaseNotes },
+        { version: "1.2.57", version_code: 1278, release_notes: ["Built Android release containing the preceding workflow safeguards; superseded by the published 1.2.58 release with carrier-library and stale-metadata fixes."] },
         { version: "1.2.56", version_code: 1277, release_notes: releaseNotes },
         { version: "1.2.55", version_code: 1276, release_notes: ["Previous Android release before the role-navigation and stale Ferry scanner safeguards."] },
         { version: "1.2.54", version_code: 1274, release_notes: ["Previous Android release before the Ferry container-list and smaller Report button improvements."] },
