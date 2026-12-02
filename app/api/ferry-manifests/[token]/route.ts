@@ -217,7 +217,7 @@ export async function PATCH(request: Request, { params }: { params: { token: str
       .eq("numero_cliente_id", entry.numero_cliente_id)
       .eq("puerto", entry.puerto);
     if (emailStatusError) throw emailStatusError;
-    return NextResponse.json({ ok: true, email_sent: emailSent, email_status: emailStatus });
+    return NextResponse.json({ ok: true, email_sent: emailSent, email_status: emailStatus, email_error: emailError });
   } catch (error: any) {
     return NextResponse.json({ error: error?.message || "Could not submit booking" }, { status: 500 });
   }

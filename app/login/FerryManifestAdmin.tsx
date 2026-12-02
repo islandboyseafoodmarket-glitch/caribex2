@@ -283,12 +283,21 @@ export default function FerryManifestAdmin({ showBanner = true }: { showBanner?:
     const draft = entryDrafts[entry.id];
     if (!draft?.booking.trim()) return;
     try {
-      await request(`/api/ferry-manifests/${entryManifest.token}`, {
+      const result = await request(`/api/ferry-manifests/${entryManifest.token}`, {
         method: "PATCH",
         headers: { Authorization: `Bearer ${manualEditAccessToken}` },
         body: JSON.stringify({ entry_id: entry.id, numero_reserva: draft.booking.trim(), admin_edit: true, notify: true }),
       });
-      setNotice(`Booking ${draft.booking.trim()} saved. The customer notification was sent when an email is available.`);
+      const emailNotice = result.email_status === "sent"
+        ? "Booking-number email request accepted by the email service; delivery to the inbox is not confirmed."
+        : result.email_status === "failed"
+          ? `Booking-number email attempt failed${result.email_error ? `: ${result.email_error}` : "."}`
+          : result.email_status === "no_email"
+            ? "No booking-number email was sent because the customer has no email address on file."
+            : result.email_status === "not_applicable"
+              ? "No booking-number email was sent because the booking is marked NO."
+              : "No booking-number email was sent.";
+      setNotice(`Booking ${draft.booking.trim()} saved. ${emailNotice}`);
       await openAdminEntryForm(entryManifest);
       await loadManifestReport(entryManifest);
       await load();
