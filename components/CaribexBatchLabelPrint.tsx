@@ -81,8 +81,7 @@ export default function CaribexBatchLabelPrint({ labels, onClose, isEs = false, 
           ${(route || account) ? `<div class="label-personal">${route}${account ? `<strong class="label-account">${escapeHtml(account)}</strong>` : ""}</div>` : ""}
           <div class="label-type">STOCK</div>
           <div class="label-code">${escapeHtml(label.boxCode)}</div>
-          <img src="${qrCodes[label.boxCode]}" alt="QR for ${escapeHtml(label.tracking)}">
-          <div class="label-under-qr">${escapeHtml(label.boxCode)}</div>
+          <div class="label-qr-group"><img src="${qrCodes[label.boxCode]}" alt="QR for ${escapeHtml(label.tracking)}"><div class="label-under-qr">${escapeHtml(label.boxCode)}</div></div>
           <img class="label-corner-qr" src="${qrCodes[label.boxCode]}" alt="">
           <div class="label-vertical">${escapeHtml(label.boxCode)}</div>
         </article>
@@ -107,16 +106,23 @@ export default function CaribexBatchLabelPrint({ labels, onClose, isEs = false, 
       .label-account{font-size:14px;font-weight:900;white-space:nowrap}
       .label-type{font-size:21px;font-weight:900;letter-spacing:.3em}
       .label img{display:block;width:2.65in;height:2.65in;margin:auto;object-fit:contain;image-rendering:pixelated}
+      .label-brand{width:100%;border-bottom:3px solid #000;padding-bottom:.07in;color:#000;font-size:21px;font-weight:900;letter-spacing:.06em;line-height:1.05}
+      .label-tagline{font-size:9px;font-weight:700;letter-spacing:.08em}
       .label-code{width:100%;font-size:31px;font-weight:900;line-height:1;word-break:break-all}
-      .label-under-qr{margin-top:.12in;font-size:27px;font-weight:900;line-height:1;word-break:break-all}
+      .label-under-qr{margin-top:.12in;font-size:27px;font-weight:900;line-height:1;word-break:break-all;width:auto!important;margin-left:0!important;text-align:center}
+      .label-qr-group{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.04in}
+      .label-qr-group img{margin:0}
       .label-meta{width:100%;display:flex;justify-content:space-between;border-top:2px solid #000;padding-top:6px;font-size:10px;font-weight:700}
       .label-vertical{position:absolute;right:2px;top:1.48in;height:2.8in;display:flex;align-items:center;justify-content:center;font-size:27px;font-weight:900;letter-spacing:.03em;writing-mode:vertical-rl;transform:rotate(180deg)}
       .label-corner-qr{position:absolute;left:.07in;bottom:.07in;width:.65in;height:.65in;object-fit:contain}
-      .label[data-size="1.5x2.25"]>img:not(.label-corner-qr){width:.68in;height:.68in}.label[data-size="1.5x2.25"] .label-brand{font-size:10px}.label[data-size="1.5x2.25"] .label-code,.label[data-size="1.5x2.25"] .label-under-qr{font-size:9px;line-height:1.1;overflow-wrap:anywhere}.label[data-size="1.5x2.25"] .label-under-qr{width:calc(100% - .42in);margin-left:.42in}.label[data-size="1.5x2.25"] .label-corner-qr{width:.36in;height:.36in;z-index:2;background:#fff}.label[data-size="1.5x2.25"] .label-vertical{top:.75in;height:1.15in;font-size:11px}
-      .label[data-size="40x60mm"]>img:not(.label-corner-qr){width:24mm;height:24mm}.label[data-size="40x60mm"] .label-brand{font-size:11px}.label[data-size="40x60mm"] .label-code,.label[data-size="40x60mm"] .label-under-qr{font-size:10px;line-height:1.1;overflow-wrap:anywhere}.label[data-size="40x60mm"] .label-under-qr{width:calc(100% - .44in);margin-left:.44in}.label[data-size="40x60mm"] .label-corner-qr{width:.38in;height:.38in;z-index:2;background:#fff}.label[data-size="40x60mm"] .label-vertical{top:.8in;height:1.2in;font-size:11px}
-      .label[data-size="2x3"]>img:not(.label-corner-qr){width:1.15in;height:1.15in}.label[data-size="2x3"] .label-brand{font-size:14px}.label[data-size="2x3"] .label-code,.label[data-size="2x3"] .label-under-qr{font-size:12px;line-height:1.1;overflow-wrap:anywhere}.label[data-size="2x3"] .label-under-qr{width:calc(100% - .48in);margin-left:.48in}.label[data-size="2x3"] .label-corner-qr{width:.42in;height:.42in;z-index:2;background:#fff}.label[data-size="2x3"] .label-vertical{top:1.05in;height:1.55in;font-size:13px}
-      .label[data-size="2x2"]>img:not(.label-corner-qr){width:.72in;height:.72in}.label[data-size="2x2"] .label-brand{font-size:11px}.label[data-size="2x2"] .label-code,.label[data-size="2x2"] .label-under-qr{font-size:9px;line-height:1.1;overflow-wrap:anywhere}.label[data-size="2x2"] .label-under-qr{width:calc(100% - .42in);margin-left:.42in}.label[data-size="2x2"] .label-corner-qr{width:.36in;height:.36in;z-index:2;background:#fff}.label[data-size="2x2"] .label-vertical{top:.72in;height:1.05in;font-size:10px}
+      .label[data-size="1.5x2.25"] .label-qr-group>img{width:.68in;height:.68in}.label[data-size="1.5x2.25"] .label-brand{font-size:10px}.label[data-size="1.5x2.25"] .label-code,.label[data-size="1.5x2.25"] .label-under-qr{font-size:9px;line-height:1.1;overflow-wrap:anywhere}.label[data-size="1.5x2.25"] .label-under-qr{width:calc(100% - .42in);margin-left:.42in}.label[data-size="1.5x2.25"] .label-corner-qr{width:.36in;height:.36in;z-index:2;background:#fff}.label[data-size="1.5x2.25"] .label-vertical{top:.75in;height:1.15in;font-size:11px}
+      .label[data-size="40x60mm"] .label-qr-group>img{width:24mm;height:24mm}.label[data-size="40x60mm"] .label-brand{font-size:11px}.label[data-size="40x60mm"] .label-code,.label[data-size="40x60mm"] .label-under-qr{font-size:10px;line-height:1.1;overflow-wrap:anywhere}.label[data-size="40x60mm"] .label-under-qr{width:calc(100% - .44in);margin-left:.44in}.label[data-size="40x60mm"] .label-corner-qr{width:.38in;height:.38in;z-index:2;background:#fff}.label[data-size="40x60mm"] .label-vertical{top:.8in;height:1.2in;font-size:11px}
+      .label[data-size="2x3"] .label-qr-group>img{width:1.15in;height:1.15in}.label[data-size="2x3"] .label-brand{font-size:14px}.label[data-size="2x3"] .label-code,.label[data-size="2x3"] .label-under-qr{font-size:12px;line-height:1.1;overflow-wrap:anywhere}.label[data-size="2x3"] .label-under-qr{width:calc(100% - .48in);margin-left:.48in}.label[data-size="2x3"] .label-corner-qr{width:.42in;height:.42in;z-index:2;background:#fff}.label[data-size="2x3"] .label-vertical{top:1.05in;height:1.55in;font-size:13px}
+      .label[data-size="2x2"] .label-qr-group>img{width:.72in;height:.72in}.label[data-size="2x2"] .label-brand{font-size:11px}.label[data-size="2x2"] .label-code,.label[data-size="2x2"] .label-under-qr{font-size:9px;line-height:1.1;overflow-wrap:anywhere}.label[data-size="2x2"] .label-under-qr{width:calc(100% - .42in);margin-left:.42in}.label[data-size="2x2"] .label-corner-qr{width:.36in;height:.36in;z-index:2;background:#fff}.label[data-size="2x2"] .label-vertical{top:.72in;height:1.05in;font-size:10px}
       ${labelSize === "a4-12" ? ".label-top{min-height:.3in}.label-brand{font-size:15px}.label-route{font-size:10px}.route-badge{width:.25in;height:.25in;font-size:10px}.label-account{font-size:12px}.label-code{font-size:13px}" : ""}
+      .label[data-size="1.5x2.25"] .label-qr-group,.label[data-size="40x60mm"] .label-qr-group,.label[data-size="2x3"] .label-qr-group,.label[data-size="2x2"] .label-qr-group{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.04in;margin:auto 0 .32in}
+      .label[data-size="1.5x2.25"] .label-qr-group img,.label[data-size="40x60mm"] .label-qr-group img,.label[data-size="2x3"] .label-qr-group img,.label[data-size="2x2"] .label-qr-group img{margin:0}
+      .label[data-size="1.5x2.25"] .label-under-qr,.label[data-size="40x60mm"] .label-under-qr,.label[data-size="2x3"] .label-under-qr,.label[data-size="2x2"] .label-under-qr{margin-top:0!important}
       @media print{html,body{width:auto!important;height:auto!important;overflow:visible!important}.label{break-inside:avoid;page-break-inside:avoid}}
     </style></head><body><main class="label-grid">${labelMarkup}</main><script>
       window.addEventListener('load',function(){var images=Array.from(document.images);Promise.all(images.map(function(image){return image.decode?image.decode().catch(function(){}):Promise.resolve()})).then(function(){window.focus();setTimeout(function(){window.print()},150)})});
@@ -145,7 +151,9 @@ export default function CaribexBatchLabelPrint({ labels, onClose, isEs = false, 
         .caribex-batch-label-brand { width: 100%; border-bottom: 3px solid #000; padding-bottom: 7px; font-size: 21px; font-weight: 900; letter-spacing: .06em; line-height: 1.05; }
         .caribex-batch-label-tagline { font-size: 9px; font-weight: 700; letter-spacing: .08em; }
         .caribex-batch-label-type { font-size: 21px; font-weight: 900; letter-spacing: .3em; }
-        .caribex-batch-label-under-qr { margin-top: 0.12in; font-size: 27px; font-weight: 900; line-height: 1; }
+        .caribex-batch-label-under-qr { margin-top: 0.12in; font-size: 27px; font-weight: 900; line-height: 1; width: auto !important; margin-left: 0 !important; text-align: center; }
+        .caribex-batch-label-qr-group { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .04in; }
+        .caribex-batch-label-qr-group img { margin: 0; }
         .caribex-batch-label-corner-qr { position: absolute; left: 6px; bottom: 6px; width: .65in !important; height: .65in !important; margin: 0 !important; object-fit: contain; }
         .caribex-batch-label-meta { width: 100%; display: flex; justify-content: space-between; border-top: 2px solid #000; padding-top: 6px; font-size: 10px; font-weight: 700; }
         .caribex-batch-label-vertical { position: absolute; right: 2px; top: 1.48in; height: 2.8in; display: flex; align-items: center; justify-content: center; font-size: 27px; font-weight: 900; letter-spacing: .03em; writing-mode: vertical-rl; transform: rotate(180deg); }
@@ -166,10 +174,10 @@ export default function CaribexBatchLabelPrint({ labels, onClose, isEs = false, 
         .caribex-batch-label[data-size="2x2"] img { width: .9in; height: .9in; }
         .caribex-batch-label[data-size="a4-12"] { --label-width: 3.8in; --label-height: 1.8in; }
         .caribex-batch-label[data-size="a4-12"] img { width: .9in; height: .9in; }
-        .caribex-batch-label[data-size="1.5x2.25"] > img:not(.caribex-batch-label-corner-qr) { width: .68in; height: .68in; }
-        .caribex-batch-label[data-size="40x60mm"] > img:not(.caribex-batch-label-corner-qr) { width: 24mm; height: 24mm; }
-        .caribex-batch-label[data-size="2x3"] > img:not(.caribex-batch-label-corner-qr) { width: 1.15in; height: 1.15in; }
-        .caribex-batch-label[data-size="2x2"] > img:not(.caribex-batch-label-corner-qr) { width: .72in; height: .72in; }
+        .caribex-batch-label[data-size="1.5x2.25"] .caribex-batch-label-qr-group > img { width: .68in; height: .68in; }
+        .caribex-batch-label[data-size="40x60mm"] .caribex-batch-label-qr-group > img { width: 24mm; height: 24mm; }
+        .caribex-batch-label[data-size="2x3"] .caribex-batch-label-qr-group > img { width: 1.15in; height: 1.15in; }
+        .caribex-batch-label[data-size="2x2"] .caribex-batch-label-qr-group > img { width: .72in; height: .72in; }
         .caribex-batch-label[data-size="1.5x2.25"] .caribex-batch-label-brand { font-size: 10px; }
         .caribex-batch-label[data-size="40x60mm"] .caribex-batch-label-brand { font-size: 11px; }
         .caribex-batch-label[data-size="2x3"] .caribex-batch-label-brand { font-size: 14px; }
@@ -182,6 +190,9 @@ export default function CaribexBatchLabelPrint({ labels, onClose, isEs = false, 
         .caribex-batch-label[data-size="40x60mm"] .caribex-batch-label-under-qr { width: calc(100% - .44in); margin-left: .44in; }
         .caribex-batch-label[data-size="2x3"] .caribex-batch-label-under-qr { width: calc(100% - .48in); margin-left: .48in; }
         .caribex-batch-label[data-size="2x2"] .caribex-batch-label-under-qr { width: calc(100% - .42in); margin-left: .42in; }
+        .caribex-batch-label[data-size="1.5x2.25"] .caribex-batch-label-qr-group, .caribex-batch-label[data-size="40x60mm"] .caribex-batch-label-qr-group, .caribex-batch-label[data-size="2x3"] .caribex-batch-label-qr-group, .caribex-batch-label[data-size="2x2"] .caribex-batch-label-qr-group { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .04in; margin: auto 0 .32in; }
+        .caribex-batch-label[data-size="1.5x2.25"] .caribex-batch-label-qr-group img, .caribex-batch-label[data-size="40x60mm"] .caribex-batch-label-qr-group img, .caribex-batch-label[data-size="2x3"] .caribex-batch-label-qr-group img, .caribex-batch-label[data-size="2x2"] .caribex-batch-label-qr-group img { margin: 0; }
+        .caribex-batch-label[data-size="1.5x2.25"] .caribex-batch-label-under-qr, .caribex-batch-label[data-size="40x60mm"] .caribex-batch-label-under-qr, .caribex-batch-label[data-size="2x3"] .caribex-batch-label-under-qr, .caribex-batch-label[data-size="2x2"] .caribex-batch-label-under-qr { margin-top: 0 !important; }
         .caribex-batch-label[data-size="1.5x2.25"] .caribex-batch-label-corner-qr { width: .36in !important; height: .36in !important; z-index: 2; background: #fff; }
         .caribex-batch-label[data-size="40x60mm"] .caribex-batch-label-corner-qr { width: .38in !important; height: .38in !important; z-index: 2; background: #fff; }
         .caribex-batch-label[data-size="2x3"] .caribex-batch-label-corner-qr { width: .42in !important; height: .42in !important; z-index: 2; background: #fff; }
@@ -203,8 +214,10 @@ export default function CaribexBatchLabelPrint({ labels, onClose, isEs = false, 
               <div className="caribex-batch-label-tagline">YOUR CARGO · OUR COMMITMENT</div>
               {(label.destinationPort || label.accountNumber) && <div className="caribex-batch-label-head">{label.destinationPort && label.destinationPort in FERRY_PORT_LABELS && <span className="caribex-batch-label-route"><b>{FERRY_PORT_LABELS[label.destinationPort as FerryPort].charAt(0)}</b>{FERRY_PORT_LABELS[label.destinationPort as FerryPort]}</span>}{label.accountNumber && <span className="caribex-batch-label-account">{formatAccountNumber(label.accountNumber, label.destinationPort)}</span>}</div>}
               <div className="caribex-batch-label-code">{label.boxCode}</div>
-              {qrCodes[label.boxCode] ? <img src={qrCodes[label.boxCode]} alt={isEs ? `Código QR para ${label.tracking}` : `QR for ${label.tracking}`} /> : <div style={{ height: 240, display: "grid", placeItems: "center" }}>{isEs ? "Generando código QR…" : "Generating QR…"}</div>}
-              <div className="caribex-batch-label-under-qr">{label.boxCode}</div>
+              <div className="caribex-batch-label-qr-group">
+                {qrCodes[label.boxCode] ? <img src={qrCodes[label.boxCode]} alt={isEs ? `Código QR para ${label.tracking}` : `QR for ${label.tracking}`} /> : <div style={{ height: 240, display: "grid", placeItems: "center" }}>{isEs ? "Generando código QR…" : "Generating QR…"}</div>}
+                <div className="caribex-batch-label-under-qr">{label.boxCode}</div>
+              </div>
               {qrCodes[label.boxCode] && <img className="caribex-batch-label-corner-qr" src={qrCodes[label.boxCode]} alt="" />}
               <div className="caribex-batch-label-vertical">{label.boxCode}</div>
             </div>
