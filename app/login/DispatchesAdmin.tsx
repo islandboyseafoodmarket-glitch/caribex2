@@ -152,6 +152,8 @@ export default function DispatchesAdmin() {
         .dispatches-workspace table { width: 100%; min-width: 1525px; table-layout: fixed; border-collapse: collapse; }
         .dispatches-workspace th, .dispatches-workspace td { min-width: 0; padding: .7rem .65rem; border-bottom: 1px solid #eef2f7; text-align: left; white-space: normal; overflow-wrap: anywhere; word-break: normal; font-size: .8rem; line-height: 1.4; }
         .dispatches-workspace th { background: #f8fafc; color: #475569; font-size: .7rem; }
+        .dispatches-workspace th:last-child, .dispatches-workspace td:last-child { position: sticky; right: 0; z-index: 2; min-width: 200px; background: #fff; box-shadow: -5px 0 8px rgba(15,23,42,.08); }
+        .dispatches-workspace th:last-child { background: #f8fafc; z-index: 3; }
         .dispatches-workspace th:nth-child(1), .dispatches-workspace td:nth-child(1) { width: 150px; }
         .dispatches-workspace th:nth-child(2), .dispatches-workspace td:nth-child(2) { width: 180px; }
         .dispatches-workspace th:nth-child(3), .dispatches-workspace td:nth-child(3) { width: 130px; }
