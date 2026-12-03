@@ -4,6 +4,10 @@ import releaseHistory from "./release-history.json";
 export const dynamic = "force-dynamic";
 
 const releaseNotes = [
+  "Client Pickup can identify and select the customer automatically when staff scans a valid shipment before choosing a customer.",
+  "The Another customer's box warning now includes the scanned shipment owner's account number and Show ID when available.",
+  "Client Pickup signature completion verifies the current remaining packages, requires a real customer signature, and preserves partial-pickup reason safeguards.",
+  "Send to Ferry reloads and selects the next available container after the final shipment in a container is dispatched; scanning does not reopen when none remains.",
   "Carrier detection now supports Walmart, Lowe's, Victoria's Secret, and Home Depot when the retailer is explicitly present on the scanned label.",
   "OnTrac tracking formats including 1LS, LS, LX, and BN are recognized; retailer identity is never guessed from a shared carrier barcode alone.",
   "SpeedX detection remains supported for SPX tracking labels.",
@@ -13,7 +17,7 @@ const releaseNotes = [
   "Manual-invoice-only records are excluded from Send to Ferry; only physical unloaded shipments are eligible for dispatch.",
   "Send to Ferry removes a container from the visible list after its final pending shipment is dispatched, while continuous scanning remains available.",
   "The Android Report button and alert badge are smaller and remain available from the workflow and Admin tools.",
-  "Android TypeScript checks and 49 automated tests passed, with one test skipped by design; the signed Gradle release build completed successfully.",
+  "Android TypeScript checks and 33 focused workflow regression tests passed; the signed Gradle release build completed successfully.",
   "Receiving duplicate scans now use the distinct red scan-error banner, double error beat, and error haptic feedback instead of a generic dialog.",
   "Container Unloading now automatically moves an eligible In Transit shipment to Unloaded after the scan and shows a success banner so scanning can continue immediately.",
   "Scanning a shipment that is already Unloaded opens its shipment details for review; successful unload scans do not open the detail dialog.",
@@ -28,13 +32,14 @@ export async function GET() {
   return NextResponse.json(
     {
       app: "Caribex Warehouse Management",
-      version: "1.2.58",
-      version_code: 1279,
-      apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/wYTsvTkmHXHvnkGW.apk",
-      filename: "Caribex-Warehouse-Management-1.2.58-1279-final.apk",
-      apk_sha256: "52a87243730976ba5553642e3438aa9dd1b1070e462d68b31d3dd5c29cba0fe2",
+      version: "1.2.59",
+      version_code: 1280,
+      apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/ZPyflCZPQfstxoEM.apk",
+      filename: "Caribex-Warehouse-Management-1.2.59-1280-final.apk",
+      apk_sha256: "fb8586246c5404a2fd2eb2af46f5a98b4fd70aee989efd7ecada0e6168d1169f",
       release_notes: releaseNotes,
       release_history: [
+        { version: "1.2.59", version_code: 1280, release_notes: releaseNotes },
         { version: "1.2.58", version_code: 1279, release_notes: releaseNotes },
         { version: "1.2.57", version_code: 1278, release_notes: ["Built Android release containing the preceding workflow safeguards; superseded by the published 1.2.58 release with carrier-library and stale-metadata fixes."] },
         { version: "1.2.56", version_code: 1277, release_notes: releaseNotes },
