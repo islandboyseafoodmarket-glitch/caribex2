@@ -129,7 +129,11 @@ export default function FerryManifestAdmin({ showBanner = true }: { showBanner?:
     }
   }, [request]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+    const interval = window.setInterval(() => void load(), 30_000);
+    return () => window.clearInterval(interval);
+  }, [load]);
 
   const downloadReport = async () => {
     if (!reportData || exporting) return;

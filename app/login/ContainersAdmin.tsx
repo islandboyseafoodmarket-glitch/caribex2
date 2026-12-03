@@ -88,7 +88,11 @@ export default function ContainersAdmin() {
         setLoading(false);
       }
     })().catch((err) => { if (mounted) { setError(err.message); setLoading(false); } });
-    return () => { mounted = false; };
+    const interval = window.setInterval(() => setRefreshNonce((value) => value + 1), 30_000);
+    return () => {
+      mounted = false;
+      window.clearInterval(interval);
+    };
   }, [refreshNonce]);
 
   const selected = containers.find((container) => container.id === selectedId) || null;
