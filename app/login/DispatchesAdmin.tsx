@@ -56,13 +56,15 @@ const dateLabel = (value: string | null) =>
       }).format(new Date(value))
     : "—";
 
+const bookingNumber = (value: string | null) => String(value || "").trim();
+
 const emailStatusLabel = (row: Pick<Dispatch, "email_status" | "email_error" | "numero_reserva">) => {
   if (row.email_status === "sent") return "Accepted by email service";
   if (row.email_status === "no_email") return "No customer email address";
   if (row.email_status === "failed") return row.email_error ? `Failed: ${row.email_error}` : "Failed";
   if (row.email_status === "unknown") return "Not verified (older record)";
   if (row.email_status === "not_applicable") return "Not emailed (booking marked NO)";
-  if (!row.numero_reserva) return "Not attempted — awaiting booking number";
+  if (!bookingNumber(row.numero_reserva)) return "Not attempted — no booking number entered";
   return "Not sent";
 };
 
@@ -149,22 +151,20 @@ export default function DispatchesAdmin() {
         .dispatches-refresh { display: inline-flex; align-items: center; gap: .4rem; border: 1px solid #93c5fd; border-radius: .55rem; background: #eff6ff; color: #1d4ed8; padding: .55rem .75rem; font-weight: 700; cursor: pointer; }
         .dispatches-refresh:disabled { opacity: .7; cursor: wait; }
         .dispatches-table-wrap { width: 100%; max-width: 100%; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; border: 1px solid #dbe4ed; border-radius: .8rem; background: #fff; }
-        .dispatches-workspace table { width: 100%; min-width: 1525px; table-layout: fixed; border-collapse: collapse; }
-        .dispatches-workspace th, .dispatches-workspace td { min-width: 0; padding: .7rem .65rem; border-bottom: 1px solid #eef2f7; text-align: left; white-space: normal; overflow-wrap: anywhere; word-break: normal; font-size: .8rem; line-height: 1.4; }
+        .dispatches-workspace table { width: max-content; min-width: 1320px; table-layout: auto; border-collapse: collapse; }
+        .dispatches-workspace th, .dispatches-workspace td { padding: .7rem .65rem; border-bottom: 1px solid #eef2f7; text-align: left; white-space: normal; overflow-wrap: anywhere; word-break: normal; vertical-align: top; font-size: .8rem; line-height: 1.4; }
         .dispatches-workspace th { background: #f8fafc; color: #475569; font-size: .7rem; }
-        .dispatches-workspace th:last-child, .dispatches-workspace td:last-child { position: sticky; right: 0; z-index: 2; min-width: 200px; background: #fff; box-shadow: -5px 0 8px rgba(15,23,42,.08); }
-        .dispatches-workspace th:last-child { background: #f8fafc; z-index: 3; }
-        .dispatches-workspace th:nth-child(1), .dispatches-workspace td:nth-child(1) { width: 150px; }
-        .dispatches-workspace th:nth-child(2), .dispatches-workspace td:nth-child(2) { width: 180px; }
-        .dispatches-workspace th:nth-child(3), .dispatches-workspace td:nth-child(3) { width: 130px; }
-        .dispatches-workspace th:nth-child(4), .dispatches-workspace td:nth-child(4) { width: 145px; }
-        .dispatches-workspace th:nth-child(5), .dispatches-workspace td:nth-child(5) { width: 160px; }
-        .dispatches-workspace th:nth-child(6), .dispatches-workspace td:nth-child(6) { width: 200px; }
-        .dispatches-workspace th:nth-child(7), .dispatches-workspace td:nth-child(7) { width: 160px; }
-        .dispatches-workspace th:nth-child(8), .dispatches-workspace td:nth-child(8) { width: 200px; }
-        .dispatches-workspace th:nth-child(9), .dispatches-workspace td:nth-child(9) { width: 200px; }
+        .dispatches-workspace th:nth-child(1), .dispatches-workspace td:nth-child(1) { min-width: 150px; }
+        .dispatches-workspace th:nth-child(2), .dispatches-workspace td:nth-child(2) { min-width: 180px; }
+        .dispatches-workspace th:nth-child(3), .dispatches-workspace td:nth-child(3) { min-width: 130px; }
+        .dispatches-workspace th:nth-child(4), .dispatches-workspace td:nth-child(4) { min-width: 145px; }
+        .dispatches-workspace th:nth-child(5), .dispatches-workspace td:nth-child(5) { min-width: 160px; }
+        .dispatches-workspace th:nth-child(6), .dispatches-workspace td:nth-child(6) { min-width: 220px; }
+        .dispatches-workspace th:nth-child(7), .dispatches-workspace td:nth-child(7) { min-width: 120px; }
+        .dispatches-workspace th:nth-child(8), .dispatches-workspace td:nth-child(8) { min-width: 230px; }
+        .dispatches-workspace th:nth-child(9), .dispatches-workspace td:nth-child(9) { min-width: 270px; }
         .dispatches-package-cell { white-space: nowrap !important; overflow-wrap: normal !important; }
-        .dispatches-tracking { color: #1d4ed8; font-weight: 800; }
+        .dispatches-tracking { color: #1d4ed8; font-weight: 800; white-space: nowrap !important; overflow-wrap: normal !important; }
         .dispatches-booking { font-weight: 700; }
         .dispatches-booking.sent { color: #166534; }
         .dispatches-booking.pending { color: #92400e; }
@@ -183,7 +183,7 @@ export default function DispatchesAdmin() {
         <div>
           <h2><Truck size={19} style={{ verticalAlign: "-3px", marginRight: 7 }} />Dispatches</h2>
           <p>Ferry Manifest shipments, including rows awaiting a booking number. This list refreshes automatically every 30 seconds.</p>
-          <p className="dispatches-email-note">Booking-number email status shows the email service’s response, not inbox delivery. Rows without a booking number have not had a booking email attempt yet.</p>
+          <p className="dispatches-email-note">Booking-number email status shows the email service’s response, not inbox delivery. Use the horizontal scrollbar on smaller screens to view every column.</p>
         </div>
         <button type="button" className="dispatches-refresh" onClick={() => void load()} disabled={loading}>
           <RefreshCw size={15} />{loading ? lastUpdated ? "Refreshing…" : "Loading…" : "Refresh"}
@@ -230,7 +230,7 @@ export default function DispatchesAdmin() {
                 <td>{row.container_code}</td>
                 <td className="dispatches-tracking">{row.tracking}</td>
                 <td className="dispatches-package-cell">{row.package_type || "Package"}</td>
-                <td className={`dispatches-booking ${row.numero_reserva ? "sent" : "pending"}`}>{row.numero_reserva ? `Submitted: ${row.numero_reserva}` : "Awaiting booking number"}</td>
+                <td className={`dispatches-booking ${bookingNumber(row.numero_reserva) ? "sent" : "pending"}`}>{bookingNumber(row.numero_reserva) ? `Submitted: ${bookingNumber(row.numero_reserva)}` : "Awaiting booking number entry"}</td>
                 <td className={`dispatches-booking ${row.email_status === "sent" ? "sent" : row.email_status === "failed" || row.email_status === "no_email" ? "failed" : "pending"}`} title={row.email_error || undefined}>{emailStatusLabel(row)}</td>
               </tr>
             )) : (
