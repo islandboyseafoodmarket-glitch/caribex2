@@ -101,10 +101,10 @@ export async function GET(request: Request) {
       : { data: [], error: null };
     if (childLinkError) throw childLinkError;
     const { data: ferryEntries, error: ferryEntryError } = packageIds.length
-      ? await supabase.from("ferry_manifest_entries").select("paquete_id, numero_reserva").in("paquete_id", packageIds).not("despachado_en", "is", null).limit(5000)
+      ? await supabase.from("ferry_manifest_entries").select("paquete_id, numero_reserva, despachado_en").in("paquete_id", packageIds).limit(5000)
       : { data: [], error: null };
     if (ferryEntryError) throw ferryEntryError;
-    const ferryDispatchedIds = new Set((ferryEntries || []).map((entry) => entry.paquete_id));
+    const ferryDispatchedIds = new Set((ferryEntries || []).filter((entry) => entry.despachado_en).map((entry) => entry.paquete_id));
     const ferryBookingByPackageId = new Map<string, string>();
     for (const entry of ferryEntries || []) {
       const booking = String(entry.numero_reserva || "").trim();
@@ -137,24 +137,29 @@ export async function GET(request: Request) {
       if (container?.code) containerByPackageId.set(link.paquete_id, { code: container.code, createdAt: container.createdAt || null });
     }
     const isPickedUp = isPickedUpShipment;
-    const isReadyForPickup = isReadyForPickupShipment;
+    // A ferry-dispatched shipment is no longer available for ordinary Client
+    // Pickup, even when the ferry contact has not entered the booking number
+    // yet.  This prevents older manifest rows from continuing to appear as
+    // pickup-ready/"awaiting booking" shipments.  The manifest still retains
+    // the blank booking field so an operator can enter the real number later.
+    const isReadyForPickup = (item: any) => isReadyForPickupShipment(item) && !ferryDispatchedIds.has(item.id);
     const withContainers = pickupPackages.map((item) => ({
       ...item,
-      // Keep the legacy mobile app compatible: it renders every
-      // `sent_to_ferry` package as awaiting booking, so only expose that flag
-      // while the dispatched package still lacks a booking number.
-      sent_to_ferry: ferryDispatchedIds.has(item.id) && !ferryBookingByPackageId.has(item.id),
+      // Keep the legacy mobile app compatible while exposing both states. A
+      // dispatched row without a booking remains identifiable for history and
+      // the manifest, but is never returned as pickup-ready below.
+      sent_to_ferry: ferryDispatchedIds.has(item.id) || ferryBookingByPackageId.has(item.id),
       ferry_booking_number: ferryBookingByPackageId.get(item.id) || null,
       ferry_booking_confirmed: ferryBookingByPackageId.has(item.id),
       container_code: containerByPackageId.get(item.id)?.code || null,
       container_created_at: containerByPackageId.get(item.id)?.createdAt || null,
     }));
     const packages = withContainers.filter((item) => {
-      if (view === "ready") return isReadyForPickup(item);
+      if (view === "ready") return isReadyForPickup(item) && !item.ferry_booking_confirmed;
       if (view === "picked") return isPickedUp(item);
       return view === "way" ? isInTransitShipment(item) : isReadyForPickup(item);
     });
-    const pickupSet = withContainers.filter((item) => isReadyForPickup(item) || isPickedUp(item));
+    const pickupSet = withContainers.filter((item) => (isReadyForPickup(item) && !item.ferry_booking_confirmed) || isPickedUp(item));
     const collected = pickupSet.filter((item) => isPickedUp(item)).length;
     const total = pickupSet.length;
     const returnedPackageIds = new Set(packages.map((item) => item.id));
