@@ -164,7 +164,7 @@ const WEB_TAB_VERSIONS: Record<string, string> = {
   expenses: "1.0.4",
   ferry: "1.0.7",
   dispatches: "1.0.7",
-  facturas: "1.0.5",
+  facturas: "1.0.6",
   track: "1.0.3",
 	  client360: CLIENT360_TAB_VERSION,
 	  incidencias: "1.0.3",
@@ -438,6 +438,10 @@ const App = () => {
   const [manualInvoiceCatalogItem, setManualInvoiceCatalogItem] = useState("");
   const [manualInvoiceCatalogQuantity, setManualInvoiceCatalogQuantity] = useState("1");
   const [manualInvoiceCatalogLines, setManualInvoiceCatalogLines] = useState<{ itemId: string; quantity: number }[]>([]);
+  const [manualInvoiceCustomDescription, setManualInvoiceCustomDescription] = useState("");
+  const [manualInvoiceCustomQuantity, setManualInvoiceCustomQuantity] = useState("1");
+  const [manualInvoiceCustomPrice, setManualInvoiceCustomPrice] = useState("");
+  const [manualInvoiceCustomLines, setManualInvoiceCustomLines] = useState<{ description: string; quantity: number; unitPrice: number }[]>([]);
 
   const facturasFiltradas = useMemo(() => {
     const normalizeSearch = (value: unknown) =>
@@ -1538,6 +1542,10 @@ const App = () => {
     setManualInvoiceCatalogItem("");
     setManualInvoiceCatalogQuantity("1");
     setManualInvoiceCatalogLines([]);
+    setManualInvoiceCustomDescription("");
+    setManualInvoiceCustomQuantity("1");
+    setManualInvoiceCustomPrice("");
+    setManualInvoiceCustomLines([]);
   };
   const addManualInvoiceCatalogLine = () => {
     const quantity = Math.floor(Number(manualInvoiceCatalogQuantity));
@@ -1550,6 +1558,16 @@ const App = () => {
     setManualInvoiceCatalogItem("");
     setManualInvoiceCatalogQuantity("1");
   };
+  const addManualInvoiceCustomLine = () => {
+    const description = manualInvoiceCustomDescription.trim().replace(/,/g, " ");
+    const quantity = Math.floor(Number(manualInvoiceCustomQuantity));
+    const unitPrice = Number(manualInvoiceCustomPrice);
+    if (!description || !Number.isFinite(quantity) || quantity < 1 || !Number.isFinite(unitPrice) || unitPrice <= 0) return;
+    setManualInvoiceCustomLines((previous) => [...previous, { description, quantity, unitPrice: Number(unitPrice.toFixed(2)) }]);
+    setManualInvoiceCustomDescription("");
+    setManualInvoiceCustomQuantity("1");
+    setManualInvoiceCustomPrice("");
+  };
   const createManualInvoice = async () => {
     const selectedQuantity = Math.floor(Number(manualInvoiceCatalogQuantity));
     const pendingCatalogLines = manualInvoiceCatalogItem && Number.isFinite(selectedQuantity) && selectedQuantity >= 1
@@ -1559,8 +1577,8 @@ const App = () => {
       setManualInvoiceError("Select a customer for the invoice.");
       return;
     }
-    if (manualInvoiceForm.charges.length === 0 && pendingCatalogLines.length === 0) {
-      setManualInvoiceError("Select a catalog item or operational extra.");
+    if (manualInvoiceForm.charges.length === 0 && pendingCatalogLines.length === 0 && manualInvoiceCustomLines.length === 0) {
+      setManualInvoiceError("Add a catalog item, operational extra, or custom line item.");
       return;
     }
     setManualInvoiceSaving(true);
@@ -1580,6 +1598,7 @@ const App = () => {
             const item = BILLABLE_INVOICE_ITEMS.find((candidate) => candidate.id === line.itemId);
             return item ? formatCatalogCharge(item, line.quantity) : null;
           }).filter((charge): charge is string => Boolean(charge))].join(", ") || null,
+          custom_items: manualInvoiceCustomLines,
           tax_enabled: manualInvoiceForm.taxEnabled,
         }),
       });
@@ -4023,6 +4042,25 @@ const App = () => {
                 <button type="button" className="pa-secondary-btn" onClick={addManualInvoiceCatalogLine} disabled={!manualInvoiceCatalogItem}>Add item</button>
               </div>
               {manualInvoiceCatalogLines.length > 0 && <div style={{ display: 'grid', gap: '0.35rem', marginTop: '0.6rem' }}>{manualInvoiceCatalogLines.map((line) => { const item = BILLABLE_INVOICE_ITEMS.find((candidate) => candidate.id === line.itemId); if (!item) return null; return <div key={line.itemId} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', padding: '0.45rem 0.6rem', borderRadius: '0.5rem', background: '#f8fafc', color: '#475569', fontSize: '0.82rem' }}><span>{formatCatalogCharge(item, line.quantity)}</span><button type="button" className="pa-close-btn" style={{ fontSize: '1rem' }} onClick={() => setManualInvoiceCatalogLines((previous) => previous.filter((candidate) => candidate.itemId !== line.itemId))} aria-label={`Remove ${item.label}`}>×</button></div>; })}</div>}
+            </div>
+            <div style={{ marginTop: '1rem', paddingTop: '0.85rem', borderTop: '1px solid #e2e8f0' }}>
+              <div style={{ fontWeight: 700, color: '#334155', fontSize: '0.85rem', marginBottom: '0.45rem' }}>Custom line item</div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'minmax(220px, 1fr) 90px 120px auto', gap: '0.5rem', alignItems: 'end' }}>
+                <div className="pa-field">
+                  <label htmlFor="manual-invoice-custom-description">Description</label>
+                  <input id="manual-invoice-custom-description" className="pa-input" value={manualInvoiceCustomDescription} onChange={(event) => setManualInvoiceCustomDescription(event.target.value)} placeholder="Item or service description" />
+                </div>
+                <div className="pa-field">
+                  <label htmlFor="manual-invoice-custom-quantity">Qty</label>
+                  <input id="manual-invoice-custom-quantity" className="pa-input" type="number" min="1" step="1" value={manualInvoiceCustomQuantity} onChange={(event) => setManualInvoiceCustomQuantity(event.target.value)} />
+                </div>
+                <div className="pa-field">
+                  <label htmlFor="manual-invoice-custom-price">Unit price</label>
+                  <input id="manual-invoice-custom-price" className="pa-input" type="number" min="0.01" step="0.01" value={manualInvoiceCustomPrice} onChange={(event) => setManualInvoiceCustomPrice(event.target.value)} placeholder="0.00" />
+                </div>
+                <button type="button" className="pa-secondary-btn" onClick={addManualInvoiceCustomLine} disabled={!manualInvoiceCustomDescription.trim() || !manualInvoiceCustomPrice}>Add custom item</button>
+              </div>
+              {manualInvoiceCustomLines.length > 0 && <div style={{ display: 'grid', gap: '0.35rem', marginTop: '0.6rem' }}>{manualInvoiceCustomLines.map((line, index) => <div key={`${line.description}-${index}`} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', padding: '0.45rem 0.6rem', borderRadius: '0.5rem', background: '#f8fafc', color: '#475569', fontSize: '0.82rem' }}><span>{line.description} × {line.quantity} — ${(line.quantity * line.unitPrice).toFixed(2)}</span><button type="button" className="pa-close-btn" style={{ fontSize: '1rem' }} onClick={() => setManualInvoiceCustomLines((previous) => previous.filter((_, candidateIndex) => candidateIndex !== index))} aria-label={`Remove ${line.description}`}>×</button></div>)}</div>}
             </div>
             <label style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginTop: '0.9rem', color: '#475569', fontSize: '0.84rem' }}><input type="checkbox" checked={manualInvoiceForm.taxEnabled} onChange={(event) => setManualInvoiceForm((previous) => ({ ...previous, taxEnabled: event.target.checked }))} /> Apply 15% sales tax</label>
             {manualInvoiceError && <p role="alert" style={{ margin: '0.9rem 0 0', color: '#b91c1c', fontSize: '0.84rem' }}>{manualInvoiceError}</p>}

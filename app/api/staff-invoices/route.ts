@@ -28,21 +28,33 @@ export async function POST(request: Request) {
     const customerId = String(body?.customer_id || "").trim() || null;
     const tracking = String(body?.tracking || `MANUAL-${Date.now()}`).trim().toUpperCase();
     const chargeLines = String(body?.additional_charges || "").split(",").map((line) => line.trim()).filter(Boolean);
+    const customItems: unknown[] = Array.isArray(body?.custom_items) ? body.custom_items : [];
+    const customChargeLines: string[] = customItems.map((item: unknown): string | null => {
+      const value = item && typeof item === "object" ? item as { description?: unknown; quantity?: unknown; unitPrice?: unknown } : {};
+      const description = String(value.description || "").trim().replace(/,/g, " ");
+      const quantity = Math.floor(Number(value.quantity));
+      const unitPrice = Number(value.unitPrice);
+      if (!description || !Number.isFinite(quantity) || quantity < 1 || !Number.isFinite(unitPrice) || unitPrice <= 0) return null;
+      const amount = roundMoney(quantity * unitPrice);
+      return `${description} × ${quantity} (+$${amount.toFixed(2)})`;
+    }).filter((line): line is string => Boolean(line));
+    if (customItems.length !== customChargeLines.length) return NextResponse.json({ error: "Each custom item needs a description, quantity, and positive unit price" }, { status: 400 });
+    const allChargeLines = [...chargeLines, ...customChargeLines];
     const invoiceNote = String(body?.description ?? "").trim();
-    const description = invoiceNote || chargeLines.map((line) => parseInvoiceChargeLine(line).description).join(", ") || "Manual invoice";
+    const description = invoiceNote || allChargeLines.map((line) => parseInvoiceChargeLine(line).description).join(", ") || "Manual invoice";
     const approvalStatus = invoiceNote ? "PENDING" : "APPROVED";
     if (!customerId) return NextResponse.json({ error: "Select a customer" }, { status: 400 });
-    if (!chargeLines.length) return NextResponse.json({ error: "Select a catalog item or operational extra" }, { status: 400 });
+    if (!allChargeLines.length) return NextResponse.json({ error: "Add a catalog item, operational extra, or custom line item" }, { status: 400 });
     const customer = customerId ? (await supabase.from("numero_cliente").select("id, numero_cliente, nombre").eq("id", customerId).maybeSingle()).data : null;
     if (customerId && !customer) return NextResponse.json({ error: "Customer not found" }, { status: 404 });
-    const finalSubtotal = roundMoney(chargeLines.reduce((sum, line) => sum + parseInvoiceChargeLine(line).amount, 0));
-    if (finalSubtotal <= 0) return NextResponse.json({ error: "The selected catalog items or operational extras do not have a billable amount" }, { status: 400 });
+    const finalSubtotal = roundMoney(allChargeLines.reduce((sum, line) => sum + parseInvoiceChargeLine(line).amount, 0));
+    if (finalSubtotal <= 0) return NextResponse.json({ error: "The selected items do not have a billable amount" }, { status: 400 });
     const taxEnabled = staff.role === "admin" && typeof body?.tax_enabled === "boolean" ? body.tax_enabled : true;
     const finalTax = taxEnabled ? roundMoney(finalSubtotal * HANDLING_FEE_RATE) : 0;
     const finalTotal = roundMoney(finalSubtotal + finalTax);
     const { data: shipment, error } = await supabase.from("paquetes_registro").insert({ tracking, nombre_paqueteria: "Manual Invoice", tipo_paquete: "MANUAL_INVOICE", contenido: description, numero_cliente_id: customerId, registro: staff.name, estado: "Descargado", billing_subtotal: finalSubtotal, billing_tax: finalTax, billing_total: finalTotal, approval_status: approvalStatus, invoice_status: "PENDING" }).select("id, tracking, tipo_paquete, contenido, numero_cliente_id, billing_subtotal, billing_tax, billing_total, approval_status, invoice_status").single();
     if (error) throw new Error(`Could not create manual invoice shipment: ${error.message}`);
-    const { error: checkinError } = await supabase.from("paquetes_checkin").insert({ paquete_id: shipment.id, numero_cliente_id: customerId, cargos_adicionales: body?.additional_charges || null });
+    const { error: checkinError } = await supabase.from("paquetes_checkin").insert({ paquete_id: shipment.id, numero_cliente_id: customerId, cargos_adicionales: allChargeLines.join(", ") || null });
     if (checkinError) {
       await supabase.from("paquetes_registro").delete().eq("id", shipment.id);
       throw new Error(`Could not create manual invoice check-in record: ${checkinError.message}`);
