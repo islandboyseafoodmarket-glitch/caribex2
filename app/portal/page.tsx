@@ -25,6 +25,9 @@ type PortalShipment = {
   cubic_feet?: number | null;
   prepaid_review_required?: boolean | null;
   prepaid_review_status?: string | null;
+  ferry_dispatched_at?: string | null;
+  ferry_booking_number?: string | null;
+  ferry_dispatch_status?: string | null;
 };
 
 type PortalInvoice = {
@@ -432,8 +435,11 @@ export default function CustomerPortalPage() {
         <strong>{item.tracking || t.shipment}</strong>
         <span>{item.nombre_paqueteria || t.carrierPending} · {item.tipo_paquete || item.contenido || t.shipment}</span>
         {item.hora_fecha && <small>{t.received}: {dateLabel(item.hora_fecha, true)}</small>}
+        {item.ferry_dispatch_status && <small className="portal-ferry-status">{t.ferryStatus}: {item.ferry_dispatch_status}{item.ferry_dispatched_at ? ` · ${dateLabel(item.ferry_dispatched_at, true)}` : ""}</small>}
       </div>
-      <span className="portal-status">{packageStatusLabel(item.estado)}</span>
+      <div>
+        <span className="portal-status">{t.workflowStatus}: {packageStatusLabel(item.estado)}</span>
+      </div>
     </div>
   );
 

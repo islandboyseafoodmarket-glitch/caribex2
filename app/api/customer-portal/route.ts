@@ -45,9 +45,32 @@ export async function GET(request: Request) {
       // Staff-only notes and prepaid review fields are intentionally omitted from standard accounts.
       supabase.from("paquetes_registro").select(packageFields).eq("numero_cliente_id", customer.id).order("registro", { ascending: false }),
       supabase.from("paquetes_registro").select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, billing_subtotal, billing_tax, billing_total, approval_status, invoice_status, payment_method, payment_date, registro, creado_en").eq("numero_cliente_id", customer.id).not("billing_total", "is", null).order("registro", { ascending: false }),
-      supabase.from("ferry_manifest_entries").select("id, puerto, numero_reserva, nombre_receptor, enviado_en, manifiesto_id").eq("numero_cliente_id", customer.id).order("enviado_en", { ascending: false }),
+      supabase.from("ferry_manifest_entries").select("id, paquete_id, puerto, numero_reserva, nombre_receptor, enviado_en, despachado_en, manifiesto_id").eq("numero_cliente_id", customer.id).order("enviado_en", { ascending: false }),
     ]);
     if (packageError || invoiceError || ferryError) throw packageError || invoiceError || ferryError;
+
+    const ferryByPackageId = new Map<string, { numero_reserva: string | null; despachado_en: string | null }>();
+    for (const entry of ferry || []) {
+      if (!entry.paquete_id || ferryByPackageId.has(entry.paquete_id)) continue;
+      const booking = String(entry.numero_reserva || "").trim();
+      const dispatchedAt = entry.despachado_en || null;
+      if (booking || dispatchedAt) ferryByPackageId.set(entry.paquete_id, { numero_reserva: booking || null, despachado_en: dispatchedAt });
+    }
+    const packageRows = (Array.isArray(packages) ? packages : []) as unknown as Array<{ id: string; [key: string]: unknown }>;
+    const enrichedPackages = packageRows.map((shipment) => {
+      const dispatch = ferryByPackageId.get(shipment.id);
+      const sentToFerry = Boolean(dispatch?.despachado_en || dispatch?.numero_reserva);
+      return {
+        ...shipment,
+        ferry_dispatched_at: dispatch?.despachado_en || null,
+        ferry_booking_number: dispatch?.numero_reserva || null,
+        ferry_dispatch_status: sentToFerry
+          ? dispatch?.numero_reserva
+            ? `Sent to Ferry — booking ${dispatch.numero_reserva}`
+            : "Sent to Ferry — awaiting booking number"
+          : null,
+      };
+    });
 
     const client = {
       nombre: customer.nombre,
@@ -62,7 +85,7 @@ export async function GET(request: Request) {
       } : {}),
     };
 
-    return NextResponse.json({ client, packages: packages || [], invoices: invoices || [], ferry: ferry || [] }, { headers: { "Cache-Control": "private, no-store" } });
+    return NextResponse.json({ client, packages: enrichedPackages, invoices: invoices || [], ferry: ferry || [] }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error: any) {
     return NextResponse.json({ error: error?.message || "Could not load customer portal" }, { status: 500 });
   }

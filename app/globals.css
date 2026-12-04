@@ -3541,6 +3541,7 @@ main {
 .portal-invoice-total span { color: #64748b; font-size: .72rem; text-transform: capitalize; }
 .portal-row span { color: #64748b; }
 .portal-status { align-self: center; padding: .25rem .5rem; border-radius: 999px; background: #f1f5f9; color: #475569 !important; white-space: nowrap; }
+.portal-ferry-status { color: #6d28d9 !important; font-weight: 700; }
 .portal-muted { color: #94a3b8; font-size: .82rem; }
 .portal-security { grid-column: 1 / -1; }
 .portal-security p { color: #64748b; font-size: .84rem; }

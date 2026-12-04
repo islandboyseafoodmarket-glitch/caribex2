@@ -159,7 +159,7 @@ const shipmentStage = (status: string | null | undefined) => {
 
 const WEB_ADMIN_VERSION = "1.0.3";
 const WEB_TAB_VERSIONS: Record<string, string> = {
-  pedidos: "1.0.5",
+  pedidos: "1.0.6",
   finanzas: "1.0.4",
   expenses: "1.0.4",
   ferry: "1.0.7",
@@ -876,7 +876,7 @@ const App = () => {
     setPedidoDetalleLoading(true);
 
     try {
-      const [{ data, error }, { data: checkins, error: checkinError }, { data: links, error: linkError }, { data: logs, error: logError }, { data: pickupSignatures, error: signatureError }] = await Promise.all([
+      const [{ data, error }, { data: checkins, error: checkinError }, { data: links, error: linkError }, { data: logs, error: logError }, { data: pickupSignatures, error: signatureError }, { data: ferryEntries, error: ferryError }] = await Promise.all([
         supabase
           .from("paquetes_registro")
           .select("*, numero_cliente:numero_cliente_id (*)")
@@ -902,18 +902,27 @@ const App = () => {
           .contains("shipment_ids", [id])
           .order("signed_at", { ascending: true })
           .limit(100),
+        supabase
+          .from("ferry_manifest_entries")
+          .select("id, paquete_id, puerto, numero_reserva, enviado_en, despachado_en")
+          .eq("paquete_id", id)
+          .order("despachado_en", { ascending: false, nullsFirst: false })
+          .limit(20),
       ]);
 
       if (error) throw error;
       if (checkinError) throw checkinError;
       if (linkError) throw linkError;
       if (logError) throw logError;
+      if (ferryError) throw ferryError;
       if (signatureError) console.warn("Pickup signature history is unavailable for this shipment.", signatureError.message);
 
       if (!data) {
         setPedidoDetalleError("No se encontró información detallada para este pedido.");
       } else {
         const latestCheckin = (checkins || []).slice().sort((a: any, b: any) => String(b.creado_en || '').localeCompare(String(a.creado_en || '')))[0] || null;
+        const ferryDispatch = (ferryEntries || []).find((entry: any) => entry.despachado_en || String(entry.numero_reserva || '').trim()) || null;
+        const ferryBookingNumber = String(ferryDispatch?.numero_reserva || '').trim() || null;
         const { data: children, error: childrenError } = await supabase
           .from("paquetes_checkin")
           .select("paquete_id, creado_en, paquetes_registro:paquete_id (id, tracking, tipo_paquete, estado, numero_cliente_id)")
@@ -964,6 +973,12 @@ const App = () => {
           parent_box_id: parentLink?.parent_box_id || null,
           activity: logs || [],
           pickupSignatures: signaturesForShipment,
+          ferryDispatch,
+          ferryDispatchStatus: ferryDispatch
+            ? ferryBookingNumber
+              ? `Sent to Ferry — booking ${ferryBookingNumber}`
+              : "Sent to Ferry — awaiting booking number"
+            : null,
         });
       }
     } catch (err: any) {
@@ -4320,6 +4335,8 @@ const App = () => {
                 </div>
                 <div style={{ padding: "0.65rem 0 0.35rem" }}>
                   {detailRow("Client", customer.nombre ? <button type="button" onClick={() => setCustomerSummary(customer as Cliente)} style={{ border: 0, background: "transparent", padding: 0, color: "#2563eb", textDecoration: "underline", font: "inherit", fontWeight: 700, cursor: "pointer", textAlign: "left" }} aria-label={`Open customer summary for ${customer.nombre}`}>{customer.nombre} (#{customer.numero_cliente ?? "—"})</button> : "Unassigned", "client")}
+                  {detailRow("Workflow status", status, "workflow-status")}
+                  {detailRow("Ferry dispatch", pedidoDetalle.ferryDispatchStatus || "Not sent to ferry", "ferry-dispatch-status")}
                   {detailRow("Carrier", pedidoDetalle.nombre_paqueteria || "—", "carrier")}
                   {detailRow("Note", <span style={{ color: pedidoDetalle.notas ? "#334155" : "#94a3b8", fontWeight: 500 }}>{pedidoDetalle.notas || "No note"} <small style={{ color: "#94a3b8", marginLeft: "0.4rem" }}>(staff/admin only)</small></span>, "note")}
                   {detailRow("Item", `${pedidoDetalle.tipo_paquete || "Shipment"}${pedidoDetalle.billing_subtotal != null ? ` ($${Number(pedidoDetalle.billing_subtotal).toFixed(2)})` : ""}`, "item")}
