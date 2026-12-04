@@ -17,6 +17,7 @@ type Dispatch = {
   numero_reserva: string | null;
   enviado_en: string | null;
   email_status: string;
+  email_sent_at: string | null;
   email_error: string | null;
   booking_status: string;
   package_type: string | null;
@@ -58,14 +59,21 @@ const dateLabel = (value: string | null) =>
 
 const bookingNumber = (value: string | null) => String(value || "").trim();
 
-const emailStatusLabel = (row: Pick<Dispatch, "email_status" | "email_error" | "numero_reserva">) => {
-  if (row.email_status === "sent") return "Accepted by email service";
-  if (row.email_status === "no_email") return "No customer email address";
+const emailStatusLabel = (row: Pick<Dispatch, "email_status" | "email_error" | "email_sent_at" | "numero_reserva">) => {
+  if (row.email_status === "sent") return row.email_sent_at ? `Sent ${dateLabel(row.email_sent_at)}` : "Sent";
+  if (row.email_status === "no_email") return "Not sent — no customer email";
   if (row.email_status === "failed") return row.email_error ? `Failed: ${row.email_error}` : "Failed";
   if (row.email_status === "unknown") return "Not verified (older record)";
   if (row.email_status === "not_applicable") return "Not emailed (booking marked NO)";
-  if (!bookingNumber(row.numero_reserva)) return "Not attempted — no booking number entered";
+  if (!bookingNumber(row.numero_reserva)) return "Not attempted — no booking number";
   return "Not sent";
+};
+
+const bookingStatusLabel = (row: Pick<Dispatch, "numero_reserva" | "despachado_en">) => {
+  const number = bookingNumber(row.numero_reserva);
+  if (number) return `Submitted: ${number}`;
+  if (row.despachado_en) return "Dispatched — booking number not recorded";
+  return "Awaiting booking number";
 };
 
 export default function DispatchesAdmin() {
@@ -75,9 +83,10 @@ export default function DispatchesAdmin() {
   const [filter, setFilter] = useState("");
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const refreshInProgress = useRef(false);
+  const mountedRef = useRef(true);
 
   const load = useCallback(async () => {
-    if (refreshInProgress.current) return;
+    if (!mountedRef.current || refreshInProgress.current) return;
     refreshInProgress.current = true;
     setLoading(true);
     setError("");
@@ -97,17 +106,19 @@ export default function DispatchesAdmin() {
       const body = await response.json().catch(() => null);
       if (!response.ok) throw new Error(body?.error || "Could not load dispatches");
       if (!Array.isArray(body?.dispatches)) throw new Error("The Dispatches response did not contain a valid list.");
+      if (!mountedRef.current) return;
       setRows(body.dispatches as Dispatch[]);
       setLastUpdated(new Date());
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load dispatches");
+      if (mountedRef.current) setError(err instanceof Error ? err.message : "Could not load dispatches");
     } finally {
       refreshInProgress.current = false;
-      setLoading(false);
+      if (mountedRef.current) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
     void load();
     const interval = window.setInterval(() => void load(), 30_000);
     const refreshWhenVisible = () => {
@@ -115,6 +126,7 @@ export default function DispatchesAdmin() {
     };
     document.addEventListener("visibilitychange", refreshWhenVisible);
     return () => {
+      mountedRef.current = false;
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", refreshWhenVisible);
     };
@@ -182,8 +194,7 @@ export default function DispatchesAdmin() {
       <div className="dispatches-toolbar">
         <div>
           <h2><Truck size={19} style={{ verticalAlign: "-3px", marginRight: 7 }} />Dispatches</h2>
-          <p>Ferry Manifest shipments, including rows awaiting a booking number. This list refreshes every 30 seconds.</p>
-          <p className="dispatches-email-note">Booking-number email status shows the email service’s response, not inbox delivery. All columns remain visible; long tracking and status values wrap within their cells.</p>
+          <p className="dispatches-email-note">Email status shows the email service’s response, not inbox delivery. A sent status includes the send time. All columns remain visible; long tracking and status values wrap within their cells.</p>
         </div>
         <button type="button" className="dispatches-refresh" onClick={() => void load()} disabled={loading}>
           <RefreshCw size={15} />{loading ? lastUpdated ? "Refreshing…" : "Loading…" : "Refresh"}
@@ -217,7 +228,7 @@ export default function DispatchesAdmin() {
               <th>Tracking</th>
               <th>Packages</th>
               <th>Booking number status</th>
-              <th>Booking number email status</th>
+              <th>Email status</th>
             </tr>
           </thead>
           <tbody>
@@ -230,7 +241,7 @@ export default function DispatchesAdmin() {
                 <td>{row.container_code}</td>
                 <td className="dispatches-tracking">{row.tracking}</td>
                 <td className="dispatches-package-cell">{row.package_type || "Package"}</td>
-                <td className={`dispatches-booking ${bookingNumber(row.numero_reserva) ? "sent" : "pending"}`}>{bookingNumber(row.numero_reserva) ? `Submitted: ${bookingNumber(row.numero_reserva)}` : "Awaiting booking number entry"}</td>
+                <td className={`dispatches-booking ${bookingNumber(row.numero_reserva) ? "sent" : row.despachado_en ? "failed" : "pending"}`}>{bookingStatusLabel(row)}</td>
                 <td className={`dispatches-booking ${row.email_status === "sent" ? "sent" : row.email_status === "failed" || row.email_status === "no_email" ? "failed" : "pending"}`} title={row.email_error || undefined}>{emailStatusLabel(row)}</td>
               </tr>
             )) : (

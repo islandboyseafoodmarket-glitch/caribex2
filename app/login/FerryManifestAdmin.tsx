@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
 import { Archive, ChevronDown, Copy, Download, ExternalLink, List, LockKeyhole, MessageCircle, Plus, RefreshCw, Ship } from "lucide-react";
 import { supabase } from "../../lib/supabaseClient";
@@ -64,6 +64,8 @@ export default function FerryManifestAdmin({ showBanner = true }: { showBanner?:
   const [verifyingPassword, setVerifyingPassword] = useState(false);
   const [manualEditAccessToken, setManualEditAccessToken] = useState<string | null>(null);
   const [selectedEditManifestId, setSelectedEditManifestId] = useState("");
+  const mountedRef = useRef(true);
+  const refreshInProgress = useRef(false);
 
   const containerById = useMemo(() => new Map(containers.map((item) => [item.id, item.codigo || item.id])), [containers]);
   const selectedManifest = useMemo(() => manifests.find((manifest) => manifest.contenedor_id === selectedContainer && manifest.ubicacion === selectedLocation) || null, [manifests, selectedContainer, selectedLocation]);
@@ -83,18 +85,22 @@ export default function FerryManifestAdmin({ showBanner = true }: { showBanner?:
   }, []);
 
   const load = useCallback(async () => {
+    if (!mountedRef.current || refreshInProgress.current) return;
+    refreshInProgress.current = true;
     setLoading(true);
     setError(null);
     try {
       const body = await request("/api/ferry-manifests");
+      if (!mountedRef.current) return;
       setContainers(body.containers || []);
       const nextManifests = body.manifests || [];
       setManifests(nextManifests);
       setReportManifest((current) => current ? nextManifests.find((manifest: Manifest) => manifest.id === current.id) || current : null);
     } catch (err: any) {
-      setError(err.message || "Could not load ferry manifests.");
+      if (mountedRef.current) setError(err.message || "Could not load ferry manifests.");
     } finally {
-      setLoading(false);
+      refreshInProgress.current = false;
+      if (mountedRef.current) setLoading(false);
     }
   }, [request]);
 
@@ -130,9 +136,13 @@ export default function FerryManifestAdmin({ showBanner = true }: { showBanner?:
   }, [request]);
 
   useEffect(() => {
+    mountedRef.current = true;
     void load();
     const interval = window.setInterval(() => void load(), 30_000);
-    return () => window.clearInterval(interval);
+    return () => {
+      mountedRef.current = false;
+      window.clearInterval(interval);
+    };
   }, [load]);
 
   const downloadReport = async () => {

@@ -74,7 +74,11 @@ export async function GET(request: Request) {
           package_type: pkg?.tipo_paquete || null,
           container_code: manifest ? containerById.get(manifest.contenedor_id)?.codigo || manifest.contenedor_id : "—",
           ferry_location: manifest?.ubicacion || "—",
-          booking_status: String(entry.numero_reserva || "").trim() ? "Booking number submitted" : "Awaiting booking number",
+          booking_status: String(entry.numero_reserva || "").trim()
+            ? "Booking number submitted"
+            : entry.despachado_en
+              ? "Dispatched without booking number"
+              : "Awaiting booking number",
         };
       }),
     });

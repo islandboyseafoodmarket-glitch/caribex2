@@ -62,7 +62,7 @@ const DEFAULT_STAFF_PERMISSIONS: StaffPermissions = {
   ferry_manifests: false,
 };
 
-const ADMIN_EXTRA_CHARGE_OPTIONS = [
+const ADMIN_INVOICE_ADJUSTMENT_OPTIONS = [
   "Discount",
   "Customer credit",
   "Storage fees (daily)",
@@ -162,9 +162,9 @@ const WEB_TAB_VERSIONS: Record<string, string> = {
   pedidos: "1.0.5",
   finanzas: "1.0.4",
   expenses: "1.0.4",
-  ferry: "1.0.6",
-  dispatches: "1.0.5",
-  facturas: "1.0.4",
+  ferry: "1.0.7",
+  dispatches: "1.0.7",
+  facturas: "1.0.5",
   track: "1.0.3",
 	  client360: CLIENT360_TAB_VERSION,
 	  incidencias: "1.0.3",
@@ -172,7 +172,7 @@ const WEB_TAB_VERSIONS: Record<string, string> = {
 	  prepaid: "1.0.4",
 	  reports: "1.2.4",
   labels: CARIBEX_LABEL_TAB_VERSION,
-  containers: "1.0.6",
+  containers: "1.0.7",
   personal: "1.0.3",
   activityLogs: "1.0.4",
   leads: "1.0.3",
@@ -1738,7 +1738,7 @@ const App = () => {
     if (!Number.isFinite(amount) || amount <= 0) { alert("Enter an amount greater than zero."); return; }
     const { data: checkin } = await supabase.from("paquetes_checkin").select("id, cargos_adicionales").eq("paquete_id", editingInvoiceAddOns.id).order("creado_en", { ascending: false }).limit(1).maybeSingle();
     if (!checkin) { alert("No check-in record exists for this invoice yet."); return; }
-    const isReduction = invoiceAddOnType === "Discount" || invoiceAddOnType === "Customer credit";
+    const isReduction = invoiceAddOnType === "Customer credit";
     const subtotal = roundMoney(Math.max(0, Number(editingInvoiceAddOns.subtotal || 0) + (isReduction ? -amount : amount)));
     const taxEnabled = editingInvoiceAddOns.tax == null ? true : Number(editingInvoiceAddOns.tax) > 0;
     const tax = taxEnabled ? roundMoney(subtotal * SALES_TAX_RATE) : 0;
@@ -3945,14 +3945,14 @@ const App = () => {
         <div className="pa-modal-overlay">
           <div className="pa-modal">
             <div className="pa-modal-header">
-              <h4 className="pa-modal-title">Edit invoice charge, discount, or credit</h4>
+              <h4 className="pa-modal-title">Edit invoice adjustment</h4>
               <button type="button" className="pa-close-btn" onClick={() => setEditingInvoiceAddOns(null)}>×</button>
             </div>
             <div className="pa-field">
               <label htmlFor="admin-invoice-charge-type">Adjustment type</label>
               <select id="admin-invoice-charge-type" className="pa-input" value={invoiceAddOnType} onChange={(event) => setInvoiceAddOnType(event.target.value)}>
                 <option value="">Select an adjustment</option>
-                {ADMIN_EXTRA_CHARGE_OPTIONS.map((option) => <option key={option} value={option}>{option}</option>)}
+                {ADMIN_INVOICE_ADJUSTMENT_OPTIONS.map((option) => <option key={option} value={option}>{option}</option>)}
               </select>
             </div>
             {invoiceAddOnType === "Discount" ? <div className="pa-field">
