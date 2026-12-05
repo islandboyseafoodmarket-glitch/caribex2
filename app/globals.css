@@ -3685,6 +3685,12 @@ main {
 .portal-content { min-width: 0; }
 .portal-welcome { width: 100%; margin-bottom: 18px; padding: 19px 22px; }
 .portal-welcome h1 { overflow-wrap: anywhere; }
+.portal-announcement { display: flex; align-items: flex-start; gap: 12px; margin: 0 0 17px; padding: 15px 16px; border: 1px solid #b9d7ec; border-radius: 14px; background: linear-gradient(120deg,#eef8ff,#fff); color: #29465d; }
+.portal-announcement-icon { display: grid; flex: 0 0 auto; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: #d9edf9; color: #176293; }
+.portal-announcement-copy { min-width: 0; flex: 1; }
+.portal-announcement-copy h2 { margin: 0; color: #193d5d; font-size: .91rem; }
+.portal-announcement-copy p { margin: .35rem 0 0; color: #536b7f; font-size: .78rem; line-height: 1.5; }
+.portal-announcement-dismiss { flex: 0 0 auto; padding: .35rem .15rem; border: 0; background: transparent; color: #176293; font: inherit; font-size: .72rem; font-weight: 800; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .portal-content-title { margin: 0 0 13px; }
 .portal-content-title h2 { margin: 0; color: #192d42; font-size: 1.1rem; }
 .portal-content-title p { margin: .3rem 0 0; color: #6e7f90; font-size: .8rem; }
@@ -3836,6 +3842,9 @@ main {
   .portal-welcome { margin-bottom: 12px; padding: 15px; }
   .portal-welcome h1 { font-size: 1.22rem; }
   .portal-welcome span { font-size: .72rem; overflow-wrap: anywhere; }
+  .portal-announcement { flex-wrap: wrap; margin-bottom: 12px; padding: 13px; }
+  .portal-announcement-copy { flex-basis: calc(100% - 46px); }
+  .portal-announcement-dismiss { margin-left: 46px; }
   .portal-stage-card { min-height: 105px; padding: 12px; }
   .portal-stage-icon { width: 34px; height: 34px; }
   .portal-stage-label { font-size: .72rem; }

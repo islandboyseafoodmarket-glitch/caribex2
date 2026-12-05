@@ -365,10 +365,38 @@ const App = () => {
   const [leadStageFilter, setLeadStageFilter] = useState<'ALL' | Lead['status']>('ALL');
   type PortalEvent = { id: string; customer_name: string | null; account_number: number | null; email: string; event_type: string; success: boolean; reason: string | null; created_at: string };
   const [portalEvents, setPortalEvents] = useState<PortalEvent[]>([]);
+  type PortalAnnouncement = { id: string; title_en: string; body_en: string; title_es: string; body_es: string; is_active: boolean; version: number; updated_at: string; };
+  const [portalAnnouncement, setPortalAnnouncement] = useState<PortalAnnouncement | null>(null);
+  const [portalAnnouncementForm, setPortalAnnouncementForm] = useState({ title_en: '', body_en: '', title_es: '', body_es: '', is_active: true });
+  const [portalAnnouncementSaving, setPortalAnnouncementSaving] = useState(false);
   const cargarPortalEvents = useCallback(async () => {
-    const { data } = await supabase.from("customer_portal_login_events").select("id, customer_name, account_number, email, event_type, success, reason, created_at").order("created_at", { ascending: false }).limit(100);
+    const [{ data }, { data: announcement }] = await Promise.all([
+      supabase.from("customer_portal_login_events").select("id, customer_name, account_number, email, event_type, success, reason, created_at").order("created_at", { ascending: false }).limit(100),
+      supabase.from("portal_announcements").select("id, title_en, body_en, title_es, body_es, is_active, version, updated_at").eq("id", "customer-portal").maybeSingle(),
+    ]);
     if (data) setPortalEvents(data as PortalEvent[]);
+    if (announcement) {
+      const record = announcement as PortalAnnouncement;
+      setPortalAnnouncement(record);
+      setPortalAnnouncementForm({ title_en: record.title_en, body_en: record.body_en, title_es: record.title_es, body_es: record.body_es, is_active: record.is_active });
+    }
   }, []);
+  const guardarPortalAnnouncement = async (activeOverride?: boolean) => {
+    const form = { ...portalAnnouncementForm, is_active: activeOverride ?? portalAnnouncementForm.is_active };
+    if (!form.title_en.trim() || !form.body_en.trim() || !form.title_es.trim() || !form.body_es.trim()) {
+      setAdminNotice('Enter an English and Spanish title and message before saving.');
+      return;
+    }
+    setPortalAnnouncementSaving(true);
+    const { data: sessionData } = await supabase.auth.getSession();
+    const { data, error } = await supabase.from('portal_announcements').upsert({ id: 'customer-portal', ...form, version: (portalAnnouncement?.version || 0) + 1, updated_at: new Date().toISOString(), updated_by: sessionData.session?.user.id || null }).select('id, title_en, body_en, title_es, body_es, is_active, version, updated_at').single();
+    setPortalAnnouncementSaving(false);
+    if (error) { setAdminNotice(`Unable to save portal announcement: ${error.message}`); return; }
+    const record = data as PortalAnnouncement;
+    setPortalAnnouncement(record);
+    setPortalAnnouncementForm({ title_en: record.title_en, body_en: record.body_en, title_es: record.title_es, body_es: record.body_es, is_active: record.is_active });
+    setAdminNotice(record.is_active ? 'Customer Portal announcement published.' : 'Customer Portal announcement removed from customer view.');
+  };
   type StaffActionLog = { id: string; actor_name: string | null; actor_email: string | null; actor_role: string; action: string; entity_type: string; entity_id: string | null; tracking: string | null; customer_name: string | null; customer_account_number: number | null; success: boolean; error_message: string | null; details: Record<string, unknown> | null; created_at: string };
   const [staffActionLogs, setStaffActionLogs] = useState<StaffActionLog[]>([]);
   const [staffLogSearch, setStaffLogSearch] = useState('');
@@ -2985,8 +3013,27 @@ const App = () => {
             </>}
           </div>;
         })()}
-        {activeTab === 'portal' && <div className="portal-events-table-wrap">
-          {portalEvents.length === 0 ? <p style={{ padding: '1.5rem', color: '#64748b' }}>No customer portal or account events have been recorded yet.</p> : <table className="admin-table portal-events-table" aria-label="Customer Portal events"><colgroup><col className="portal-events-col-date" /><col className="portal-events-col-customer" /><col className="portal-events-col-email" /><col className="portal-events-col-result" /><col className="portal-events-col-reason" /><col className="portal-events-col-event" /></colgroup><thead><tr><th>Date</th><th>Customer</th><th>Email</th><th>Result</th><th>Reason</th><th>Event</th></tr></thead><tbody>{portalEvents.map((event) => <tr key={event.id}><td>{formatStaffDateTime(event.created_at)}</td><td>{event.customer_name || '-'}{event.account_number != null && <><br /><small>Account #{event.account_number}</small></>}</td><td>{event.email}</td><td><span style={{ color: event.success ? '#166534' : '#b91c1c', fontWeight: 700 }}>{event.success ? (event.event_type === 'login_attempt' ? 'Successful' : 'Completed') : 'Problem'}</span></td><td>{event.reason || '-'}</td><td>{portalEventLabel(event.event_type)}</td></tr>)}</tbody></table>}
+        {activeTab === 'portal' && <div>
+          <section style={{ marginBottom: '1.25rem', padding: '1.1rem', border: '1px solid #bfdbfe', borderRadius: '0.85rem', background: '#eff6ff' }} aria-labelledby="portal-announcement-admin-title">
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '.75rem', flexWrap: 'wrap', marginBottom: '.8rem' }}>
+              <div><h4 id="portal-announcement-admin-title" style={{ margin: 0, color: '#163b5c' }}>Customer Portal announcement</h4><p style={{ margin: '.25rem 0 0', color: '#526579', fontSize: '.82rem' }}>Edit the bilingual notice shown in the customer portal. Save a new version to show it again to customers who dismissed the previous version.</p></div>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '.45rem', color: '#29465d', fontWeight: 700, fontSize: '.82rem' }}><input type="checkbox" checked={portalAnnouncementForm.is_active} onChange={(event) => setPortalAnnouncementForm((current) => ({ ...current, is_active: event.target.checked }))} /> Show to customers</label>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '1rem' }}>
+              <label style={{ display: 'grid', gap: '.35rem', color: '#29465d', fontWeight: 700 }}>English title<input value={portalAnnouncementForm.title_en} onChange={(event) => setPortalAnnouncementForm((current) => ({ ...current, title_en: event.target.value }))} /></label>
+              <label style={{ display: 'grid', gap: '.35rem', color: '#29465d', fontWeight: 700 }}>Spanish title<input value={portalAnnouncementForm.title_es} onChange={(event) => setPortalAnnouncementForm((current) => ({ ...current, title_es: event.target.value }))} /></label>
+              <label style={{ display: 'grid', gap: '.35rem', color: '#29465d', fontWeight: 700 }}>English message<textarea rows={5} value={portalAnnouncementForm.body_en} onChange={(event) => setPortalAnnouncementForm((current) => ({ ...current, body_en: event.target.value }))} /></label>
+              <label style={{ display: 'grid', gap: '.35rem', color: '#29465d', fontWeight: 700 }}>Spanish message<textarea rows={5} value={portalAnnouncementForm.body_es} onChange={(event) => setPortalAnnouncementForm((current) => ({ ...current, body_es: event.target.value }))} /></label>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '.65rem', flexWrap: 'wrap', marginTop: '.9rem' }}>
+              <button type="button" className="pa-primary-btn" disabled={portalAnnouncementSaving} onClick={() => void guardarPortalAnnouncement()}>{portalAnnouncementSaving ? 'Saving…' : 'Save announcement'}</button>
+              <button type="button" className="pa-secondary-btn" disabled={portalAnnouncementSaving || !portalAnnouncement?.is_active} onClick={() => void guardarPortalAnnouncement(false)}>Remove from customer view</button>
+              {portalAnnouncement && <small style={{ color: '#526579' }}>Version {portalAnnouncement.version} · Updated {formatStaffDateTime(portalAnnouncement.updated_at)}</small>}
+            </div>
+          </section>
+          <div className="portal-events-table-wrap">
+            {portalEvents.length === 0 ? <p style={{ padding: '1.5rem', color: '#64748b' }}>No customer portal or account events have been recorded yet.</p> : <table className="admin-table portal-events-table" aria-label="Customer Portal events"><colgroup><col className="portal-events-col-date" /><col className="portal-events-col-customer" /><col className="portal-events-col-email" /><col className="portal-events-col-result" /><col className="portal-events-col-reason" /><col className="portal-events-col-event" /></colgroup><thead><tr><th>Date</th><th>Customer</th><th>Email</th><th>Result</th><th>Reason</th><th>Event</th></tr></thead><tbody>{portalEvents.map((event) => <tr key={event.id}><td>{formatStaffDateTime(event.created_at)}</td><td>{event.customer_name || '-'}{event.account_number != null && <><br /><small>Account #{event.account_number}</small></>}</td><td>{event.email}</td><td><span style={{ color: event.success ? '#166534' : '#b91c1c', fontWeight: 700 }}>{event.success ? (event.event_type === 'login_attempt' ? 'Successful' : 'Completed') : 'Problem'}</span></td><td>{event.reason || '-'}</td><td>{portalEventLabel(event.event_type)}</td></tr>)}</tbody></table>}
+          </div>
         </div>}
 
         {activeTab === 'finanzas' && <div style={{ width: '100%' }}>

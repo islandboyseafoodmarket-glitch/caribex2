@@ -61,6 +61,7 @@ type PortalData = {
   packages: PortalShipment[];
   invoices: PortalInvoice[];
   ferry: Array<{ id: string; puerto: string | null; numero_reserva: string | null; nombre_receptor: string | null; enviado_en: string | null }>;
+  announcement: { id: string; title_en: string; body_en: string; title_es: string; body_es: string; is_active: boolean; version: number } | null;
 };
 
 type StageKey = "ready" | "transit" | "checkedIn" | "received" | "pickedUp" | "other";
@@ -128,6 +129,7 @@ export default function CustomerPortalPage() {
   const [prepaidReportLoading, setPrepaidReportLoading] = useState(false);
   const [prepaidReportError, setPrepaidReportError] = useState<string | null>(null);
   const [printMode, setPrintMode] = useState<"shipment-report" | null>(null);
+  const [announcementDismissed, setAnnouncementDismissed] = useState(false);
   const t = PORTAL_COPY[language];
 
   async function loadPortal() {
@@ -174,6 +176,28 @@ export default function CustomerPortalPage() {
   useEffect(() => {
     document.documentElement.lang = language;
   }, [language]);
+
+  useEffect(() => {
+    if (!data?.client.numero_cliente) return;
+    if (!data.announcement?.is_active) { setAnnouncementDismissed(true); return; }
+    const storageKey = `caribex-portal-announcement:${data.announcement.version}:${data.client.numero_cliente}`;
+    try {
+      setAnnouncementDismissed(window.localStorage.getItem(storageKey) === "dismissed");
+    } catch {
+      setAnnouncementDismissed(false);
+    }
+  }, [data?.announcement?.is_active, data?.announcement?.version, data?.client.numero_cliente]);
+
+  function dismissAnnouncement() {
+    if (!data?.client.numero_cliente) return;
+    const storageKey = `caribex-portal-announcement:${data.announcement?.version || 1}:${data.client.numero_cliente}`;
+    try {
+      window.localStorage.setItem(storageKey, "dismissed");
+    } catch {
+      // The notice can still be dismissed for this render if browser storage is unavailable.
+    }
+    setAnnouncementDismissed(true);
+  }
 
   useEffect(() => {
     if (!pendingAnchor || activeSection !== "packages") return;
@@ -519,6 +543,12 @@ export default function CustomerPortalPage() {
 
           <section className="portal-content">
             <div className="portal-welcome"><div className="portal-avatar"><UserRound size={24} /></div><div><p>{t.welcome}</p><h1>{data.client.nombre}</h1><span>{t.accountNumber} #{data.client.numero_cliente} · {data.client.email}</span></div></div>
+
+            {data.announcement?.is_active && !announcementDismissed && <section className="portal-announcement" aria-labelledby="portal-announcement-title">
+              <div className="portal-announcement-icon" aria-hidden="true"><CircleHelp size={20} /></div>
+              <div className="portal-announcement-copy"><h2 id="portal-announcement-title">{language === "es" ? data.announcement.title_es : data.announcement.title_en}</h2><p>{language === "es" ? data.announcement.body_es : data.announcement.body_en}</p></div>
+              <button type="button" className="portal-announcement-dismiss" onClick={dismissAnnouncement}>{t.dismissAnnouncement}</button>
+            </section>}
 
             {isDeveloper && <section className="portal-prepaid-card" aria-label={t.prepaidTitle}>
               <div className="portal-section-heading"><div><h2><Box size={19} />{t.prepaidTitle}</h2><p>{t.prepaidDescription}</p></div><button type="button" className="portal-button" disabled={prepaidReportLoading} onClick={() => void downloadPrepaidReport()}><Download size={16} />{prepaidReportLoading ? t.generatingReport : t.downloadUsagePdf}</button></div>
