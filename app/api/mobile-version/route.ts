@@ -6,11 +6,12 @@ export const dynamic = "force-dynamic";
 const releaseNotes = [
   "Staff permissions are now configurable per workflow stage and operational tool: Receiving, Check In, Container Unloading, Client Pickup, Customer Lookup, and Send to Ferry.",
   "Staff can add approved operational fees but cannot edit billing data, prices, totals, discounts, credits, customer assignments, or delete/archive shipments through the Android workflow.",
-  "The Receiving dialog keeps its local form usable when the keyboard opens; customer search and manual tracking entry no longer force-scroll the dialog to the typing area.",
+  "The Receiving dialog uses native pan handling instead of Android height resizing, keeping the full manual-entry form usable when the keyboard opens.",
+  "Select customer or account now becomes the active typing field in the same row, with matching customer suggestions shown directly underneath while typing.",
   "The permission checks are enforced by the server as well as the Android UI, including scanner-session validation and legacy shipment-workflow compatibility.",
   "Container Unloading now shows the ferry set-aside banner and opens the To ferry screen with the scanned tracking number preloaded; repeat scans show Sent to Ferry and booking status in Shipment Details.",
   "Scan Again from unloading clears the prior shipment and opens the camera for the next package, while Update Package and other manual-entry dialogs remain keyboard-scrollable.",
-  "The Android build is 1.2.60 / code 1281 and uses the compatible Caribex signing certificate for forward updates and authorized rollback testing.",
+  "The Android build is 1.2.64 / code 1287 and uses the compatible Caribex signing certificate for forward updates and authorized rollback testing.",
   "Android TypeScript checks, lint, regression tests, and the production Gradle build completed successfully. Physical-device acceptance testing remains required.",
 ];
 
@@ -18,14 +19,16 @@ export async function GET() {
   return NextResponse.json(
     {
       app: "Caribex Warehouse Management",
-      version: "1.2.60",
-      version_code: 1281,
-      apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/jisPhHGVPIMNmKUx.apk",
-      filename: "Caribex-Warehouse-Management-1.2.60-1281-release.apk",
-      apk_sha256: "fd79d5fd3be22bbb6ee9f3c7d5e4bcae350cc42c891e295c0003b1d228d5a9ed",
+      version: "1.2.64",
+      version_code: 1287,
+      apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/EuqUEzYMHSmhWbTA.apk",
+      filename: "Caribex-Warehouse-Management-1.2.64-1287-release.apk",
+      apk_sha256: "f07afc216427e9ccf0cc67ed207d406980659b18d3f9f8acd1dd590eaaea9822",
       release_notes: releaseNotes,
       release_history: [
-        { version: "1.2.60", version_code: 1281, release_notes: releaseNotes },
+        { version: "1.2.64", version_code: 1287, release_notes: releaseNotes },
+        { version: "1.2.63", version_code: 1286, apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/NXDBfEioddagGfZD.apk", apk_sha256: "24c0fb264117f559621d2d4a308c9870ec4ca824de245ee2341079ca53a21727", release_notes: ["Previous Android release with the Receiving-dialog keyboard fix before the unified customer selector change."] },
+        { version: "1.2.60", version_code: 1281, release_notes: ["Previous production release before the unified Receiving customer selector and final keyboard handling changes."] },
         { version: "1.2.59", version_code: 1280, release_notes: ["Previous production release before granular staff permissions and the Receiving-dialog keyboard fix."] },
         { version: "1.2.58", version_code: 1279, release_notes: ["Previous production release with the preceding workflow and carrier safeguards."] },
         { version: "1.2.57", version_code: 1278, release_notes: ["Built Android release containing the preceding workflow safeguards; superseded by the published 1.2.58 release with carrier-library and stale-metadata fixes."] },
@@ -71,14 +74,14 @@ export async function GET() {
       rollback_releases: [
         {
           app: "Caribex Warehouse Management",
-          version: "1.2.59",
-          version_code: 1282,
-          apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/kjRZbSpnGmyxEQLX.apk",
-          filename: "Caribex-Warehouse-Management-1.2.59-rollback-code-1282.apk",
-          apk_sha256: "612b5c15bc01792727b913b72ae1c256c9332bbc590a75278378b3747f217a3a",
+          version: "1.2.63",
+          version_code: 1288,
+          apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/giUcepgTeeIxjrUo.apk",
+          filename: "Caribex-Warehouse-Management-1.2.63-rollback-code-1288.apk",
+          apk_sha256: "4dd4398b5d7daad9175c95442781dd58d44c5dd9d0ed12fe7cd42fb217a7fa52",
           release_notes: [
-            "v1.2.59 is the previous application payload republished with Android code 1282 so phones on 1.2.60/code 1281 can install it.",
-            "This rolls back the phone app only, not the server database. A later forward installation must use Android code greater than 1282.",
+            "v1.2.63 is the previous application payload republished with Android code 1288 so phones on 1.2.64/code 1287 can install it.",
+            "This rolls back the phone app only, not the server database. A later forward installation must use Android code greater than 1288.",
           ],
         },
       ],
