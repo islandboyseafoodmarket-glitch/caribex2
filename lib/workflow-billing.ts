@@ -1,6 +1,7 @@
 import {
   CUBIC_FOOT_RATE,
   HANDLING_FEE_RATE,
+  MINIMUM_PACKAGE_CHARGE,
   parseInvoiceChargeLine,
   roundMoney,
 } from "./invoice-pricing";
@@ -54,8 +55,19 @@ export function calculateWorkflowBilling(input: WorkflowBillingInput): WorkflowB
 
   let base: number;
   let volumeFt3 = 0;
+  const rawExtras = String(input.cargos_adicionales || "");
+  const isFragile = rawExtras.includes("Fragile shipment");
+  const volumeRate = isFragile ? 25 : CUBIC_FOOT_RATE;
   if (isPackage) {
-    base = CUBIC_FOOT_RATE;
+    const height = Number(input.alto);
+    const width = Number(input.ancho);
+    const length = Number(input.largo);
+    if ([height, width, length].every((value) => Number.isFinite(value) && value > 0)) {
+      volumeFt3 = (length * width * height) / 1728;
+      base = Math.max(MINIMUM_PACKAGE_CHARGE, volumeFt3 * volumeRate);
+    } else {
+      base = isFragile ? 25 : MINIMUM_PACKAGE_CHARGE;
+    }
   } else {
     const height = Number(input.alto);
     const width = Number(input.ancho);
@@ -63,7 +75,7 @@ export function calculateWorkflowBilling(input: WorkflowBillingInput): WorkflowB
     if (![height, width, length].every((value) => Number.isFinite(value) && value > 0)) return null;
     volumeFt3 = (length * width * height) / 1728;
     if (!Number.isFinite(volumeFt3) || volumeFt3 <= 0) return null;
-    base = volumeFt3 * CUBIC_FOOT_RATE;
+    base = Math.max(MINIMUM_PACKAGE_CHARGE, volumeFt3 * volumeRate);
   }
 
   const { extrasAmount, handlingCharge } = extrasAndHandling(input.cargos_adicionales, base);

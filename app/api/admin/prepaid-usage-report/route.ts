@@ -282,7 +282,7 @@ export async function POST(request: Request) {
     const allowance = finiteNumber(customer.prepaid_allowance_cubic_feet);
     const used = finiteNumber(customer.prepaid_used_cubic_feet);
     const remaining = Math.max(0, allowance - used);
-    const rate = finiteNumber(customer.prepaid_rate_per_cubic_foot, 18.5) || 18.5;
+    const rate = finiteNumber(customer.prepaid_rate_per_cubic_foot, 18) || 18;
     const pdfBytes = await createPrepaidUsageReportPdf({
       customer: { id: customer.id, name: customer.nombre, accountNumber: customer.numero_cliente, port: customer.puerto, email: savedEmail },
       allowance,

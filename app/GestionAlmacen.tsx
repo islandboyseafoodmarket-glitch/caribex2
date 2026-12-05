@@ -70,6 +70,7 @@ import { BILLABLE_INVOICE_ITEMS, HANDLING_FEE_RATE, roundMoney } from "../lib/in
 const EXTRA_CHARGE_OPTIONS = [
   "Storage fees (daily)",
   "Handling fees",
+  "Fragile shipment ($25 per cubic foot)",
   "Documentation fees",
   "Insurance premium (2% of insurable value)",
   "Forklift charge ($100)",
@@ -86,6 +87,8 @@ const getExtraChargeLabel = (option: string, isEs: boolean): string => {
       return "Almacenaje (diario)";
     case "Handling fees":
       return "Manejo de carga";
+    case "Fragile shipment ($25 per cubic foot)":
+      return "Cargo por envío frágil ($25 por pie cúbico)";
     case "Documentation fees":
       return "Gastos de documentación";
     case "Insurance premium (2% of insurable value)":
@@ -226,7 +229,7 @@ const CATEGORIES: PackageCategory[] = [
     id: "PACKAGE",
     icon: <PackageIcon size={18} />,
     title: "Paquete",
-    subtitle: "Mínimo $15.20",
+    subtitle: "Mínimo $15",
   },
 ];
 
@@ -1073,8 +1076,8 @@ export default function GestionAlmacen() {
     // automáticamente usando la nueva fórmula SOLO para este paquete recién descargado:
     //
     // 1) BASE
-    //    - BOX: ((largo * ancho * alto) / 1728) * 18.50
-    //    - PACKAGE: 18.50 fijo
+    //    - BOX/PACKAGE: max($15 minimum, ((largo * ancho * alto) / 1728) * $18)
+    //    - PACKAGE without dimensions: $15 minimum
     // 2) EXTRAS (si están marcados en cargos_adicionales en paquetes_checkin)
     //    - Consolidation fee ($2.5)  -> + 2.50
     //    - Forklift charge ($100)   -> + 100
@@ -1145,10 +1148,10 @@ export default function GestionAlmacen() {
             .limit(1)
             .maybeSingle();
 
-          const baseAmount = 18.5;
           const extrasRaw = checkData
             ? ((checkData as any).cargos_adicionales as string | null)
             : null;
+          const baseAmount = extrasRaw?.includes("Fragile shipment") ? 25 : 15;
 
           const { extrasAmount, handlingCharge } = computeExtrasAndHandling(
             extrasRaw,
@@ -1177,7 +1180,7 @@ export default function GestionAlmacen() {
 
             const volumeFt3 = (l * w * h) / 1728;
             if (volumeFt3 > 0) {
-              const baseAmount = volumeFt3 * 18.5;
+              const baseAmount = Math.max(15, volumeFt3 * (String((checkData as any).cargos_adicionales || "").includes("Fragile shipment") ? 25 : 18));
               const extrasRaw = (checkData as any).cargos_adicionales as
                 | string
                 | null
@@ -1424,7 +1427,7 @@ export default function GestionAlmacen() {
               .limit(1)
               .maybeSingle();
 
-            const baseAmount = 18.5;
+            const baseAmount = 15;
             const extrasRaw = checkData
               ? ((checkData as any).cargos_adicionales as string | null)
               : null;
@@ -1456,7 +1459,7 @@ export default function GestionAlmacen() {
 
               const volumeFt3 = (l * w * h) / 1728;
               if (volumeFt3 > 0) {
-                const baseAmount = volumeFt3 * 18.5;
+                const baseAmount = Math.max(15, volumeFt3 * (String((checkData as any).cargos_adicionales || "").includes("Fragile shipment") ? 25 : 18));
                 const extrasRaw = (checkData as any).cargos_adicionales as
                   | string
                   | null
@@ -4877,7 +4880,7 @@ const handlePackageCreated = (pkg: Package) => {
               <div className="ga-invoice-editor" style={{ marginBottom: "1rem" }}>
                 <div>
                   <h5>{isEs ? "Agregar artículo facturable" : "Add a billable catalog item"}</h5>
-                  <p>{isEs ? "El flete se calcula automáticamente a $18.50 por pie cúbico. Elija artículos adicionales para agregarlos a esta factura." : "Freight is calculated automatically at $18.50 per cubic foot. Select additional items to add them to this invoice."}</p>
+                  <p>{isEs ? "El flete se calcula automáticamente a $18 por pie cúbico. Elija artículos adicionales para agregarlos a esta factura." : "Freight is calculated automatically at $18 per cubic foot. Select additional items to add them to this invoice."}</p>
                 </div>
                 <div className="ga-invoice-editor-grid" style={{ gridTemplateColumns: "minmax(220px, 1fr) 120px auto" }}>
                   <select className="ga-input" value={invoiceCatalogItemId} onChange={(event) => setInvoiceCatalogItemId(event.target.value)}>

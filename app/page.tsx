@@ -27,7 +27,7 @@ export default function HomePage() {
   const [isPromoOpen, setIsPromoOpen] = useState(false);
   const [isBuilderRateOpen, setIsBuilderRateOpen] = useState(false);
 
-  const [serviceRate, setServiceRate] = useState<number>(18.5);
+  const [serviceRate, setServiceRate] = useState<number>(18);
   const [largo, setLargo] = useState<number | "">("");
   const [alto, setAlto] = useState<number | "">("");
   const [ancho, setAncho] = useState<number | "">("");
@@ -606,7 +606,7 @@ export default function HomePage() {
                   value={serviceRate}
                   onChange={(e) => setServiceRate(Number(e.target.value))}
                 >
-                  <option value={18.5}>{t("calc.optionStandard")}</option>
+                  <option value={18}>{t("calc.optionStandard")}</option>
                   <option value={25}>{t("calc.optionFragile")}</option>
                 </select>
               </div>

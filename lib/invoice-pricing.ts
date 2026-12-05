@@ -4,7 +4,8 @@ export const HANDLING_FEE_RATE = 0.15;
 /** @deprecated Use HANDLING_FEE_RATE. Retained for existing integrations. */
 export const SALES_TAX_RATE = HANDLING_FEE_RATE;
 export const INVOICE_DISCOUNT_RATE = 0.10;
-export const CUBIC_FOOT_RATE = 18.5;
+export const CUBIC_FOOT_RATE = 18;
+export const MINIMUM_PACKAGE_CHARGE = 15;
 export const CONSOLIDATION_UNIT_PRICE = 2.5;
 
 export const INVOICE_DISCOUNTS = {
@@ -100,6 +101,16 @@ export function parseInvoiceChargeLine(label: string): { description: string; am
   }
 
   return { description: value, amount: 0 };
+}
+
+export function invalidInvoiceChargeLines(labels: string[]): string[] {
+  return labels
+    .map((label) => String(label || "").trim())
+    .filter(Boolean)
+    .filter((label) => {
+      const parsed = parseInvoiceChargeLine(label);
+      return !parsed.description || !Number.isFinite(parsed.amount) || parsed.amount <= 0;
+    });
 }
 
 export function formatInvoiceDiscountLine(code: InvoiceDiscountCode, amount: number): string {

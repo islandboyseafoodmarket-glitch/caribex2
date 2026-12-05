@@ -44,7 +44,7 @@ const CATEGORIES = [
     id: "PACKAGE" as PackageCategoryId,
     icon: <PackageIcon size={18} />,
     title: "Paquete",
-    subtitle: "Mínimo $15.20",
+    subtitle: "Mínimo $15",
   },
 ];
 

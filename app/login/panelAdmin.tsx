@@ -42,7 +42,7 @@ const NUEVO_CLIENTE_INITIAL = {
   puerto: "",
   tipoCuenta: "Personal",
   prepaidAllowanceCubicFeet: "",
-  prepaidRatePerCubicFoot: "18.50",
+  prepaidRatePerCubicFoot: "18",
 };
 
 const STAFF_PERMISSION_OPTIONS = [
@@ -89,6 +89,7 @@ const ADMIN_INVOICE_ADJUSTMENT_OPTIONS = [
   "Customer credit",
   "Storage fees (daily)",
   "Handling fees",
+  "Fragile shipment ($25 per cubic foot)",
   "Documentation fees",
   "Insurance premium (2% of insurable value)",
   "Forklift charge ($100)",
@@ -98,6 +99,7 @@ const ADMIN_INVOICE_ADJUSTMENT_OPTIONS = [
 ];
 const MANUAL_INVOICE_CHARGE_OPTIONS = [
   "Handling fees",
+  "Fragile shipment ($25 per cubic foot)",
   "Forklift charge ($100)",
   "Miscellaneous fee ($10)",
   "Consolidation fee ($2.5)",
@@ -454,7 +456,7 @@ const App = () => {
     width: "",
     length: "",
     weight: "",
-    charges: [] as string[],
+    charges: {} as Record<string, string>,
     taxEnabled: true,
   });
   const [manualInvoiceCatalogItem, setManualInvoiceCatalogItem] = useState("");
@@ -1358,7 +1360,7 @@ const App = () => {
       puerto: cliente.puerto ?? "",
       tipoCuenta: cliente.tipo_cuenta ?? "Personal",
       prepaidAllowanceCubicFeet: cliente.prepaid_allowance_cubic_feet == null ? "" : String(cliente.prepaid_allowance_cubic_feet),
-      prepaidRatePerCubicFoot: cliente.prepaid_rate_per_cubic_foot == null ? "18.50" : String(cliente.prepaid_rate_per_cubic_foot),
+      prepaidRatePerCubicFoot: cliente.prepaid_rate_per_cubic_foot == null ? "18" : String(cliente.prepaid_rate_per_cubic_foot),
     });
     setClienteModalError(null);
     setIsClienteModalOpen(true);
@@ -1395,7 +1397,7 @@ const App = () => {
     }
     const allowance = Number(customer.prepaid_allowance_cubic_feet || 0);
     const used = Number(customer.prepaid_used_cubic_feet || 0);
-    const rate = Number(customer.prepaid_rate_per_cubic_foot || 18.5);
+    const rate = Number(customer.prepaid_rate_per_cubic_foot || 18);
     const remaining = Math.max(0, allowance - used);
     const shipments = pedidos.filter((shipment) => shipment.numero_cliente_id === customer.id);
     const reportWindow = window.open('', '_blank', 'width=900,height=900');
@@ -1575,7 +1577,7 @@ const App = () => {
     setIsManualInvoiceOpen(false);
     setManualInvoiceError(null);
     setManualInvoiceSaving(false);
-    setManualInvoiceForm({ customerId: "", tracking: "", type: "PACKAGE", description: "", height: "", width: "", length: "", weight: "", charges: [], taxEnabled: true });
+    setManualInvoiceForm({ customerId: "", tracking: "", type: "PACKAGE", description: "", height: "", width: "", length: "", weight: "", charges: {}, taxEnabled: true });
     setManualInvoiceCatalogItem("");
     setManualInvoiceCatalogQuantity("1");
     setManualInvoiceCatalogLines([]);
@@ -1614,7 +1616,13 @@ const App = () => {
       setManualInvoiceError("Select a customer for the invoice.");
       return;
     }
-    if (manualInvoiceForm.charges.length === 0 && pendingCatalogLines.length === 0 && manualInvoiceCustomLines.length === 0) {
+    const selectedCharges = Object.entries(manualInvoiceForm.charges);
+    const invalidCharge = selectedCharges.find(([label, amount]) => !Number.isFinite(Number(amount)) || Number(amount) <= 0);
+    if (invalidCharge) {
+      setManualInvoiceError(`Enter a valid amount for ${invalidCharge[0]}.`);
+      return;
+    }
+    if (selectedCharges.length === 0 && pendingCatalogLines.length === 0 && manualInvoiceCustomLines.length === 0) {
       setManualInvoiceError("Add a catalog item, operational extra, or custom line item.");
       return;
     }
@@ -1631,7 +1639,7 @@ const App = () => {
           customer_id: manualInvoiceForm.customerId || null,
           tracking: manualInvoiceForm.tracking.trim() || undefined,
           description: manualInvoiceForm.description.trim(),
-          additional_charges: [...manualInvoiceForm.charges, ...pendingCatalogLines.map((line) => {
+          additional_charges: [...selectedCharges.map(([label, amount]) => `${label} (+$${Number(amount).toFixed(2)})`), ...pendingCatalogLines.map((line) => {
             const item = BILLABLE_INVOICE_ITEMS.find((candidate) => candidate.id === line.itemId);
             return item ? formatCatalogCharge(item, line.quantity) : null;
           }).filter((charge): charge is string => Boolean(charge))].join(", ") || null,
@@ -4059,7 +4067,8 @@ const App = () => {
             <div style={{ marginTop: '0.85rem' }}>
               <div style={{ fontWeight: 700, color: '#334155', fontSize: '0.85rem', marginBottom: '0.45rem' }}>Additional charges</div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.4rem 0.75rem' }}>
-                {MANUAL_INVOICE_CHARGE_OPTIONS.map((charge) => <label key={charge} style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', color: '#475569', fontSize: '0.84rem' }}><input type="checkbox" checked={manualInvoiceForm.charges.includes(charge)} onChange={(event) => setManualInvoiceForm((previous) => ({ ...previous, charges: event.target.checked ? [...previous.charges, charge] : previous.charges.filter((item) => item !== charge) }))} /> {charge}</label>)}
+                <p style={{ margin: '0 0 0.6rem', color: '#64748b', fontSize: '0.78rem' }}>Select only the fees that apply and enter an amount for each one.</p>
+                {['Storage fees (daily)', ...MANUAL_INVOICE_CHARGE_OPTIONS].filter((charge, index, options) => options.indexOf(charge) === index).map((charge) => { const selected = Object.prototype.hasOwnProperty.call(manualInvoiceForm.charges, charge); return <label key={charge} style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '0.45rem', alignItems: 'center', color: '#475569', fontSize: '0.84rem' }}><input type="checkbox" checked={selected} onChange={(event) => setManualInvoiceForm((previous) => { const charges = { ...previous.charges }; if (event.target.checked) charges[charge] = charges[charge] || ''; else delete charges[charge]; return { ...previous, charges }; })} /><span>{charge}<input aria-label={`${charge} amount`} type="number" min="0.01" step="0.01" placeholder="Amount" disabled={!selected} value={manualInvoiceForm.charges[charge] || ''} onChange={(event) => setManualInvoiceForm((previous) => ({ ...previous, charges: { ...previous.charges, [charge]: event.target.value } }))} style={{ display: 'block', width: '100%', boxSizing: 'border-box', marginTop: '0.3rem', padding: '0.45rem 0.55rem', border: '1px solid #e2e8f0', borderRadius: '0.5rem' }} /></span></label>; })}
               </div>
             </div>
             <div style={{ marginTop: '1rem', paddingTop: '0.85rem', borderTop: '1px solid #e2e8f0' }}>
@@ -5229,7 +5238,7 @@ const App = () => {
                         puerto: nuevoCliente.puerto || null,
                         tipo_cuenta: nuevoCliente.tipoCuenta,
                         prepaid_allowance_cubic_feet: nuevoCliente.prepaidAllowanceCubicFeet ? Number(nuevoCliente.prepaidAllowanceCubicFeet) : 0,
-                        prepaid_rate_per_cubic_foot: nuevoCliente.prepaidRatePerCubicFoot ? Number(nuevoCliente.prepaidRatePerCubicFoot) : 18.5,
+                        prepaid_rate_per_cubic_foot: nuevoCliente.prepaidRatePerCubicFoot ? Number(nuevoCliente.prepaidRatePerCubicFoot) : 18,
                       })
                       .eq("id", clienteEditandoId);
 
@@ -5261,7 +5270,7 @@ const App = () => {
                         puerto: nuevoCliente.puerto,
                         tipo_cuenta: nuevoCliente.tipoCuenta,
                         prepaid_allowance_cubic_feet: nuevoCliente.prepaidAllowanceCubicFeet ? Number(nuevoCliente.prepaidAllowanceCubicFeet) : 0,
-                        prepaid_rate_per_cubic_foot: nuevoCliente.prepaidRatePerCubicFoot ? Number(nuevoCliente.prepaidRatePerCubicFoot) : 18.5,
+                        prepaid_rate_per_cubic_foot: nuevoCliente.prepaidRatePerCubicFoot ? Number(nuevoCliente.prepaidRatePerCubicFoot) : 18,
                         numero_cliente: siguienteNumero,
                       });
 
@@ -5383,9 +5392,9 @@ const App = () => {
                   className="pa-input"
                   value={nuevoCliente.prepaidRatePerCubicFoot}
                   onChange={(e) => setNuevoCliente((prev) => ({ ...prev, prepaidRatePerCubicFoot: e.target.value }))}
-                  placeholder="18.50"
+                  placeholder="18"
                 />
-                <small style={{ color: '#64748b' }}>Current standard rate: $18.50/ft³. This field is editable for prepaid accounts.</small>
+                <small style={{ color: '#64748b' }}>Current standard rate: $18/ft³. This field is editable for prepaid accounts.</small>
               </div>
 
               <div className="pa-modal-actions">

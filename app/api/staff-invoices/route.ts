@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { parseInvoiceChargeLine, HANDLING_FEE_RATE, roundMoney } from "@/lib/invoice-pricing";
+import { parseInvoiceChargeLine, invalidInvoiceChargeLines, HANDLING_FEE_RATE, roundMoney } from "@/lib/invoice-pricing";
 
 function adminClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -40,6 +40,8 @@ export async function POST(request: Request) {
     }).filter((line): line is string => Boolean(line));
     if (customItems.length !== customChargeLines.length) return NextResponse.json({ error: "Each custom item needs a description, quantity, and positive unit price" }, { status: 400 });
     const allChargeLines = [...chargeLines, ...customChargeLines];
+    const invalidChargeLines = invalidInvoiceChargeLines(allChargeLines);
+    if (invalidChargeLines.length) return NextResponse.json({ error: `Each selected charge needs a positive amount: ${invalidChargeLines.join(", ")}` }, { status: 400 });
     const invoiceNote = String(body?.description ?? "").trim();
     const description = invoiceNote || allChargeLines.map((line) => parseInvoiceChargeLine(line).description).join(", ") || "Manual invoice";
     const approvalStatus = invoiceNote ? "PENDING" : "APPROVED";

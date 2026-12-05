@@ -68,7 +68,7 @@ const CATEGORIES: {
     id: "PACKAGE",
     icon: <Box size={18} />,
     title: "Paquete",
-    subtitle: "Mínimo $15.20",
+    subtitle: "Mínimo $15",
   },
 ];
 
@@ -899,8 +899,8 @@ const StageReceived: React.FC<StageReceivedProps> = ({
                       ? "Caja: Cobrado según pies cúbicos usados (Largo × Ancho × Alto ÷ 1728)."
                       : "Box: Charged based on cubic feet used (Length × Width × Height ÷ 1728)."
                     : isEs
-                      ? "Paquete: Cargo mínimo plano de $15.20 sin importar el tamaño."
-                      : "Package: Flat minimum charge of $15.20 regardless of size."}
+                      ? "Paquete: Cargo mínimo de $15; los paquetes medidos más grandes se cobran a $18 por pie cúbico."
+                      : "Package: Minimum charge of $15; larger measured packages are billed at $18 per cubic foot."}
                 </div>
               )}
 
