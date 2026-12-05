@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { requireScannerPermission, scannerPermissionErrorStatus } from "@/lib/scanner-permissions";
 
 export const dynamic = "force-dynamic";
 
@@ -34,7 +35,7 @@ async function requireStaff(request: Request, supabase: SupabaseClient) {
 
 function errorResponse(error: unknown) {
   const message = error instanceof Error ? error.message : "Unexpected error";
-  const status = /authentication|token|access|required/i.test(message) ? 401 : 500;
+  const status = scannerPermissionErrorStatus(message);
   return NextResponse.json({ error: message }, { status });
 }
 
@@ -50,7 +51,7 @@ function isPhotoFile(value: FormDataEntryValue): value is File {
 export async function POST(request: Request) {
   try {
     const supabase = adminClient();
-    const actor = await requireStaff(request, supabase);
+    const actor = await requireScannerPermission(request, supabase, "workflow_receiving");
     const isMultipart = request.headers.get("content-type")?.toLowerCase().includes("multipart/form-data") || false;
     const body = isMultipart ? await request.formData() : await request.json();
     const value = (key: string) => isMultipart ? String(body.get(key) || "") : String(body?.[key] || "");

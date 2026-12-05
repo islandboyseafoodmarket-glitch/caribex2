@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { DATABASE_STATUS, FERRY_PORT, FERRY_PORT_LABELS, type FerryPort, normalizeFerryPort, statusMatches } from "@/lib/shipping-rules";
 import { isInvoiceOnlyShipment } from "@/lib/shipment-eligibility";
+import { requireScannerPermission, scannerPermissionErrorStatus } from "@/lib/scanner-permissions";
 
 export const dynamic = "force-dynamic";
 
@@ -14,21 +15,13 @@ function adminClient() {
 }
 
 async function requireStaff(request: Request, supabase: SupabaseClient) {
-  const authorization = request.headers.get("authorization") || "";
-  if (!authorization.startsWith("Bearer ")) throw new Error("Authentication is required");
-  const { data, error } = await supabase.auth.getUser(authorization.slice(7));
-  if (error || !data.user) throw new Error("Invalid authentication token");
-  const [{ data: admin }, { data: staff }] = await Promise.all([
-    supabase.from("administradores").select("id").eq("id", data.user.id).maybeSingle(),
-    supabase.from("personal").select("id").eq("id", data.user.id).maybeSingle(),
-  ]);
-  if (!admin && !staff) throw new Error("Staff access is required");
-  return data.user.id;
+  const actor = await requireScannerPermission(request, supabase, "admin_send_to_ferry");
+  return actor.user.id;
 }
 
 function errorResponse(error: unknown) {
   const message = error instanceof Error ? error.message : "Unexpected error";
-  return NextResponse.json({ error: message }, { status: /authentication|token|access|required/i.test(message) ? 401 : 500 });
+  return NextResponse.json({ error: message }, { status: scannerPermissionErrorStatus(message) });
 }
 
 const APP_PORTS = [FERRY_PORT.LA_CEIBA, FERRY_PORT.UTILA, FERRY_PORT.GUANAJA, FERRY_PORT.SAN_PEDRO_SULA, FERRY_PORT.TEGUCIGALPA] as const;

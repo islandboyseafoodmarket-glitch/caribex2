@@ -3,6 +3,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { CHECK_IN_STAGE_QUERY, RECEIVING_STAGE_QUERY } from "@/lib/shipping-rules";
 import { calculateWorkflowBilling } from "@/lib/workflow-billing";
 import { formatCustomerName } from "@/lib/customer-format";
+import { requireScannerPermission, requireScannerActor, scannerPermissionErrorStatus } from "@/lib/scanner-permissions";
 
 function escapeHtml(value: unknown) {
   return String(value ?? "").replace(/[&<>'"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" })[character] || character);
@@ -48,7 +49,7 @@ function errorResponse(error: unknown) {
       code: "DUPLICATE_TRACKING",
     }, { status: 409 });
   }
-  return NextResponse.json({ error: message }, { status: /authentication|token|access|required/i.test(message) ? 401 : 500 });
+  return NextResponse.json({ error: message }, { status: scannerPermissionErrorStatus(message) });
 }
 
 function normalizeUspsTracking(tracking: string) {
@@ -182,10 +183,10 @@ async function findTrackingMatches(supabase: SupabaseClient, tracking: string, c
 export async function GET(request: Request) {
   try {
     const supabase = adminClient();
-    await requireStaff(request, supabase);
     const params = new URL(request.url).searchParams;
     const search = params.get("search")?.trim() || "";
     const stage = params.get("stage") === "check_in" ? "check_in" : "received";
+    await requireScannerPermission(request, supabase, stage === "check_in" ? "workflow_check_in" : "workflow_receiving");
     const statuses = stage === "check_in" ? CHECK_IN_STAGE_QUERY : RECEIVING_STAGE_QUERY;
     let query = supabase.from("paquetes_registro").select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, notas_imagenes, registro, estado, hora_fecha, creado_en, numero_cliente_id, billing_subtotal, billing_tax, billing_total, invoice_status, approval_status, numero_cliente:numero_cliente_id (id, numero_cliente, nombre)").in("estado", statuses).order("creado_en", { ascending: false }).limit(1000);
     if (search) query = query.or(`tracking.ilike.%${search}%,nombre_paqueteria.ilike.%${search}%,contenido.ilike.%${search}%`);
@@ -218,10 +219,10 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const supabase = adminClient();
-    const actor = await requireStaff(request, supabase);
     const isMultipart = request.headers.get("content-type")?.toLowerCase().includes("multipart/form-data") || false;
     const body = isMultipart ? await request.formData() : await request.json();
     const value = (key: string) => isMultipart ? String(body.get(key) || "") : String(body?.[key] || "");
+    const actor = await requireScannerPermission(request, supabase, value("stage") === "check_in" ? "workflow_check_in" : "workflow_receiving");
     const ownerUnknown = value("owner_unknown").toLowerCase() === "true";
     const noteText = value("note").trim();
     const jsonPhotoBase64 = !isMultipart && typeof body?.photo_base64 === "string" ? body.photo_base64.trim() : "";
@@ -231,6 +232,8 @@ export async function POST(request: Request) {
         ? [new File([Buffer.from(jsonPhotoBase64, "base64")], String(body.photo_name || "package-photo.jpg"), { type: String(body.photo_type || "image/jpeg") })]
         : [];
     const requestedCarrier = value("carrier").trim();
+    const requestedCharges = value("cargos_adicionales").trim();
+    if (requestedCharges && actor.role !== "admin") await requireScannerPermission(request, supabase, "shipment_add_operational_fee");
     const tracking = normalizeUspsTracking(value("tracking"));
     // Generated staff/admin labels are Caribex shipments, even when an older
     // mobile client submits an empty or unknown carrier value.
@@ -350,8 +353,8 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const supabase = adminClient();
-    const actor = await requireStaff(request, supabase);
     const body = await request.json();
+    const actor = await requireScannerPermission(request, supabase, body?.stage === "check_in" ? "workflow_check_in" : "workflow_receiving");
     const id = String(body?.id || "").trim();
     if (!id) return NextResponse.json({ error: "Package id is required" }, { status: 400 });
     const customerId = String(body?.customer_id || "").trim() || null;
@@ -367,6 +370,9 @@ export async function PATCH(request: Request) {
       .maybeSingle();
     if (existingPackageError) throw existingPackageError;
     if (!existingPackage) return NextResponse.json({ error: "Package not found" }, { status: 404 });
+    if (actor.role !== "admin" && String(existingPackage.numero_cliente_id || "") !== String(customerId || "")) {
+      return NextResponse.json({ error: "Staff cannot reassign a shipment to a different customer." }, { status: 403 });
+    }
     const existingMatches = await findTrackingMatches(supabase, update.tracking, carrier, id);
     if (existingMatches.length) {
       return NextResponse.json({
@@ -381,6 +387,11 @@ export async function PATCH(request: Request) {
     const { data: existingCheckin } = hasCheckinFields
       ? await supabase.from("paquetes_checkin").select("id, alto, ancho, largo, peso, cargos_adicionales").eq("paquete_id", id).order("creado_en", { ascending: false }).limit(1).maybeSingle()
       : { data: null };
+    if (actor.role !== "admin" && body?.cargos_adicionales !== undefined) {
+      const priorCharges = String(existingCheckin?.cargos_adicionales || "").trim();
+      const nextCharges = String(body?.cargos_adicionales || "").trim();
+      if (nextCharges !== priorCharges) await requireScannerPermission(request, supabase, "shipment_add_operational_fee");
+    }
     const checkinUpdate = hasCheckinFields ? {
       alto: body?.alto === "" || body?.alto == null ? null : Number(body.alto),
       ancho: body?.ancho === "" || body?.ancho == null ? null : Number(body.ancho),
@@ -418,7 +429,7 @@ export async function PATCH(request: Request) {
 export async function DELETE(request: Request) {
   try {
     const supabase = adminClient();
-    const actor = await requireStaff(request, supabase);
+    const actor = await requireScannerPermission(request, supabase, "shipment_delete_or_archive");
     const id = new URL(request.url).searchParams.get("id")?.trim();
     if (!id) return NextResponse.json({ error: "Package id is required" }, { status: 400 });
     const { data: existing } = await supabase.from("paquetes_registro").select("tracking").eq("id", id).maybeSingle();

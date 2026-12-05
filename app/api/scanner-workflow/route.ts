@@ -6,6 +6,7 @@ import { invoiceApprovalStatus } from "@/lib/invoice-approval";
 import { calculateWorkflowBilling, isBox } from "@/lib/workflow-billing";
 import { DATABASE_STATUS, normalizeFerryPort, statusMatches } from "@/lib/shipping-rules";
 import { isInvoiceOnlyShipment } from "@/lib/shipment-eligibility";
+import { resolveScannerPermissions, scannerPermissionErrorStatus, type ScannerPermissionKey } from "@/lib/scanner-permissions";
 
 export const dynamic = "force-dynamic";
 
@@ -33,7 +34,7 @@ async function requireStaff(request: Request, supabase: SupabaseClient) {
   if (error || !data.user) throw new Error("Invalid authentication token");
   const [{ data: admin }, { data: staff }] = await Promise.all([
     supabase.from("administradores").select("id, rol").eq("id", data.user.id).maybeSingle(),
-    supabase.from("personal").select("id, rol, nombre, nombre_personal").eq("id", data.user.id).maybeSingle(),
+    supabase.from("personal").select("id, rol, nombre, nombre_personal, permissions").eq("id", data.user.id).maybeSingle(),
   ]);
   if (!admin && !staff) throw new Error("Staff access is required");
   const scannerSessionToken = request.headers.get("x-scanner-session")?.trim();
@@ -59,7 +60,7 @@ async function requireStaff(request: Request, supabase: SupabaseClient) {
         rol: staff.rol,
       }
     : { nombre: "Staff", nombre_personal: null, rol: "staff" };
-  return { user: data.user, role: admin ? "admin" : "staff", profile };
+  return { user: data.user, role: admin ? "admin" : "staff", profile, permissions: resolveScannerPermissions(staff?.permissions, Boolean(admin)) };
 }
 
 function normalize(value: unknown) {
@@ -79,7 +80,7 @@ function currentIndex(status: unknown, deliveredAt?: unknown, unloadedAt?: unkno
 
 function errorResponse(error: unknown) {
   const message = error instanceof Error ? error.message : "Unexpected error";
-  const status = /authentication|token|access|required/i.test(message) ? 401 : 500;
+  const status = scannerPermissionErrorStatus(message);
   return NextResponse.json({ error: message }, { status });
 }
 
@@ -320,7 +321,30 @@ export async function GET(request: Request) {
     });
     if (scanLogError) console.error("Error recording package scan", scanLogError);
     const puerto = ferryPortForCustomer(customer);
-    return NextResponse.json({ shipment: data, current: WORKFLOW[index], next, workflow: WORKFLOW, ferry: puerto ? { isFerry: true, puerto } : { isFerry: false } });
+    const { data: dispatchedEntry, error: dispatchedEntryError } = await supabase
+      .from("ferry_manifest_entries")
+      .select("numero_reserva, despachado_en, puerto")
+      .eq("paquete_id", data.id)
+      .not("despachado_en", "is", null)
+      .order("despachado_en", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (dispatchedEntryError) throw dispatchedEntryError;
+    return NextResponse.json({
+      shipment: data,
+      current: WORKFLOW[index],
+      next,
+      workflow: WORKFLOW,
+      ferry: puerto
+        ? {
+            isFerry: true,
+            puerto,
+            dispatched: Boolean(dispatchedEntry?.despachado_en),
+            bookingNumber: dispatchedEntry?.numero_reserva || null,
+            dispatchedAt: dispatchedEntry?.despachado_en || null,
+          }
+        : { isFerry: false },
+    });
   } catch (error) {
     return errorResponse(error);
   }
@@ -333,6 +357,16 @@ export async function POST(request: Request) {
     const body = await request.json();
     const shipmentId = String(body?.shipment_id || "").trim();
     const requestedKey = String(body?.next_key || "").trim();
+    const permissionByTransition: Record<string, ScannerPermissionKey> = {
+      CHECK_IN: "workflow_check_in",
+      IN_TRANSIT: "workflow_check_in",
+      UNLOADED: "workflow_container_unloading",
+      PICKED_UP: "workflow_client_pickup",
+    };
+    const requiredPermission = permissionByTransition[requestedKey];
+    if (requiredPermission && !actor.permissions[requiredPermission]) {
+      throw new Error(`Access denied: ${requiredPermission.replaceAll("_", " ")} permission is required`);
+    }
     if (!shipmentId || !requestedKey) return NextResponse.json({ error: "Shipment and next status are required" }, { status: 400 });
 
     const { data: shipment, error: lookupError } = await supabase.from("paquetes_registro").select("id, tracking, nombre_paqueteria, contenido, notas, notas_imagenes, estado, issue_status, tipo_paquete, billing_subtotal, billing_tax, billing_total, invoice_status, approval_status, fecha_descargado, hora_descargado, fecha_entregado, hora_entregado, numero_cliente_id, numero_cliente:numero_cliente_id (id, numero_cliente, nombre, email, telefono, puerto)").eq("id", shipmentId).maybeSingle();

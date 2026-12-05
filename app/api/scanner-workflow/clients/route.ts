@@ -2,6 +2,7 @@ import { randomUUID } from "crypto";
 import { NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { isArchivedShipment, isInvoiceOnlyShipment, isInTransitShipment, isPickedUpShipment, isReadyForPickupShipment } from "@/lib/shipment-eligibility";
+import { requireScannerPermission, scannerPermissionErrorStatus } from "@/lib/scanner-permissions";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -22,20 +23,12 @@ function adminClient() {
 }
 
 async function requireStaff(request: Request, supabase: SupabaseClient) {
-  const authorization = request.headers.get("authorization") || "";
-  if (!authorization.startsWith("Bearer ")) throw new Error("Authentication is required");
-  const { data, error } = await supabase.auth.getUser(authorization.slice(7));
-  if (error || !data.user) throw new Error("Invalid authentication token");
-  const [{ data: admin }, { data: staff }] = await Promise.all([
-    supabase.from("administradores").select("id").eq("id", data.user.id).maybeSingle(),
-    supabase.from("personal").select("id").eq("id", data.user.id).maybeSingle(),
-  ]);
-  if (!admin && !staff) throw new Error("Staff access is required");
+  await requireScannerPermission(request, supabase, "workflow_client_pickup");
 }
 
 function errorResponse(error: unknown) {
   const message = error instanceof Error ? error.message : "Unexpected error";
-  return liveJson({ error: message }, /authentication|token|access|required/i.test(message) ? 401 : 500);
+  return liveJson({ error: message }, scannerPermissionErrorStatus(message));
 }
 
 export async function GET(request: Request) {

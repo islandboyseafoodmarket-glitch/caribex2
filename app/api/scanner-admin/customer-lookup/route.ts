@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { isArchivedShipment, isInvoiceOnlyShipment, isPickedUpShipment } from "@/lib/shipment-eligibility";
+import { requireScannerPermission, scannerPermissionErrorStatus } from "@/lib/scanner-permissions";
 export const dynamic = "force-dynamic";
 function adminClient() { const url = process.env.NEXT_PUBLIC_SUPABASE_URL; const key = process.env.SUPABASE_SERVICE_ROLE_KEY; if (!url || !key) throw new Error("Supabase server environment variables are missing"); return createClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } }); }
 async function requireStaff(request: Request, supabase: SupabaseClient) { const auth = request.headers.get("authorization") || ""; if (!auth.startsWith("Bearer ")) throw new Error("Authentication is required"); const { data, error } = await supabase.auth.getUser(auth.slice(7)); if (error || !data.user) throw new Error("Invalid authentication token"); const [{ data: admin }, { data: staff }] = await Promise.all([supabase.from("administradores").select("id").eq("id", data.user.id).maybeSingle(), supabase.from("personal").select("id").eq("id", data.user.id).maybeSingle()]); if (!admin && !staff) throw new Error("Staff access is required"); }
-function errorResponse(error: unknown) { const message = error instanceof Error ? error.message : "Unexpected error"; return NextResponse.json({ error: message }, { status: /authentication|token|access|required/i.test(message) ? 401 : 500 }); }
+function errorResponse(error: unknown) { const message = error instanceof Error ? error.message : "Unexpected error"; return NextResponse.json({ error: message }, { status: scannerPermissionErrorStatus(message) }); }
 export async function GET(request: Request) {
   try {
-    const supabase = adminClient(); await requireStaff(request, supabase);
+    const supabase = adminClient(); await requireScannerPermission(request, supabase, "admin_customer_lookup");
     const url = new URL(request.url); const query = url.searchParams.get("query")?.trim() || ""; const clientId = url.searchParams.get("client_id")?.trim() || "";
     if (!query && !clientId) return NextResponse.json({ customers: [] });
     let lookup = supabase.from("numero_cliente").select("id, numero_cliente, nombre, email, telefono, puerto").limit(20);

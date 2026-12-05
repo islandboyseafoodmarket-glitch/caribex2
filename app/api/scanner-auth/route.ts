@@ -1,22 +1,17 @@
 import { createHash, randomBytes } from "crypto";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { approvedWorkflowRoles, resolveScannerPermissions, WORKFLOW_ROLES, type WorkflowRole } from "../../../lib/scanner-permissions";
 
 export const dynamic = "force-dynamic";
 
-const WORKFLOW_ROLES = ["Receiving", "Check In", "Container Unloading", "Client Pickup"];
-
-function approvedRoles(value: unknown, permissions: unknown, isAdmin: boolean) {
-  if (isAdmin) return WORKFLOW_ROLES;
-  if (permissions && typeof permissions === "object" && (permissions as { shipment_workflow?: unknown }).shipment_workflow === true) {
-    return WORKFLOW_ROLES;
-  }
-  if (Array.isArray(value)) return value.filter((role): role is string => typeof role === "string" && WORKFLOW_ROLES.includes(role));
+function legacyApprovedRoles(value: unknown): WorkflowRole[] {
+  if (Array.isArray(value)) return value.filter((role): role is WorkflowRole => typeof role === "string" && (WORKFLOW_ROLES as readonly string[]).includes(role));
   if (typeof value === "string") {
     const roles = value.split(/[,|;]/).map((role) => role.trim()).filter(Boolean);
     return roles.flatMap((role) => WORKFLOW_ROLES.filter((candidate) => candidate.toLowerCase() === role.toLowerCase()));
   }
-  return [];
+    return [];
 }
 
 function adminClient() {
@@ -67,12 +62,20 @@ export async function POST(request: Request) {
         (result.data.user.user_metadata?.full_name as string | undefined) ||
         result.data.user.email ||
         "Staff";
+    const permissions = resolveScannerPermissions(staff?.permissions, Boolean(admin));
+    const hasGranularWorkflow = Boolean(staff?.permissions && typeof staff.permissions === "object" && Object.keys(staff.permissions).some((key) => key.startsWith("workflow_")));
+    const approved_roles = hasGranularWorkflow || Boolean(admin)
+      ? approvedWorkflowRoles(staff?.permissions, Boolean(admin))
+      : staff?.permissions && typeof staff.permissions === "object" && (staff.permissions as { shipment_workflow?: unknown }).shipment_workflow === true
+        ? WORKFLOW_ROLES
+        : legacyApprovedRoles(staff?.rol);
 
     return NextResponse.json({
       session: { access_token: result.data.session.access_token, refresh_token: result.data.session.refresh_token, scanner_session_token: scannerSessionToken },
       operator: operatorName,
       role: admin ? "admin" : "staff",
-      approved_roles: approvedRoles(staff?.rol, staff?.permissions, Boolean(admin)),
+      approved_roles,
+      permissions,
     });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Authentication failed" }, { status: 500 });
