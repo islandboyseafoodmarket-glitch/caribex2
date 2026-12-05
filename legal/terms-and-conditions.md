@@ -68,7 +68,7 @@ Claims for loss, damage, shortage, or incorrect handling must be submitted promp
 
 ## 10. Uncollected goods and abandonment
 
-We will contact you using the information on your account when goods are available for collection. Goods not collected within **90 days** after being made available may be treated as abandoned. We may dispose of or sell abandoned goods and apply proceeds to shipping, duties, taxes, storage, handling, disposal, and other amounts owed. Any remaining proceeds belong to the customer and may be returned on request. If sale proceeds are insufficient, the unpaid balance remains due.
+We will contact you using the information on your account when goods are available for collection. Goods not collected within **60 days** after being made available may be treated as abandoned. We may dispose of or sell abandoned goods and apply proceeds to shipping, duties, taxes, storage, handling, disposal, and other amounts owed. Any remaining proceeds belong to the customer and may be returned on request. If sale proceeds are insufficient, the unpaid balance remains due.
 
 ## 11. Payments, suspension, and account closure
 

@@ -44,7 +44,7 @@ Caribex is not responsible for damage caused by the retailer, original carrier, 
 
 Caribex does not refund or assume responsibility for loss, delay, return, storage, or other costs caused by an improperly labeled package or a package whose name does not match the customer name on file. We may attempt to identify the owner, but matching and recovery are not guaranteed.
 
-Storage, late fees, and other charges continue under the applicable Terms & Conditions while goods remain uncollected. Goods not collected within 90 days after being made available may be treated as abandoned and sold or disposed of as described in the Terms & Conditions. Abandonment does not erase an unpaid balance.
+Storage, late fees, and other charges continue under the applicable Terms & Conditions while goods remain uncollected. Goods not collected within 60 days after being made available may be treated as abandoned and sold or disposed of as described in the Terms & Conditions. Abandonment does not erase an unpaid balance.
 
 ## 8. Credits
 

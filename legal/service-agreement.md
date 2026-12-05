@@ -61,7 +61,7 @@ Goods are generally collected from the designated Roatán premises. Customer mus
 
 ## 9. Uncollected Goods
 
-Customer authorizes Caribex to contact Customer using the account details when goods are available. Goods not collected within **90 days** after being made available may be treated as abandoned, sold, or disposed of. Proceeds may be applied to shipping, duties, taxes, storage, handling, disposal, and other amounts owed. Any remaining proceeds may be returned on request, but a shortfall remains payable.
+Customer authorizes Caribex to contact Customer using the account details when goods are available. Goods not collected within **60 days** after being made available may be treated as abandoned, sold, or disposed of. Proceeds may be applied to shipping, duties, taxes, storage, handling, disposal, and other amounts owed. Any remaining proceeds may be returned on request, but a shortfall remains payable.
 
 ## 10. Claims, Refunds, And Credits
 
