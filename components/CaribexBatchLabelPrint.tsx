@@ -14,6 +14,11 @@ const PORT_COLORS: Record<FerryPort, { color: string; tint: string }> = {
   tegucigalpa: { color: "#7c3aed", tint: "#faf5ff" },
 };
 
+function formatCaribexPrintedTracking(value: string | null | undefined) {
+  const tracking = String(value || "").trim();
+  return /^CBX-/i.test(tracking) ? tracking : `CBX-${tracking}`;
+}
+
 export type BatchBoxLabel = {
   id?: string;
   tracking: string;
@@ -64,7 +69,7 @@ export default function CaribexBatchLabelPrint({ labels, onClose, isEs = false, 
       "2x3": { page: "2in 3in", width: "2in", height: "3in", qr: "1.15in" },
       "2x2": { page: "2in 2in", width: "2in", height: "2in", qr: "0.72in" },
       "4x6": { page: "4in 6in", width: "4in", height: "6in", qr: "2.4in" },
-      "a4-12": { page: "A4 portrait", width: "3.8in", height: "1.8in", qr: "0.9in" },
+      "a4-12": { page: "3.8in 1.8in", width: "3.8in", height: "1.8in", qr: "0.9in" },
     };
     const size = sizes[labelSize];
     const escapeHtml = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\"/g, "&quot;").replace(/'/g, "&#39;");
@@ -73,25 +78,23 @@ export default function CaribexBatchLabelPrint({ labels, onClose, isEs = false, 
       const portName = destination && destination in FERRY_PORT_LABELS ? FERRY_PORT_LABELS[destination] : "";
       const portStyle = destination && destination in PORT_COLORS ? PORT_COLORS[destination] : { color: "#0f4c81", tint: "#eff6ff" };
       const account = label.accountNumber ? formatAccountNumber(label.accountNumber, destination) : "";
+      const printedTracking = formatCaribexPrintedTracking(label.boxCode || label.tracking);
       const route = portName ? `<div class="label-route"><span class="route-badge">${escapeHtml(portName.charAt(0))}</span><span>${escapeHtml(portName)}</span></div>` : "";
       return `
         <article class="label" data-size="${labelSize}" style="--route-color:${portStyle.color};--route-tint:${portStyle.tint}">
           <div class="label-brand">CARIBEX LOGISTICS GROUP</div>
-          <div class="label-tagline">YOUR CARGO · OUR COMMITMENT</div>
           ${(route || account) ? `<div class="label-personal">${route}${account ? `<strong class="label-account">${escapeHtml(account)}</strong>` : ""}</div>` : ""}
           <div class="label-type">STOCK</div>
-          <div class="label-code">${escapeHtml(label.boxCode)}</div>
-          <div class="label-qr-group"><img src="${qrCodes[label.boxCode]}" alt="QR for ${escapeHtml(label.tracking)}"><div class="label-under-qr">${escapeHtml(label.boxCode)}</div></div>
+          <div class="label-code">${escapeHtml(printedTracking)}</div>
+          <div class="label-qr-group"><img src="${qrCodes[label.boxCode]}" alt="QR for ${escapeHtml(label.tracking)}"><div class="label-under-qr">${escapeHtml(printedTracking)}</div></div>
           <img class="label-corner-qr" src="${qrCodes[label.boxCode]}" alt="">
         </article>
       `;
     }).join("");
-    const sheetLayout = labelSize === "a4-12"
-      ? ".label-grid{display:grid;grid-template-columns:repeat(2,3.8in);grid-template-rows:repeat(6,1.8in);gap:0;justify-content:center;align-content:center}.label{break-inside:avoid;page-break-inside:avoid}"
-      : `.label-grid{display:block}.label{page-break-after:always;break-after:page}.label:last-child{page-break-after:auto;break-after:auto}`;
+    const sheetLayout = ".label-grid{display:block;margin:0;padding:0}.label{page-break-after:always;break-after:page}.label:last-child{page-break-after:auto;break-after:auto}";
     printWindow.document.open();
     printWindow.document.write(`<!doctype html><html lang="${isEs ? "es" : "en"}"><head><meta charset="utf-8"><title>${isEs ? "Etiquetas Caribex" : "Caribex labels"}</title><style>
-      @page{size:${size.page};margin:${labelSize === "a4-12" ? "0.12in" : "0"}}
+      @page{size:${size.page};margin:0}
       *{box-sizing:border-box}
       html,body{margin:0;padding:0;background:#fff;color:#111827;font-family:Arial,Helvetica,sans-serif}
       .label-grid{margin:0;padding:0}
@@ -108,7 +111,7 @@ export default function CaribexBatchLabelPrint({ labels, onClose, isEs = false, 
       .label-brand{width:100%;border-bottom:3px solid #000;padding-bottom:.07in;color:#000;font-size:21px;font-weight:900;letter-spacing:.06em;line-height:1.05}
       .label-tagline{font-size:9px;font-weight:700;letter-spacing:.08em}
       .label-code{width:100%;font-size:31px;font-weight:900;line-height:1;word-break:break-all}
-      .label-under-qr{margin-top:.12in;font-size:27px;font-weight:900;line-height:1;word-break:break-all;width:auto!important;margin-left:0!important;text-align:center}
+      .label-under-qr{margin-top:.12in;font-size:27px;font-weight:900;line-height:1;word-break:break-all;overflow-wrap:anywhere;width:calc(100% - .55in)!important;margin-left:0!important;text-align:center}
       .label-qr-group{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.04in}
       .label-qr-group img{margin:0}
       .label-meta{width:100%;display:flex;justify-content:space-between;border-top:2px solid #000;padding-top:6px;font-size:10px;font-weight:700}
@@ -149,7 +152,7 @@ export default function CaribexBatchLabelPrint({ labels, onClose, isEs = false, 
         .caribex-batch-label-brand { width: 100%; border-bottom: 3px solid #000; padding-bottom: 7px; font-size: 21px; font-weight: 900; letter-spacing: .06em; line-height: 1.05; }
         .caribex-batch-label-tagline { font-size: 9px; font-weight: 700; letter-spacing: .08em; }
         .caribex-batch-label-type { font-size: 21px; font-weight: 900; letter-spacing: .3em; }
-        .caribex-batch-label-under-qr { margin-top: 0.12in; font-size: 27px; font-weight: 900; line-height: 1; width: auto !important; margin-left: 0 !important; text-align: center; }
+        .caribex-batch-label-under-qr { margin-top: 0.12in; font-size: 27px; font-weight: 900; line-height: 1; width: calc(100% - .55in) !important; margin-left: 0 !important; text-align: center; overflow-wrap: anywhere; word-break: break-word; }
         .caribex-batch-label-qr-group { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .04in; }
         .caribex-batch-label-qr-group img { margin: 0; }
         .caribex-batch-label-corner-qr { position: absolute; left: 6px; bottom: 6px; width: .65in !important; height: .65in !important; margin: 0 !important; object-fit: contain; }
@@ -205,12 +208,11 @@ export default function CaribexBatchLabelPrint({ labels, onClose, isEs = false, 
           {labels.map((label) => (
             <div className="caribex-batch-label" data-size={labelSize} key={label.boxCode} style={{ "--route-color": label.destinationPort && label.destinationPort in PORT_COLORS ? PORT_COLORS[label.destinationPort as FerryPort].color : "#0f4c81", "--route-tint": label.destinationPort && label.destinationPort in PORT_COLORS ? PORT_COLORS[label.destinationPort as FerryPort].tint : "#eff6ff" } as CSSProperties}>
               <div className="caribex-batch-label-brand">CARIBEX LOGISTICS GROUP</div>
-              <div className="caribex-batch-label-tagline">YOUR CARGO · OUR COMMITMENT</div>
               {(label.destinationPort || label.accountNumber) && <div className="caribex-batch-label-head">{label.destinationPort && label.destinationPort in FERRY_PORT_LABELS && <span className="caribex-batch-label-route"><b>{FERRY_PORT_LABELS[label.destinationPort as FerryPort].charAt(0)}</b>{FERRY_PORT_LABELS[label.destinationPort as FerryPort]}</span>}{label.accountNumber && <span className="caribex-batch-label-account">{formatAccountNumber(label.accountNumber, label.destinationPort)}</span>}</div>}
-              <div className="caribex-batch-label-code">{label.boxCode}</div>
+              <div className="caribex-batch-label-code">{formatCaribexPrintedTracking(label.boxCode || label.tracking)}</div>
               <div className="caribex-batch-label-qr-group">
                 {qrCodes[label.boxCode] ? <img src={qrCodes[label.boxCode]} alt={isEs ? `Código QR para ${label.tracking}` : `QR for ${label.tracking}`} /> : <div style={{ height: 240, display: "grid", placeItems: "center" }}>{isEs ? "Generando código QR…" : "Generating QR…"}</div>}
-                <div className="caribex-batch-label-under-qr">{label.boxCode}</div>
+                <div className="caribex-batch-label-under-qr">{formatCaribexPrintedTracking(label.boxCode || label.tracking)}</div>
               </div>
               {qrCodes[label.boxCode] && <img className="caribex-batch-label-corner-qr" src={qrCodes[label.boxCode]} alt="" />}
             </div>

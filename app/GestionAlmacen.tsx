@@ -145,6 +145,7 @@ type Package = {
   billing_subtotal?: number | null;
   billing_tax?: number | null;
   billing_total?: number | null;
+  invoice_id?: string | null;
   approval_status?: string | null;
   invoice_status?: string | null;
   invoice_sent_at?: string | null;
@@ -153,6 +154,7 @@ type Package = {
   payment_date?: string | null;
   payment_reference?: string | null;
   payment_notes?: string | null;
+  ferryBookingNumber?: string | null;
   issue_status?: "OPEN" | "RESOLVED" | null;
 };
 
@@ -2286,12 +2288,22 @@ export default function GestionAlmacen() {
     const { data, error } = await supabase
       .from("paquetes_registro")
       .select(
-        "id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, notas_imagenes, registro, descargado, entregado_por, estado, hora_fecha, fecha_descargado, fecha_entregado, hora_entregado, numero_cliente_id, billing_subtotal, billing_tax, billing_total, approval_status, invoice_status, invoice_sent_at, payment_method, payment_date, payment_reference, payment_notes, issue_status",
+        "id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, notas_imagenes, registro, descargado, entregado_por, estado, hora_fecha, fecha_descargado, fecha_entregado, hora_entregado, numero_cliente_id, billing_subtotal, billing_tax, billing_total, invoice_id, approval_status, invoice_status, invoice_sent_at, payment_method, payment_date, payment_reference, payment_notes, issue_status",
       )
       .order("creado_en", { ascending: false });
 
       if (!error && data) {
       const packageIds = (data as any[]).map((row) => row.id).filter(Boolean);
+      const { data: ferryEntries } = packageIds.length
+        ? await supabase.from("ferry_manifest_entries").select("paquete_id, numero_reserva").in("paquete_id", packageIds).limit(10000)
+        : { data: [] };
+      const ferryBookingByPackageId = new Map<string, string>();
+      for (const entry of ferryEntries || []) {
+        const booking = String(entry.numero_reserva || "").trim();
+        if (entry.paquete_id && booking && !ferryBookingByPackageId.has(String(entry.paquete_id))) {
+          ferryBookingByPackageId.set(String(entry.paquete_id), booking);
+        }
+      }
       const { data: lateFeeCheckins } = packageIds.length
         ? await supabase.from("paquetes_checkin").select("paquete_id, cargos_adicionales, creado_en").in("paquete_id", packageIds).order("creado_en", { ascending: false }).limit(10000)
         : { data: [] };
@@ -2444,6 +2456,7 @@ export default function GestionAlmacen() {
           billing_subtotal: row.billing_subtotal ?? null,
           billing_tax: row.billing_tax ?? null,
           billing_total: row.billing_total ?? null,
+          invoice_id: row.invoice_id ?? null,
           approval_status: row.approval_status ?? null,
           invoice_status: row.invoice_status ?? null,
           invoice_sent_at: row.invoice_sent_at ?? null,
@@ -2452,6 +2465,7 @@ export default function GestionAlmacen() {
           payment_date: row.payment_date ?? null,
           payment_reference: row.payment_reference ?? null,
           payment_notes: row.payment_notes ?? null,
+          ferryBookingNumber: ferryBookingByPackageId.get(rowId) || null,
           issue_status: row.issue_status ?? null,
         };
       });
@@ -4373,6 +4387,13 @@ const handlePackageCreated = (pkg: Package) => {
                 </div>
 
                 <div className="ga-field-group">
+                  <label>{isEs ? "Número de reserva enviado" : "Submitted booking number"}</label>
+                  <div className="ga-input" style={{ border: "none", paddingLeft: 0 }}>
+                    {viewPackage.ferryBookingNumber || "-"}
+                  </div>
+                </div>
+
+                <div className="ga-field-group">
                   <label>{isEs ? "Paquetería" : "Carrier"}</label>
                   <div className="ga-input" style={{ border: "none", paddingLeft: 0 }}>
                     {viewPackage.carrier || "-"}
@@ -4436,13 +4457,11 @@ const handlePackageCreated = (pkg: Package) => {
                   </div>
                 </div>
 
-                <div className="ga-field-group">
-                  <label>{isEs ? "Aprobación de factura" : "Invoice approval"}</label>
-                  <div className="ga-input" style={{ border: "none", paddingLeft: 0, color: viewPackage.approval_status === "APPROVED" ? "#166534" : "#b45309", fontWeight: 700 }}>{viewPackage.approval_status || "PENDING"}</div>
-                </div>
-                <div className="ga-field-group">
-                  <label>{isEs ? "Estado de pago" : "Payment status"}</label>
-                  <div className="ga-input" style={{ border: "none", paddingLeft: 0, color: viewPackage.invoice_status === "PAID" ? "#166534" : "#b45309", fontWeight: 700 }}>{viewPackage.invoice_status || "UNPAID"}{viewPackage.billing_total != null ? ` · $${Number(viewPackage.billing_total).toFixed(2)}` : ""}</div>
+                <div className="ga-field-group" style={{ gridColumn: "1 / -1" }}>
+                  <label>{isEs ? "Resumen de factura" : "Invoice summary"}</label>
+                  <div className="ga-input" style={{ border: "none", paddingLeft: 0, color: "#1e293b", fontWeight: 700, overflowWrap: "anywhere" }}>
+                    {isEs ? "Factura" : "Invoice"} #{viewPackage.invoice_id || viewPackage.id} · {viewPackage.billing_total != null ? `$${Number(viewPackage.billing_total).toFixed(2)}` : "-"} · {isEs ? "Aprobación" : "Approval"}: {viewPackage.approval_status || "PENDING"} · {isEs ? "Pago" : "Payment"}: {viewPackage.invoice_status || "UNPAID"}
+                  </div>
                 </div>
                 <div className="ga-field-group">
                   <label>{isEs ? "Método de pago" : "Payment method"}</label>

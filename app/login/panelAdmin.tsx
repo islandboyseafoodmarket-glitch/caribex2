@@ -876,7 +876,7 @@ const App = () => {
     setPedidoDetalleLoading(true);
 
     try {
-      const [{ data, error }, { data: checkins, error: checkinError }, { data: links, error: linkError }, { data: logs, error: logError }, { data: pickupSignatures, error: signatureError }] = await Promise.all([
+      const [{ data, error }, { data: checkins, error: checkinError }, { data: links, error: linkError }, { data: logs, error: logError }, { data: pickupSignatures, error: signatureError }, { data: ferryEntries, error: ferryEntryError }] = await Promise.all([
         supabase
           .from("paquetes_registro")
           .select("*, numero_cliente:numero_cliente_id (*)")
@@ -902,6 +902,12 @@ const App = () => {
           .contains("shipment_ids", [id])
           .order("signed_at", { ascending: true })
           .limit(100),
+        supabase
+          .from("ferry_manifest_entries")
+          .select("numero_reserva")
+          .eq("paquete_id", id)
+          .order("creado_en", { ascending: false })
+          .limit(1),
       ]);
 
       if (error) throw error;
@@ -909,6 +915,7 @@ const App = () => {
       if (linkError) throw linkError;
       if (logError) throw logError;
       if (signatureError) console.warn("Pickup signature history is unavailable for this shipment.", signatureError.message);
+      if (ferryEntryError) console.warn("Ferry booking history is unavailable for this shipment.", ferryEntryError.message);
 
       if (!data) {
         setPedidoDetalleError("No se encontró información detallada para este pedido.");
@@ -964,6 +971,7 @@ const App = () => {
           parent_box_id: parentLink?.parent_box_id || null,
           activity: logs || [],
           pickupSignatures: signaturesForShipment,
+          ferryBookingNumber: String(ferryEntries?.[0]?.numero_reserva || "").trim() || null,
         });
       }
     } catch (err: any) {
@@ -4321,11 +4329,12 @@ const App = () => {
                 <div style={{ padding: "0.65rem 0 0.35rem" }}>
                   {detailRow("Client", customer.nombre ? <button type="button" onClick={() => setCustomerSummary(customer as Cliente)} style={{ border: 0, background: "transparent", padding: 0, color: "#2563eb", textDecoration: "underline", font: "inherit", fontWeight: 700, cursor: "pointer", textAlign: "left" }} aria-label={`Open customer summary for ${customer.nombre}`}>{customer.nombre} (#{customer.numero_cliente ?? "—"})</button> : "Unassigned", "client")}
                   {detailRow("Carrier", pedidoDetalle.nombre_paqueteria || "—", "carrier")}
+                  {detailRow("Submitted booking number", pedidoDetalle.ferryBookingNumber || "—", "booking")}
                   {detailRow("Note", <span style={{ color: pedidoDetalle.notas ? "#334155" : "#94a3b8", fontWeight: 500 }}>{pedidoDetalle.notas || "No note"} <small style={{ color: "#94a3b8", marginLeft: "0.4rem" }}>(staff/admin only)</small></span>, "note")}
                   {detailRow("Item", `${pedidoDetalle.tipo_paquete || "Shipment"}${pedidoDetalle.billing_subtotal != null ? ` ($${Number(pedidoDetalle.billing_subtotal).toFixed(2)})` : ""}`, "item")}
                   {detailRow("Charges", checkin.cargos_adicionales || "—", "charges")}
                   {detailRow("Container", containers.map((container: any) => container.codigo || container.id).join(", ") || "Not assigned", "container")}
-                  {detailRow("Invoice", <button type="button" onClick={() => setTrackInvoiceSummary({ id: String(pedidoDetalle.id), tracking: String(pedidoDetalle.tracking || "-"), clientName: customer.nombre || null, clientNumber: customer.numero_cliente ?? null, carrier: pedidoDetalle.nombre_paqueteria || null, typeLabel: pedidoDetalle.tipo_paquete || "Shipment", contents: pedidoDetalle.contenido || null, billingSubtotal: pedidoDetalle.billing_subtotal ?? null, billingTax: pedidoDetalle.billing_tax ?? null, billingTotal: pedidoDetalle.billing_total ?? null, serviceDate: pedidoDetalle.creado_en || pedidoDetalle.hora_fecha || null, approvalStatus: invoiceApproval || "PENDING", paymentStatus: payment === "PAID" ? "Paid" : "Not paid", container: containers.map((container: any) => container.codigo || container.id).join(", ") || "-" })} style={{ border: 0, background: "transparent", padding: 0, color: "#2563eb", textAlign: "left", font: "inherit", cursor: "pointer", textDecoration: "underline" }} aria-label="Open invoice summary">Invoice <strong style={{ color: invoiceApproval === "APPROVED" ? "#166534" : "#64748b" }}>{invoiceApproval || "PENDING"}</strong> <span style={{ marginLeft: "0.7rem" }}>Payment: <strong style={{ color: payment === "PAID" ? "#166534" : "#b45309" }}>{payment || "UNPAID"}</strong></span>{pedidoDetalle.billing_total != null ? ` · $${Number(pedidoDetalle.billing_total).toFixed(2)}` : ""}</button>, "invoice")}
+                  {detailRow("Invoice", <button type="button" onClick={() => setTrackInvoiceSummary({ id: String(pedidoDetalle.id), tracking: String(pedidoDetalle.tracking || "-"), clientName: customer.nombre || null, clientNumber: customer.numero_cliente ?? null, carrier: pedidoDetalle.nombre_paqueteria || null, typeLabel: pedidoDetalle.tipo_paquete || "Shipment", contents: pedidoDetalle.contenido || null, billingSubtotal: pedidoDetalle.billing_subtotal ?? null, billingTax: pedidoDetalle.billing_tax ?? null, billingTotal: pedidoDetalle.billing_total ?? null, serviceDate: pedidoDetalle.creado_en || pedidoDetalle.hora_fecha || null, approvalStatus: invoiceApproval || "PENDING", paymentStatus: payment === "PAID" ? "Paid" : "Not paid", container: containers.map((container: any) => container.codigo || container.id).join(", ") || "-" })} style={{ border: 0, background: "transparent", padding: 0, color: "#2563eb", textAlign: "left", font: "inherit", cursor: "pointer", textDecoration: "underline" }} aria-label="Open invoice summary">Invoice #{String(pedidoDetalle.invoice_id || pedidoDetalle.id)} · {pedidoDetalle.billing_total != null ? `$${Number(pedidoDetalle.billing_total).toFixed(2)}` : "—"} · Approval: <strong style={{ color: invoiceApproval === "APPROVED" ? "#166534" : "#64748b" }}>{invoiceApproval || "PENDING"}</strong> · Payment: <strong style={{ color: payment === "PAID" ? "#166534" : "#b45309" }}>{payment || "UNPAID"}</strong></button>, "invoice")}
                   {detailRow("Received", formatStaffDateTime(pedidoDetalle.hora_fecha || pedidoDetalle.creado_en), "received")}
                   {detailRow("Last scanned", formatStaffDateTime(activity.filter((event: any) => event.action === "package_scanned").slice(-1)[0]?.created_at), "scanned")}
                 </div>
