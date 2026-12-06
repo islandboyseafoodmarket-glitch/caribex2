@@ -195,7 +195,7 @@ const WEB_TAB_VERSIONS: Record<string, string> = {
 	  incidencias: "1.0.3",
 	  clientes: "1.0.4",
 	  prepaid: "1.0.4",
-	  reports: "1.2.4",
+  reports: "1.2.5",
   labels: CARIBEX_LABEL_TAB_VERSION,
   containers: "1.0.7",
   personal: "1.0.4",
