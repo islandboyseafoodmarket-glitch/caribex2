@@ -1,16 +1,10 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
-
-function getSupabaseAdmin() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) throw new Error("Supabase environment variables are missing");
-  return createClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } });
-}
+import { createAdminClient, authErrorResponse, requireAdmin } from "../../../../lib/scanner-api";
 
 export async function POST(request: Request) {
   try {
-    const supabaseAdmin = getSupabaseAdmin();
+    const supabaseAdmin = createAdminClient();
+    await requireAdmin(request, supabaseAdmin);
     const { id } = await request.json();
 
     if (!id) {
@@ -19,6 +13,13 @@ export async function POST(request: Request) {
         { status: 400 },
       );
     }
+
+    const { error: sessionError } = await supabaseAdmin
+      .from("scanner_active_sessions")
+      .update({ revoked_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+      .eq("user_id", id)
+      .is("revoked_at", null);
+    if (sessionError) return NextResponse.json({ error: sessionError.message }, { status: 400 });
 
     const { error } = await supabaseAdmin
       .from("personal")
@@ -31,9 +32,6 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ ok: true }, { status: 200 });
   } catch (err: any) {
-    return NextResponse.json(
-      { error: err?.message || "Error inesperado" },
-      { status: 500 },
-    );
+    return authErrorResponse(err);
   }
 }

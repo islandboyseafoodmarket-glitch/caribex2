@@ -85,7 +85,12 @@ export default function ScannerWorkflowPage() {
         const sessionResponse = await fetch("/api/scanner-auth", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ refresh_token: refreshToken }),
+          body: JSON.stringify({
+            refresh_token: refreshToken,
+            device_label: "Caribex scanner",
+            device_platform: typeof navigator !== "undefined" ? navigator.platform || "web" : "web",
+            app_version: "web",
+          }),
         });
         const sessionPayload = await sessionResponse.json();
         if (sessionResponse.ok && sessionPayload.session?.scanner_session_token) {

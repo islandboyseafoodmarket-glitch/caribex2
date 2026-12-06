@@ -1,0 +1,40 @@
+import { createAdminClient, jsonResponse, authErrorResponse, requireAdmin } from "../../../../lib/scanner-api";
+import { DATABASE_STATUS } from "../../../../lib/shipping-rules";
+
+export const dynamic = "force-dynamic";
+
+async function countRows(supabase: ReturnType<typeof createAdminClient>, table: string, filter?: (query: any) => any) {
+  let query = supabase.from(table).select("id", { count: "exact", head: true });
+  if (filter) query = filter(query);
+  const { count, error } = await query;
+  if (error) throw error;
+  return count || 0;
+}
+
+export async function GET(request: Request) {
+  try {
+    const supabase = createAdminClient();
+    await requireAdmin(request, supabase);
+    const [received, checkIn, inTransit, unloaded, pickedUp, exceptions, containers, manifests, dispatchEntries] = await Promise.all([
+      countRows(supabase, "paquetes_registro", (query) => query.eq("estado", DATABASE_STATUS.RECEIVED)),
+      countRows(supabase, "paquetes_registro", (query) => query.eq("estado", DATABASE_STATUS.CHECK_IN)),
+      countRows(supabase, "paquetes_registro", (query) => query.eq("estado", DATABASE_STATUS.IN_TRANSIT)),
+      countRows(supabase, "paquetes_registro", (query) => query.eq("estado", DATABASE_STATUS.UNLOADED)),
+      countRows(supabase, "paquetes_registro", (query) => query.eq("estado", DATABASE_STATUS.PICKED_UP)),
+      countRows(supabase, "paquetes_registro", (query) => query.eq("problema", true)),
+      countRows(supabase, "contenedores"),
+      countRows(supabase, "ferry_manifests"),
+      countRows(supabase, "ferry_manifest_entries"),
+    ]);
+    return jsonResponse({
+      generated_at: new Date().toISOString(),
+      workflow: { received, check_in: checkIn, in_transit: inTransit, unloaded, picked_up: pickedUp },
+      exceptions,
+      containers,
+      ferry_manifests: manifests,
+      ferry_dispatch_entries: dispatchEntries,
+    });
+  } catch (error) {
+    return authErrorResponse(error);
+  }
+}

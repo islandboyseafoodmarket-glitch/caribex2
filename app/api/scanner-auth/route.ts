@@ -32,6 +32,9 @@ export async function POST(request: Request) {
     const email = String(body?.email || "").trim().toLowerCase();
     const password = String(body?.password || "");
     const refreshToken = String(body?.refresh_token || "");
+    const deviceLabel = String(body?.device_label || "Caribex scanner").trim().slice(0, 120);
+    const devicePlatform = String(body?.device_platform || "web").trim().slice(0, 60);
+    const appVersion = String(body?.app_version || "web").trim().slice(0, 60);
     const authClient = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, { auth: { autoRefreshToken: false, persistSession: false } });
 
     const result = refreshToken
@@ -52,6 +55,12 @@ export async function POST(request: Request) {
     const { error: sessionError } = await supabase.from("scanner_active_sessions").upsert({
       user_id: userId,
       session_hash: hashScannerSession(scannerSessionToken),
+      device_label: deviceLabel || "Caribex scanner",
+      device_platform: devicePlatform || "web",
+      app_version: appVersion || "web",
+      user_agent: request.headers.get("user-agent")?.slice(0, 500) || null,
+      last_seen_at: new Date().toISOString(),
+      revoked_at: null,
       updated_at: new Date().toISOString(),
     }, { onConflict: "user_id" });
     if (sessionError) throw sessionError;

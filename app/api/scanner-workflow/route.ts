@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "crypto";
+import { createHash } from "crypto";
 import { NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { centralAmericaDateParts } from "../../../lib/staff-date-format";
@@ -357,6 +358,22 @@ export async function POST(request: Request) {
     const body = await request.json();
     const shipmentId = String(body?.shipment_id || "").trim();
     const requestedKey = String(body?.next_key || "").trim();
+    const operationId = String(body?.operation_id || "").trim();
+    const requestHash = createHash("sha256").update(JSON.stringify({ shipment_id: shipmentId, next_key: requestedKey, expected_customer_id: body?.expected_customer_id ?? null })).digest("hex");
+    if (operationId) {
+      if (!/^[0-9a-f-]{36}$/i.test(operationId)) return NextResponse.json({ error: "operation_id must be a UUID" }, { status: 400 });
+      const { data: receipt, error: receiptLookupError } = await supabase
+        .from("scanner_operation_receipts")
+        .select("request_hash, response")
+        .eq("user_id", actor.user.id)
+        .eq("operation_id", operationId)
+        .maybeSingle();
+      if (receiptLookupError) throw receiptLookupError;
+      if (receipt) {
+        if (receipt.request_hash !== requestHash) return NextResponse.json({ error: "operation_id was already used for a different scanner action" }, { status: 409 });
+        return NextResponse.json({ ...receipt.response, replayed: true });
+      }
+    }
     const permissionByTransition: Record<string, ScannerPermissionKey> = {
       CHECK_IN: "workflow_check_in",
       IN_TRANSIT: "workflow_check_in",
@@ -578,7 +595,12 @@ export async function POST(request: Request) {
       details: { from_status: shipment.estado, to_status: expectedNext.status, invoice_sent: invoice.sent, invoice_reason: invoice.reason || null, source: "scanner_workflow_app" },
       user_agent: request.headers.get("user-agent") || null,
     });
-    return NextResponse.json({ ok: true, previous: WORKFLOW[beforeIndex], current: expectedNext, next: WORKFLOW[beforeIndex + 2] || null, tracking: shipment.tracking, unloaded_children: unloadedChildren, picked_up_children: pickedUpChildren, invoice, ferry });
+    const response = { ok: true, previous: WORKFLOW[beforeIndex], current: expectedNext, next: WORKFLOW[beforeIndex + 2] || null, tracking: shipment.tracking, unloaded_children: unloadedChildren, picked_up_children: pickedUpChildren, invoice, ferry };
+    if (operationId) {
+      const { error: receiptError } = await supabase.from("scanner_operation_receipts").insert({ user_id: actor.user.id, operation_id: operationId, action: "workflow_status_change", request_hash: requestHash, response });
+      if (receiptError && !String(receiptError.code || "").includes("23505")) throw receiptError;
+    }
+    return NextResponse.json(response);
   } catch (error) {
     return errorResponse(error);
   }
