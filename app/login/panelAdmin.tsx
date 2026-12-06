@@ -5,7 +5,7 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabaseClient";
 import { BrowserMultiFormatReader } from "@zxing/browser";
-import { Pencil, Trash2, Unlock, LogOut, Image as ImageIcon, Check, Send, DollarSign, ChevronDown, Package, ScanLine, AlertTriangle, QrCode, BarChart3, UserPlus, Bell, Receipt, Ship, Container, UserCog, Plus, Truck, CheckCircle2, Eye, EyeOff, Smartphone } from "lucide-react";
+import { Pencil, Trash2, Unlock, LogOut, Image as ImageIcon, Check, Send, DollarSign, ChevronDown, Package, ScanLine, AlertTriangle, QrCode, BarChart3, UserPlus, Bell, Receipt, Ship, Container, UserCog, Plus, Truck, CheckCircle2, Eye, EyeOff, Smartphone, History } from "lucide-react";
 import FerryManifestAdmin from "./FerryManifestAdmin";
 import DispatchesAdmin from "./DispatchesAdmin";
 import Client360Admin from "./Client360Admin";
@@ -30,6 +30,7 @@ import { isInvoiceOnlyShipment } from "../../lib/shipment-eligibility";
 import { CARIBEX_LABEL_TAB_VERSION } from "../../lib/caribex-label-version";
 import { CLIENT360_TAB_VERSION } from "../../lib/client360-version";
 import { SHIPMENTS_TAB_VERSION } from "../../lib/shipments-version";
+import { ADMIN_NEXT_ITEMS, RECENT_ADMIN_UPDATES } from "../../lib/admin-updates";
 import ShipmentDetailsModal from "../../components/ShipmentDetailsModal";
 
 /**
@@ -202,6 +203,7 @@ const WEB_TAB_VERSIONS: Record<string, string> = {
   containers: "1.0.7",
   personal: "1.0.4",
   activityLogs: "1.0.4",
+  updates: "1.0.1",
   leads: "1.0.3",
   portal: "1.0.3",
 };
@@ -222,6 +224,7 @@ const WEB_TAB_LABELS: Record<string, string> = {
   containers: "Containers",
   personal: "Staff",
   activityLogs: "Activity Logs",
+  updates: "Updates",
   leads: "Leads",
   portal: "Portal Alerts",
 };
@@ -253,7 +256,7 @@ const TRACK_STAGE_STYLES: Record<string, { color: string; background: string; bo
 const App = () => {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<
-    'personal' | 'clientes' | 'prepaid' | 'client360' | 'pedidos' | 'track' | 'incidencias' | 'facturas' | 'finanzas' | 'expenses' | 'leads' | 'portal' | 'ferry' | 'dispatches' | 'containers' | 'labels' | 'reports' | 'activityLogs'
+    'personal' | 'clientes' | 'prepaid' | 'client360' | 'pedidos' | 'track' | 'incidencias' | 'facturas' | 'finanzas' | 'expenses' | 'leads' | 'portal' | 'ferry' | 'dispatches' | 'containers' | 'labels' | 'reports' | 'activityLogs' | 'updates'
   >('pedidos');
   const [reportsSubTab, setReportsSubTab] = useState<"mobile" | "exceptions">("mobile");
   const [incidenciaFiltro, setIncidenciaFiltro] = useState('');
@@ -2778,6 +2781,7 @@ const App = () => {
           {expandedNavGroups.administration && <div className="admin-sidebar-items">
             <button className={`admin-sidebar-item admin-sidebar-item--admin ${activeTab === 'personal' ? 'active' : ''}`} onClick={() => setActiveTab('personal')}><UserCog /> Staff <span className="count-badge">{personal.length}</span></button>
             <button className={`admin-sidebar-item admin-sidebar-item--admin ${activeTab === 'activityLogs' ? 'active' : ''}`} onClick={() => { setActiveTab('activityLogs'); void cargarStaffActionLogs(); }}><Bell /> Activity logs</button>
+            <button className={`admin-sidebar-item admin-sidebar-item--admin ${activeTab === 'updates' ? 'active' : ''}`} onClick={() => setActiveTab('updates')}><History /> Updates</button>
           </div>}
         </div>
       </aside>
@@ -2792,6 +2796,8 @@ const App = () => {
                 ? 'Listado de Personal'
                 : activeTab === 'activityLogs'
                   ? 'Staff Activity Logs'
+                : activeTab === 'updates'
+                  ? 'Admin Updates'
                 : activeTab === 'clientes'
                   ? 'Listado de Clientes'
                 : activeTab === 'prepaid'
@@ -2827,6 +2833,8 @@ const App = () => {
                 ? `${personal.length} registro${personal.length === 1 ? '' : 's'} en esta categoría`
                 : activeTab === 'activityLogs'
                   ? `${staffActionLogs.length} recent staff events`
+                : activeTab === 'updates'
+                  ? `${RECENT_ADMIN_UPDATES.length} completed improvements and ${ADMIN_NEXT_ITEMS.length} next items`
                 : activeTab === 'clientes'
                   ? `${clientes.length} registro${clientes.length === 1 ? '' : 's'} en esta categoría`
                 : activeTab === 'prepaid'
@@ -3101,6 +3109,42 @@ const App = () => {
               </table>
             </div>
           )}
+        </div>}
+
+        {activeTab === 'updates' && <div style={{ width: '100%', display: 'grid', gap: '1.5rem' }}>
+          <section aria-labelledby="completed-admin-updates-heading">
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.75rem' }}>
+              <History size={20} color="#2563eb" />
+              <h4 id="completed-admin-updates-heading" style={{ margin: 0, color: '#0f172a' }}>Completed improvements</h4>
+            </div>
+            <div className="activity-logs-table-wrap" tabIndex={0} role="region" aria-label="Completed Admin updates table; scroll horizontally to view all columns on smaller screens">
+              <table className="admin-table activity-logs-table">
+                <thead><tr><th>Date</th><th>Version</th><th>Area</th><th>Platform</th><th>Improvement</th><th>Reference</th></tr></thead>
+                <tbody>{RECENT_ADMIN_UPDATES.map((update) => <tr key={`${update.date}-${update.reference || update.version}`}>
+                  <td data-label="Date" style={{ whiteSpace: 'nowrap' }}>{update.date}</td>
+                  <td data-label="Version"><strong>{update.version}</strong></td>
+                  <td data-label="Area">{update.area}</td>
+                  <td data-label="Platform">{update.platform}</td>
+                  <td data-label="Improvement" style={{ minWidth: 320 }}>{update.summary}</td>
+                  <td data-label="Reference"><code>{update.reference || '—'}</code></td>
+                </tr>)}</tbody>
+              </table>
+            </div>
+          </section>
+
+          <section aria-labelledby="admin-next-items-heading" style={{ border: '1px solid #dbeafe', borderRadius: '0.85rem', background: '#f8fbff', padding: '1rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.75rem' }}>
+              <CheckCircle2 size={20} color="#2563eb" />
+              <h4 id="admin-next-items-heading" style={{ margin: 0, color: '#0f172a' }}>What’s next</h4>
+            </div>
+            <div style={{ display: 'grid', gap: '0.7rem' }}>
+              {ADMIN_NEXT_ITEMS.map((item) => <div key={`${item.area}-${item.priority}`} style={{ display: 'grid', gridTemplateColumns: '110px 1fr', gap: '0.75rem', alignItems: 'start', padding: '0.75rem', border: '1px solid #e2e8f0', borderRadius: '0.65rem', background: '#fff' }}>
+                <span style={{ display: 'inline-flex', justifyContent: 'center', borderRadius: '999px', padding: '0.25rem 0.5rem', background: item.priority === 'Next' ? '#dbeafe' : '#f1f5f9', color: item.priority === 'Next' ? '#1d4ed8' : '#475569', fontSize: '0.75rem', fontWeight: 800 }}>{item.priority}</span>
+                <div><strong style={{ color: '#0f172a' }}>{item.area}</strong><p style={{ margin: '0.25rem 0 0', color: '#475569' }}>{item.summary}</p></div>
+              </div>)}
+            </div>
+          </section>
+          <p style={{ margin: 0, color: '#64748b', fontSize: '0.82rem' }}>This is a source-controlled release log. It is separate from customer portal announcements and does not change shipment, invoice, or Android release data.</p>
         </div>}
 
         {activeTab === 'ferry' && <FerryManifestAdmin showBanner={false} />}
