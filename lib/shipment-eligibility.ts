@@ -11,7 +11,7 @@ function normalized(value: unknown): string {
 }
 
 export function isInvoiceOnlyShipment(shipment: PickupRow): boolean {
-  return String(shipment.tipo_paquete || "").trim().toUpperCase() === "MANUAL_INVOICE" || normalized(shipment.nombre_paqueteria) === "manual invoice";
+  return normalized(shipment.tipo_paquete) === "manual invoice" || normalized(shipment.nombre_paqueteria) === "manual invoice";
 }
 
 export function isArchivedShipment(shipment: PickupRow): boolean {

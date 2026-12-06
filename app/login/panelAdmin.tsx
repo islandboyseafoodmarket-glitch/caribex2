@@ -26,6 +26,7 @@ import InvoiceViewModal, { type InvoiceViewData } from "../../components/Invoice
 import { BILLABLE_INVOICE_ITEMS, INVOICE_DISCOUNTS, SALES_TAX_RATE, formatCatalogCharge, roundMoney } from "../../lib/invoice-pricing";
 import { INVOICE_FILTER_COLORS, tabColorStyle } from "../../lib/shipment-colors";
 import { FERRY_PORT_LABELS, FERRY_PORT_ORDER } from "../../lib/shipping-rules";
+import { isInvoiceOnlyShipment } from "../../lib/shipment-eligibility";
 import { CARIBEX_LABEL_TAB_VERSION } from "../../lib/caribex-label-version";
 import { CLIENT360_TAB_VERSION } from "../../lib/client360-version";
 
@@ -1458,7 +1459,7 @@ const App = () => {
     }
 
     if (data) {
-      const rows = data as any[];
+      const rows = (data as any[]).filter((row) => !isInvoiceOnlyShipment(row));
       const packageIds = rows.map((row) => row.id).filter(Boolean);
       const [{ data: containerLinks }, { data: containers }, { data: checkins }] = packageIds.length
         ? await Promise.all([

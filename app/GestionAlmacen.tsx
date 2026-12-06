@@ -15,6 +15,7 @@ import { formatCustomerName } from "../lib/customer-name";
 import { invoiceApprovalStatus } from "../lib/invoice-approval";
 import { detectCarrier } from "./lib/carrierDetection";
 import { NAV_SECTION_COLORS, WORKFLOW_STAGE_COLORS, tabColorStyle } from "../lib/shipment-colors";
+import { isInvoiceOnlyShipment } from "../lib/shipment-eligibility";
 
 import {
   Box,
@@ -122,6 +123,7 @@ type Package = {
   destinatario?: string | null;
   carrier?: string | null;
   type: PackageCategoryId | null;
+  invoiceOnly?: boolean;
   weight: number;
   dims: string;
   obs: string;
@@ -1701,6 +1703,10 @@ export default function GestionAlmacen() {
     };
 
     for (const p of packages) {
+      if (p.invoiceOnly) {
+        grouped.FACTURAS.push(p);
+        continue;
+      }
       const raw = (p.estado || "").toLowerCase().trim();
 
       // "Recibido": estados iniciales
@@ -2417,6 +2423,7 @@ export default function GestionAlmacen() {
           id: rowId,
           tracking: row.tracking,
           carrier: row.nombre_paqueteria || null,
+          invoiceOnly: isInvoiceOnlyShipment(row),
           type: row.tipo_paquete === "BOX" || row.tipo_paquete === "PACKAGE" ? row.tipo_paquete : null,
           weight: 0,
           dims: row.contenido || "-",
