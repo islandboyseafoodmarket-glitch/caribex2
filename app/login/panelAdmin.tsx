@@ -29,6 +29,8 @@ import { FERRY_PORT_LABELS, FERRY_PORT_ORDER } from "../../lib/shipping-rules";
 import { isInvoiceOnlyShipment } from "../../lib/shipment-eligibility";
 import { CARIBEX_LABEL_TAB_VERSION } from "../../lib/caribex-label-version";
 import { CLIENT360_TAB_VERSION } from "../../lib/client360-version";
+import { SHIPMENTS_TAB_VERSION } from "../../lib/shipments-version";
+import ShipmentDetailsModal from "../../components/ShipmentDetailsModal";
 
 /**
  * DASHBOARD OPERATIVO - VERSIÓN VISUAL PURA
@@ -184,7 +186,7 @@ const shipmentStage = (status: string | null | undefined) => {
 
 const WEB_ADMIN_VERSION = "1.0.3";
 const WEB_TAB_VERSIONS: Record<string, string> = {
-  pedidos: "1.0.6",
+  pedidos: SHIPMENTS_TAB_VERSION,
   finanzas: "1.0.4",
   expenses: "1.0.4",
   ferry: "1.0.7",
@@ -4316,354 +4318,60 @@ const App = () => {
       })()}
       {shipmentLabel && <CaribexLabelPrint label={shipmentLabel} onClose={() => setShipmentLabel(null)} mode="qr-reprint" labelSize="4x6" />}
 
-      {isPedidoDetalleOpen && pedidoDetalle?.activity !== undefined && (
-        <div className="pa-modal-overlay" onClick={() => setIsPedidoDetalleOpen(false)}>
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Shipment tracking details"
-            onClick={(event) => event.stopPropagation()}
-            style={{ width: "min(760px, 96vw)", maxHeight: "90vh", overflowY: "auto", borderRadius: "1.2rem", background: "#fff", boxShadow: "0 25px 80px rgba(15,23,42,.28)", padding: "1rem 1.35rem 1.25rem" }}
-          >
-            {(() => {
-              const customer = Array.isArray(pedidoDetalle.numero_cliente) ? pedidoDetalle.numero_cliente[0] || {} : pedidoDetalle.numero_cliente || {};
-              const checkin = pedidoDetalle.detalleCheckin || {};
-              const status = String(pedidoDetalle.estado || "Pending");
-              const payment = String(pedidoDetalle.invoice_status || "").toUpperCase();
-              const invoiceApproval = String(pedidoDetalle.approval_status || "").toUpperCase();
-              const activity = Array.isArray(pedidoDetalle.activity) ? pedidoDetalle.activity : [];
-              const historyActivity = activity.filter((event: any) => {
-                const action = String(event?.action || "").toLowerCase();
-                if (["workflow_status_change", "bulk_workflow_status_change", "pickup_signature_saved"].includes(action)) return true;
-                const details = event?.details || {};
-                const current = details.new && typeof details.new === "object" ? details.new : {};
-                const previous = details.old && typeof details.old === "object" ? details.old : {};
-                const isPackageRowUpdate = event?.entity_type === "paquetes_registro" && details.source === "database_trigger" && action === "update";
-                if (isPackageRowUpdate) {
-                  const statusChanged = String(current.estado ?? "") !== String(previous.estado ?? "");
-                  const customerChanged = String(current.numero_cliente_id ?? "") !== String(previous.numero_cliente_id ?? "");
-                  return statusChanged || customerChanged;
-                }
-                return action === "receiving_package_updated" && Array.isArray(details.changed_fields)
-                  && details.changed_fields.some((field: unknown) => field === "numero_cliente_id" || field === "customer_id");
-              });
-              const children = Array.isArray(pedidoDetalle.consolidates) ? pedidoDetalle.consolidates : [];
-              const containers = Array.isArray(pedidoDetalle.contenedores) ? pedidoDetalle.contenedores : [];
-              const pickupSignatures = Array.isArray(pedidoDetalle.pickupSignatures) ? pedidoDetalle.pickupSignatures : [];
-              const invoiceIndex = facturasFiltradas.findIndex((invoice) => invoice.id === pedidoDetalle.id);
-              const openAdjacentInvoice = (offset: number) => { const nextInvoice = invoiceIndex >= 0 ? facturasFiltradas[invoiceIndex + offset] : null; if (nextInvoice) void abrirDetallePedido(nextInvoice.id); };
-              const stageColor = shipmentStage(status) === "PICKED_UP" ? "#8b5cf6" : shipmentStage(status) === "UNLOADED" ? "#2563eb" : shipmentStage(status) === "IN_TRANSIT" ? "#0f766e" : "#64748b";
-              const problemPhotos: string[] = (Array.isArray(pedidoDetalle.notas_imagenes)
-                ? pedidoDetalle.notas_imagenes
-                : typeof pedidoDetalle.notas_imagenes === "string"
-                  ? [pedidoDetalle.notas_imagenes]
-                  : []).filter((url: unknown): url is string => typeof url === "string" && url.trim().length > 0);
-              const describeChanges = (event: any) => {
-                const details = event?.details;
-                const current = details?.new && typeof details.new === "object" ? details.new : {};
-                const previous = details?.old && typeof details.old === "object" ? details.old : {};
-                const fields = ["numero_cliente_id", "contenedor_id", "billing_subtotal", "billing_tax", "billing_total", "approval_status", "invoice_status", "payment_method", "payment_date", "payment_reference", "problema", "problema_notas", "cargos_adicionales"];
-                const labels: Record<string, string> = { numero_cliente_id: "customer", contenedor_id: "container", billing_subtotal: "subtotal", billing_tax: "tax", billing_total: "total", approval_status: "invoice approval", invoice_status: "invoice status", payment_method: "payment method", payment_date: "payment date", payment_reference: "payment reference", problema: "problem flag", problema_notas: "problem note", cargos_adicionales: "charges" };
-                const fromStatus = details?.from_status ?? previous.estado;
-                const toStatus = details?.to_status ?? current.estado;
-                const statusChange = fromStatus !== undefined && toStatus !== undefined && String(fromStatus) !== String(toStatus)
-                  ? [`status: ${String(fromStatus || "empty")} → ${String(toStatus || "empty")}`]
-                  : [];
-                const lines = [...statusChange, ...fields
-                  .filter((field) => JSON.stringify(current[field] ?? null) !== JSON.stringify(previous[field] ?? null) && (current[field] !== undefined || previous[field] !== undefined))
-                  .map((field) => {
-                    if (field === "numero_cliente_id") {
-                      const displayCustomer = (id: unknown) => {
-                        if (!id) return "Unassigned";
-                        const match = clientes.find((candidate) => candidate.id === String(id));
-                        return match ? `${match.nombre} (#${match.numero_cliente})` : String(id);
-                      };
-                      return `customer: ${displayCustomer(previous[field])} → ${displayCustomer(current[field])}`;
-                    }
-                    return `${labels[field] || field}: ${String(previous[field] ?? "empty")} → ${String(current[field] ?? "empty")}`;
-                  })];
-                if (event?.action === "receiving_package_updated" && Array.isArray(details?.changed_fields)
-                  && details.changed_fields.some((field: unknown) => field === "numero_cliente_id" || field === "customer_id")) {
-                  const changedCustomer = clientes.find((candidate) => candidate.id === String(details.customer_id || ""));
-                  lines.push(`customer assigned to: ${changedCustomer ? `${changedCustomer.nombre} (#${changedCustomer.numero_cliente})` : details.customer_id || "Unassigned"}`);
-                }
-                return lines;
-              };
-              const isCustomerChangeEvent = (event: any) => {
-                const details = event?.details || {};
-                const current = details.new && typeof details.new === "object" ? details.new : {};
-                const previous = details.old && typeof details.old === "object" ? details.old : {};
-                return (event?.action === "update" && event?.entity_type === "paquetes_registro" && details.source === "database_trigger"
-                  && String(current.numero_cliente_id ?? "") !== String(previous.numero_cliente_id ?? ""))
-                || (event?.action === "receiving_package_updated" && Array.isArray(details?.changed_fields)
-                    && details.changed_fields.some((field: unknown) => field === "numero_cliente_id" || field === "customer_id"));
-              };
-              const isFlaggedEvent = (event: any) => !event.success || String(event.action).toLowerCase().includes("problem");
-              const historyLabel = (event: any) => isCustomerChangeEvent(event) ? "Customer Assignment Change" : auditActionLabel(event.action);
-              const flaggedCount = historyActivity.filter(isFlaggedEvent).length;
-              const detailRow = (label: string, value: React.ReactNode, key: string) => <div key={key} style={{ display: "grid", gridTemplateColumns: "145px minmax(0,1fr)", gap: "0.75rem", padding: "0.34rem 0", alignItems: "baseline" }}><span style={{ color: "#64748b", fontSize: "0.88rem" }}>{label}</span><span style={{ color: "#1e293b", fontWeight: 600, minWidth: 0, overflowWrap: "anywhere" }}>{value || "—"}</span></div>;
-              return <>
-                <div style={{ display: "flex", alignItems: "center", gap: "0.65rem", borderBottom: "1px solid #e2e8f0", padding: "0.1rem 0 0.8rem" }}>
-                  <button type="button" disabled={!pedidoDetalle.tracking} onClick={() => setShipmentLabel({ tracking: String(pedidoDetalle.tracking || ""), customerName: customer.nombre || null, accountNumber: customer.numero_cliente ?? null, carrier: pedidoDetalle.nombre_paqueteria || null, packageType: pedidoDetalle.tipo_paquete || null, details: pedidoDetalle.contenido || null })} title="View and print Caribex tracking label" aria-label={`View and print label for ${pedidoDetalle.tracking || "shipment"}`} style={{ display: "grid", placeItems: "center", width: 34, height: 34, border: "1px solid #bfdbfe", borderRadius: 8, background: "#eff6ff", color: "#1d4ed8", cursor: pedidoDetalle.tracking ? "pointer" : "not-allowed", flex: "0 0 auto" }}><QrCode aria-hidden="true" size={19} /></button>
-                  <strong style={{ flex: 1, fontSize: "1.08rem", letterSpacing: "0.01em", overflowWrap: "anywhere" }}>{pedidoDetalle.tracking || "Shipment"}</strong>
-                  <span style={{ background: "#fbbf24", color: "#78350f", borderRadius: "0.35rem", padding: "0.45rem 0.7rem", fontWeight: 800 }}>{pedidoDetalle.tipo_paquete || "Package"} {pedidoDetalle.invoice_id ? pedidoDetalle.invoice_id : ""}</span>
-                  <span style={{ color: "#1d4ed8", background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: "999px", padding: "0.25rem 0.55rem", fontSize: "0.72rem", fontWeight: 800, whiteSpace: "nowrap" }}>Web shipments v{webTabVersion("pedidos")}</span>
-                  {invoiceIndex >= 0 && <div style={{ display: "flex", gap: "0.3rem", alignItems: "center" }}><button type="button" className="pa-secondary-btn" disabled={invoiceIndex <= 0} onClick={() => openAdjacentInvoice(-1)} style={{ padding: "0.25rem 0.45rem", fontSize: "0.72rem" }}>‹ Previous</button><span style={{ color: "#64748b", fontSize: "0.75rem", whiteSpace: "nowrap" }}>{invoiceIndex + 1} of {facturasFiltradas.length}</span><button type="button" className="pa-secondary-btn" disabled={invoiceIndex >= facturasFiltradas.length - 1} onClick={() => openAdjacentInvoice(1)} style={{ padding: "0.25rem 0.45rem", fontSize: "0.72rem" }}>Next ›</button></div>}
-                  <span style={{ color: stageColor, fontWeight: 800, whiteSpace: "nowrap" }}>{status}</span>
-                  <button type="button" onClick={() => setIsPedidoDetalleOpen(false)} aria-label="Close shipment details" style={{ border: 0, background: "transparent", color: "#64748b", fontSize: "1.5rem", lineHeight: 1, cursor: "pointer" }}>×</button>
-                </div>
-                <div style={{ padding: "0.65rem 0 0.35rem" }}>
-                  {detailRow("Client", customer.nombre ? <button type="button" onClick={() => setCustomerSummary(customer as Cliente)} style={{ border: 0, background: "transparent", padding: 0, color: "#2563eb", textDecoration: "underline", font: "inherit", fontWeight: 700, cursor: "pointer", textAlign: "left" }} aria-label={`Open customer summary for ${customer.nombre}`}>{customer.nombre} (#{customer.numero_cliente ?? "—"})</button> : "Unassigned", "client")}
-                  {detailRow("Workflow status", status, "workflow-status")}
-                  {detailRow("Ferry dispatch", pedidoDetalle.ferryDispatchStatus || "Not sent to ferry", "ferry-dispatch-status")}
-                  {detailRow("Carrier", pedidoDetalle.nombre_paqueteria || "—", "carrier")}
-                  {detailRow("Note", <span style={{ color: pedidoDetalle.notas ? "#334155" : "#94a3b8", fontWeight: 500 }}>{pedidoDetalle.notas || "No note"} <small style={{ color: "#94a3b8", marginLeft: "0.4rem" }}>(staff/admin only)</small></span>, "note")}
-                  {detailRow("Item", `${pedidoDetalle.tipo_paquete || "Shipment"}${pedidoDetalle.billing_subtotal != null ? ` ($${Number(pedidoDetalle.billing_subtotal).toFixed(2)})` : ""}`, "item")}
-                  {detailRow("Charges", checkin.cargos_adicionales || "—", "charges")}
-                  {detailRow("Container", containers.map((container: any) => container.codigo || container.id).join(", ") || "Not assigned", "container")}
-                  {detailRow("Invoice", <button type="button" onClick={() => setTrackInvoiceSummary({ id: String(pedidoDetalle.id), tracking: String(pedidoDetalle.tracking || "-"), clientName: customer.nombre || null, clientNumber: customer.numero_cliente ?? null, carrier: pedidoDetalle.nombre_paqueteria || null, typeLabel: pedidoDetalle.tipo_paquete || "Shipment", contents: pedidoDetalle.contenido || null, billingSubtotal: pedidoDetalle.billing_subtotal ?? null, billingTax: pedidoDetalle.billing_tax ?? null, billingTotal: pedidoDetalle.billing_total ?? null, serviceDate: pedidoDetalle.creado_en || pedidoDetalle.hora_fecha || null, approvalStatus: invoiceApproval || "PENDING", paymentStatus: payment === "PAID" ? "Paid" : "Not paid", container: containers.map((container: any) => container.codigo || container.id).join(", ") || "-" })} style={{ border: 0, background: "transparent", padding: 0, color: "#2563eb", textAlign: "left", font: "inherit", cursor: "pointer", textDecoration: "underline" }} aria-label="Open invoice summary">Invoice <strong style={{ color: invoiceApproval === "APPROVED" ? "#166534" : "#64748b" }}>{invoiceApproval || "PENDING"}</strong> <span style={{ marginLeft: "0.7rem" }}>Payment: <strong style={{ color: payment === "PAID" ? "#166534" : "#b45309" }}>{payment || "UNPAID"}</strong></span>{pedidoDetalle.billing_total != null ? ` · $${Number(pedidoDetalle.billing_total).toFixed(2)}` : ""}</button>, "invoice")}
-                  {detailRow("Received", formatStaffDateTime(pedidoDetalle.hora_fecha || pedidoDetalle.creado_en), "received")}
-                  {detailRow("Last scanned", formatStaffDateTime(activity.filter((event: any) => event.action === "package_scanned").slice(-1)[0]?.created_at), "scanned")}
-                </div>
-                {problemPhotos.length > 0 && <section style={{ borderTop: "1px solid #e2e8f0", paddingTop: "0.75rem", marginTop: "0.25rem" }}>
-                  <h4 style={{ margin: 0, fontSize: "1rem", color: "#1e293b" }}>Problem photos ({problemPhotos.length})</h4>
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: "0.65rem", marginTop: "0.55rem" }}>
-                    {problemPhotos.map((url, index) => <button key={`${url}-${index}`} type="button" onClick={() => setAdminPreviewPhoto(url)} aria-label={`Enlarge problem photo ${index + 1}`} style={{ padding: 0, border: 0, background: "transparent", cursor: "zoom-in" }}><img src={url} alt={`Problem photo ${index + 1}`} style={{ width: 150, height: 110, objectFit: "cover", borderRadius: 8, border: "1px solid #cbd5e1", display: "block" }} onError={(event) => { event.currentTarget.style.display = "none"; }} /></button>)}
-                  </div>
-                </section>}
-                <section style={{ borderTop: "1px solid #e2e8f0", paddingTop: "0.75rem" }}>
-                  <h4 style={{ margin: 0, fontSize: "1rem", color: "#1e293b" }}>Pickup signature {pickupSignatures.length ? `(${pickupSignatures.length})` : ""}</h4>
-                  {pickupSignatures.length ? (
-                    <div style={{ display: "flex", flexDirection: "column", gap: "0.6rem", marginTop: "0.55rem" }}>
-                      {pickupSignatures.map((signature: any) => {
-                        const paths = Array.isArray(signature.signature_paths) ? signature.signature_paths.filter((path: unknown) => typeof path === "string") : [];
-                        const trackings = Array.isArray(signature.trackings) && signature.trackings.length ? signature.trackings : [pedidoDetalle.tracking];
-                        return <div key={signature.id} style={{ border: "1px solid #cbd5e1", borderRadius: "0.7rem", padding: "0.65rem", background: "#f8fafc", display: "grid", gridTemplateColumns: "minmax(0,1fr) 130px", gap: "0.75rem", alignItems: "center" }}>
-                          <div>
-                            <strong style={{ color: "#334155" }}>Tracking: {trackings.includes(pedidoDetalle.tracking) ? pedidoDetalle.tracking : trackings.join(", ")}</strong>
-                            <div style={{ color: "#64748b", fontSize: "0.78rem", marginTop: "0.15rem" }}>{formatStaffDateTime(signature.signed_at)} · {String(signature.captured_by_role || "staff").toUpperCase()}</div>
-                          </div>
-                          {paths.length ? <button type="button" onClick={() => setAdminPreviewSignature({ id: String(signature.id), paths, tracking: pedidoDetalle.tracking })} aria-label={`Enlarge pickup signature for ${pedidoDetalle.tracking}`} style={{ display: "grid", justifyItems: "center", gap: "0.2rem", padding: 0, border: 0, background: "transparent", cursor: "zoom-in" }}><svg viewBox="0 0 340 250" role="img" aria-label={`Pickup signature for ${pedidoDetalle.tracking}`} style={{ width: "130px", height: "76px", background: "#fff", border: "1px solid #e2e8f0", borderRadius: "0.4rem" }}>{paths.map((path: string, pathIndex: number) => <path key={`${signature.id}-${pathIndex}`} d={path} stroke="#21395c" strokeWidth="3" fill="none" strokeLinecap="round" strokeLinejoin="round" />)}</svg><span style={{ color: "#2563eb", fontSize: "0.7rem", fontWeight: 700 }}>Click to enlarge</span></button> : <span style={{ color: "#94a3b8", fontSize: "0.8rem" }}>Signature skipped</span>}
-                        </div>;
-                      })}
-                    </div>
-                  ) : <p style={{ color: "#94a3b8", margin: "0.45rem 0 0" }}>No pickup signature has been saved for this tracking number.</p>}
-                </section>
-                <section style={{ borderTop: "1px solid #e2e8f0", paddingTop: "0.75rem" }}>
-                  <h4 style={{ margin: 0, fontSize: "1rem", color: "#1e293b" }}>Consolidates {children.length ? `${children.length} package(s)` : ""}:</h4>
-                  {children.length ? <div style={{ display: "flex", flexDirection: "column", gap: "0.3rem", padding: "0.45rem 0 0.75rem 1rem" }}>{children.map((child: any) => <button key={child.id} type="button" onClick={() => void abrirDetallePedido(child.id)} style={{ border: 0, background: "transparent", color: "#2563eb", textAlign: "left", cursor: "pointer", fontSize: "0.9rem" }}>{child.tracking}</button>)}</div> : <p style={{ color: "#94a3b8", margin: "0.45rem 0 0.75rem" }}>None</p>}
-                </section>
-                <section style={{ borderTop: "1px solid #e2e8f0", paddingTop: "0.75rem" }}>
-                  <h4 style={{ margin: 0, fontSize: "1rem", color: "#1e293b" }}>Shipment History ({historyActivity.length}) <span title="Only workflow status changes, customer assignment changes, and saved pickup signatures are shown." style={{ color: flaggedCount ? "#b91c1c" : "#64748b", fontSize: "0.82rem", marginLeft: "0.35rem" }}>⚑ {flaggedCount ? `${flaggedCount} flagged` : "No flagged events"}</span></h4>
-                  {historyActivity.length ? <div style={{ marginTop: "0.55rem", display: "flex", flexDirection: "column", gap: "0.5rem" }}>{historyActivity.map((event: any) => { const changes = describeChanges(event); const actor = event.actor_name || event.actor_email || "Unknown staff"; const role = event.actor_role ? ` (${String(event.actor_role).replace(/^./, (letter) => letter.toUpperCase())})` : ""; return <div key={event.id} style={{ display: "grid", gridTemplateColumns: "115px 1fr", gap: "0.7rem", fontSize: "0.82rem" }}><time style={{ color: "#64748b" }}>{formatStaffDateTime(event.created_at)}</time><div style={{ borderLeft: `3px solid ${isFlaggedEvent(event) ? "#dc2626" : "#2563eb"}`, paddingLeft: "0.65rem" }}><strong style={{ color: isFlaggedEvent(event) ? "#991b1b" : "#334155" }}>{historyLabel(event)}</strong><span style={{ color: "#64748b" }}> by {actor}{role}</span>{event.error_message && <div style={{ color: "#991b1b" }}>{event.error_message}</div>}{changes.length > 0 && <div style={{ color: "#475569", marginTop: "0.18rem" }}>{changes.map((change: string, index: number) => <div key={`${event.id}-change-${index}`}>{change}</div>)}</div>}{event.details?.source === "database_trigger" && changes.length === 0 && <div style={{ color: "#64748b" }}>No tracked field changes</div>}</div></div>; })}</div> : <p style={{ color: "#94a3b8", margin: "0.5rem 0" }}>No status, customer-assignment, or pickup-signature events have been recorded.</p>}
-                </section>
-                <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem", marginTop: "1rem", paddingTop: "0.75rem", borderTop: "1px solid #e2e8f0" }}><button type="button" className="pa-secondary-btn" onClick={() => setIsPedidoDetalleOpen(false)}>Close</button></div>
-              </>;
-            })()}
-          </div>
-        </div>
+      {isPedidoDetalleOpen && (
+        <ShipmentDetailsModal
+          shipment={(pedidoDetalle || { id: "loading" }) as any}
+          role="admin"
+          versionLabel={`Web shipments v${webTabVersion("pedidos")}`}
+          loading={pedidoDetalleLoading && !pedidoDetalle}
+          error={pedidoDetalleError}
+          onClose={() => {
+            setIsPedidoDetalleOpen(false);
+            if (!pedidoDetalleLoading) setPedidoDetalle(null);
+          }}
+          onPrintLabel={(shipment) => setShipmentLabel({
+            tracking: String(shipment.tracking || ""),
+            customerName: (Array.isArray(shipment.numero_cliente) ? shipment.numero_cliente[0] : shipment.numero_cliente)?.nombre || null,
+            accountNumber: (Array.isArray(shipment.numero_cliente) ? shipment.numero_cliente[0] : shipment.numero_cliente)?.numero_cliente != null ? Number((Array.isArray(shipment.numero_cliente) ? shipment.numero_cliente[0] : shipment.numero_cliente)?.numero_cliente) : null,
+            carrier: shipment.nombre_paqueteria || null,
+            packageType: shipment.tipo_paquete || null,
+            details: shipment.contenido || null,
+          })}
+          onOpenShipment={(shipmentId) => void abrirDetallePedido(shipmentId)}
+          onOpenCustomer={(customer) => setCustomerSummary(customer as Cliente)}
+          onOpenInvoice={(shipment) => {
+            const customer = Array.isArray(shipment.numero_cliente) ? shipment.numero_cliente[0] || {} : shipment.numero_cliente || {};
+            setTrackInvoiceSummary({
+              id: String(shipment.id),
+              tracking: String(shipment.tracking || "-"),
+              clientName: customer.nombre || null,
+              clientNumber: customer.numero_cliente != null ? Number(customer.numero_cliente) : null,
+              carrier: shipment.nombre_paqueteria || null,
+              typeLabel: shipment.tipo_paquete || "Shipment",
+              contents: shipment.contenido || null,
+              billingSubtotal: shipment.billing_subtotal ?? null,
+              billingTax: shipment.billing_tax ?? null,
+              billingTotal: shipment.billing_total ?? null,
+              serviceDate: shipment.creado_en || shipment.hora_fecha || null,
+              approvalStatus: String(shipment.approval_status || "PENDING").toUpperCase(),
+              paymentStatus: String(shipment.invoice_status || "").toUpperCase() === "PAID" ? "Paid" : "Not paid",
+              container: (shipment.contenedores || []).map((container: any) => container.codigo || container.id).join(", ") || "-",
+            });
+          }}
+          onPreviewPhoto={setAdminPreviewPhoto}
+          onPreviewSignature={(signature) => setAdminPreviewSignature(signature)}
+          adjacent={pedidoDetalle ? (() => {
+            const index = facturasFiltradas.findIndex((invoice) => invoice.id === pedidoDetalle.id);
+            return index >= 0 ? { index, total: facturasFiltradas.length, onMove: (offset: number) => {
+              const nextInvoice = facturasFiltradas[index + offset];
+              if (nextInvoice) void abrirDetallePedido(nextInvoice.id);
+            }} : undefined;
+          })() : undefined}
+        />
       )}
 
       {adminPreviewPhoto && <div className="pa-modal-overlay" onClick={() => setAdminPreviewPhoto(null)}><div className="pa-modal" role="dialog" aria-modal="true" aria-label="Enlarged problem photo" onClick={(event) => event.stopPropagation()} style={{ maxWidth: 1000, width: "min(94vw, 1000px)" }}><div className="pa-modal-header"><h4 className="pa-modal-title">Problem photo</h4><button type="button" className="pa-close-btn" onClick={() => setAdminPreviewPhoto(null)} aria-label="Close photo">×</button></div><div style={{ display: "flex", justifyContent: "center", padding: "1rem 0" }}><img src={adminPreviewPhoto} alt="Enlarged problem photo" style={{ display: "block", maxWidth: "100%", maxHeight: "72vh", width: "auto", height: "auto", objectFit: "contain", borderRadius: 10 }} /></div></div></div>}
       {adminPreviewSignature && <div className="pa-modal-overlay" onClick={() => setAdminPreviewSignature(null)}><div className="pa-modal" role="dialog" aria-modal="true" aria-label="Enlarged pickup signature" onClick={(event) => event.stopPropagation()} style={{ maxWidth: 900, width: "min(94vw, 900px)" }}><div className="pa-modal-header"><h4 className="pa-modal-title">Pickup signature</h4><button type="button" className="pa-close-btn" onClick={() => setAdminPreviewSignature(null)} aria-label="Close signature">×</button></div><div style={{ display: "flex", justifyContent: "center", padding: "1rem 0" }}><svg viewBox="0 0 340 250" role="img" aria-label={`Enlarged pickup signature for ${adminPreviewSignature.tracking}`} style={{ width: "min(680px, 86vw)", height: "min(500px, 62vh)", background: "#fff", border: "1px solid #cbd5e1", borderRadius: 10 }}>{adminPreviewSignature.paths.map((path, index) => <path key={`${adminPreviewSignature.id}-${index}`} d={path} stroke="#21395c" strokeWidth="3" fill="none" strokeLinecap="round" strokeLinejoin="round" />)}</svg></div></div></div>}
-
-      {isPedidoDetalleOpen && pedidoDetalleLoading && (
-        <div className="pa-modal-overlay" onClick={() => setIsPedidoDetalleOpen(false)}>
-          <div role="dialog" aria-modal="true" aria-label="Loading shipment details" style={{ width: "min(760px, 96vw)", borderRadius: "1.2rem", background: "#fff", boxShadow: "0 25px 80px rgba(15,23,42,.28)", padding: "1.25rem 1.4rem" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "0.7rem", borderBottom: "1px solid #e2e8f0", paddingBottom: "0.8rem" }}><span style={{ color: "#64748b" }}>▧</span><strong style={{ flex: 1 }}>Track Package</strong><button type="button" onClick={() => setIsPedidoDetalleOpen(false)} style={{ border: 0, background: "transparent", color: "#64748b", fontSize: "1.4rem", cursor: "pointer" }}>×</button></div>
-            <p style={{ margin: "1.2rem 0 0", color: "#64748b" }}>Loading complete shipment history…</p>
-          </div>
-        </div>
-      )}
-
-      {isPedidoDetalleOpen && !pedidoDetalle?.activity && !pedidoDetalleLoading && pedidoDetalle && (
-        <div className="pa-modal-overlay">
-          <div
-            className="pa-modal"
-            style={{
-              maxWidth: "780px",
-              maxHeight: "80vh",
-              overflowY: "auto",
-              padding: "1.75rem 2rem 1.75rem",
-            }}
-          >
-
-            <div className="pa-modal-header">
-              <h4 className="pa-modal-title">Detalle de pedido</h4>
-              <button
-                type="button"
-                className="pa-close-btn"
-                onClick={() => {
-                  setIsPedidoDetalleOpen(false);
-                  setPedidoDetalle(null);
-                  setPedidoDetalleError(null);
-                }}
-              >
-                ×
-              </button>
-            </div>
-
-            {pedidoDetalleLoading && (
-              <p style={{ fontSize: "0.9rem", color: "#64748b" }}>Cargando detalle...</p>
-            )}
-
-            {!pedidoDetalleLoading && pedidoDetalleError && (
-              <p style={{ color: "#dc2626", fontSize: "0.85rem" }}>{pedidoDetalleError}</p>
-            )}
-
-            {!pedidoDetalleLoading && pedidoDetalle && (
-              <div style={{ fontSize: "0.85rem", color: "#0f172a", display: "flex", flexDirection: "column", gap: "1.25rem" }}>
-                {/* paquetes_registro */}
-                <section
-                  style={{
-                    padding: "0.9rem 1rem",
-                    borderRadius: "0.9rem",
-                    background: "#f9fafb",
-                    border: "1px solid #e5e7eb",
-                  }}
-                >
-                  <h5 style={{ marginBottom: "0.6rem", fontWeight: 700 }}>Tabla: paquetes_registro</h5>
-                  <div
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "minmax(0, 180px) minmax(0, 1fr)",
-                      rowGap: "0.2rem",
-                      columnGap: "0.75rem",
-                    }}
-                  >
-                    {Object.entries(pedidoDetalle)
-                      .filter(([key]) => key !== "numero_cliente" && key !== "paquetes_checkin")
-                      .map(([key, value]) => (
-                        <React.Fragment key={key}>
-                          <div style={{ fontWeight: 600, color: "#4b5563", textTransform: "none" }}>{key}</div>
-                          <div style={{ color: "#111827" }}>{String(value ?? "-")}</div>
-                        </React.Fragment>
-                      ))}
-                  </div>
-                </section>
-
-                {/* numero_cliente */}
-                <section
-                  style={{
-                    padding: "0.9rem 1rem",
-                    borderRadius: "0.9rem",
-                    background: "#f9fafb",
-                    border: "1px solid #e5e7eb",
-                  }}
-                >
-                  <h5 style={{ marginBottom: "0.6rem", fontWeight: 700 }}>Tabla: numero_cliente (relación)</h5>
-                  {pedidoDetalle.numero_cliente ? (
-                    <div
-                      style={{
-                        display: "grid",
-                        gridTemplateColumns: "minmax(0, 180px) minmax(0, 1fr)",
-                        rowGap: "0.2rem",
-                        columnGap: "0.75rem",
-                      }}
-                    >
-                      {Object.entries(pedidoDetalle.numero_cliente as any).map(([key, value]) => (
-                        <React.Fragment key={key}>
-                          <div style={{ fontWeight: 600, color: "#4b5563" }}>{key}</div>
-                          <div style={{ color: "#111827" }}>{String(value ?? "-")}</div>
-                        </React.Fragment>
-                      ))}
-                    </div>
-                  ) : (
-                    <p style={{ fontSize: "0.8rem", color: "#6b7280" }}>
-                      Este pedido no tiene número de cliente asociado.
-                    </p>
-                  )}
-                </section>
-
-                {/* paquetes_checkin */}
-                <section
-                  style={{
-                    padding: "0.9rem 1rem",
-                    borderRadius: "0.9rem",
-                    background: "#f9fafb",
-                    border: "1px solid #e5e7eb",
-                  }}
-                >
-                  <h5 style={{ marginBottom: "0.6rem", fontWeight: 700 }}>Tabla: paquetes_checkin (relación)</h5>
-                  {pedidoDetalle.paquetes_checkin && (pedidoDetalle.paquetes_checkin as any[]).length > 0 ? (
-                    <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-                      {(pedidoDetalle.paquetes_checkin as any[]).map((check, idx) => (
-                        <div
-                          key={check.id || idx}
-                          style={{
-                            padding: "0.7rem 0.85rem",
-                            borderRadius: "0.75rem",
-                            border: "1px dashed #cbd5f5",
-                            background: "#ffffff",
-                          }}
-                        >
-                          <div style={{ marginBottom: "0.4rem", fontWeight: 600, color: "#1d4ed8" }}>
-                            Registro Check-In #{idx + 1}
-                          </div>
-                          <div
-                            style={{
-                              display: "grid",
-                              gridTemplateColumns: "minmax(0, 180px) minmax(0, 1fr)",
-                              rowGap: "0.18rem",
-                              columnGap: "0.75rem",
-                            }}
-                          >
-                            {Object.entries(check).map(([key, value]) => (
-                              <React.Fragment key={key}>
-                                <div style={{ fontWeight: 600, color: "#4b5563" }}>{key}</div>
-                                <div style={{ color: "#111827" }}>{String(value ?? "-")}</div>
-                              </React.Fragment>
-                            ))}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p style={{ fontSize: "0.8rem", color: "#6b7280" }}>
-                      No hay registros de Check In asociados a este paquete.
-                    </p>
-                  )}
-                </section>
-              </div>
-            )}
-            {!pedidoDetalleLoading && pedidoDetalle && (
-              <div className="pa-modal-actions" style={{ justifyContent: "flex-end", gap: "0.5rem" }}>
-                <button
-                  type="button"
-                  className="pa-secondary-btn"
-                  onClick={() => {
-                    generarQrPedido({
-                      id: String(pedidoDetalle.id),
-                      tracking: String(pedidoDetalle.tracking || ""),
-                      carrier: pedidoDetalle.nombre_paqueteria || null,
-                      tipo_paquete: pedidoDetalle.tipo_paquete || null,
-                      remitente: pedidoDetalle.remitente || null,
-                      destinatario: pedidoDetalle.destinatario || null,
-                      estado: pedidoDetalle.estado || null,
-                      clienteNumero: pedidoDetalle.numero_cliente?.numero_cliente ?? null,
-                      clienteNombre: pedidoDetalle.numero_cliente?.nombre ?? null,
-                    });
-                  }}
-                >
-                  Generate QR preview
-                </button>
-                {pedidoQrUrl && (
-                  <button type="button" className="pa-primary-btn" onClick={imprimirQrPreview}>
-                    Print QR
-                  </button>
-                )}
-                <button type="button" className="pa-secondary-btn" onClick={() => setIsPedidoDetalleOpen(false)}>Close</button>
-              </div>
-            )}
-            {!pedidoDetalleLoading && pedidoDetalle && pedidoQrUrl && (
-              <div style={{ textAlign: "center", marginTop: "1rem", paddingTop: "1rem", borderTop: "1px solid #e5e7eb" }}>
-                <div style={{ fontWeight: 700, color: "#374151", marginBottom: "0.5rem" }}>Shipment QR preview</div>
-                <Image src={pedidoQrUrl || ""} alt="Shipment QR preview" width={220} height={220} unoptimized />
-              </div>
-            )}
-          </div>
-        </div>
-      )}
 
       {batchNewBoxLabels && (
         <CaribexBatchLabelPrint

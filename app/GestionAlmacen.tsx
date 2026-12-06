@@ -57,6 +57,8 @@ import { calculateWorkflowBilling, isBox } from "../lib/workflow-billing";
 import { DATABASE_STATUS, FERRY_PORT_LABELS, FERRY_PORT_ORDER } from "../lib/shipping-rules";
 import { CLIENT360_TAB_VERSION } from "../lib/client360-version";
 import { CARIBEX_LABEL_TAB_VERSION } from "../lib/caribex-label-version";
+import { SHIPMENTS_TAB_VERSION } from "../lib/shipments-version";
+import ShipmentDetailsModal from "../components/ShipmentDetailsModal";
 
 import {
   Html5Qrcode,
@@ -613,18 +615,21 @@ export default function GestionAlmacen() {
     setViewCheckInDetails(null);
 
     try {
-      const [{ data, error }, { data: checkins, error: checkinError }, { data: links, error: linkError }, { data: logs, error: logError }, { data: pickupSignatures, error: signatureError }] = await Promise.all([
+      const [{ data, error }, { data: checkins, error: checkinError }, { data: links, error: linkError }, { data: logs, error: logError }, { data: pickupSignatures, error: signatureError }, { data: ferryEntries, error: ferryError }] = await Promise.all([
         supabase.from("paquetes_registro").select("*").eq("id", pkg.id).maybeSingle(),
         supabase.from("paquetes_checkin").select("*").eq("paquete_id", pkg.id),
         supabase.from("contenedor_paquetes").select("contenedor_id, contenedores:contenedor_id (id, codigo, creado_en)").eq("paquete_id", pkg.id),
         supabase.from("staff_action_logs").select("id, actor_name, actor_email, actor_role, action, success, error_message, details, created_at").eq("entity_id", pkg.id).order("created_at", { ascending: true }).limit(500),
         supabase.from("pickup_signatures").select("id, signed_at, shipment_ids, trackings, signature_paths, captured_by_role").contains("shipment_ids", [pkg.id]).order("signed_at", { ascending: true }).limit(100),
+        supabase.from("ferry_manifest_entries").select("id, paquete_id, puerto, numero_reserva, enviado_en, despachado_en").eq("paquete_id", pkg.id).order("despachado_en", { ascending: false, nullsFirst: false }).limit(20),
       ]);
 
-      if (error || checkinError || linkError || logError) throw error || checkinError || linkError || logError;
+      if (error || checkinError || linkError || logError || ferryError) throw error || checkinError || linkError || logError || ferryError;
       if (signatureError) console.warn("Pickup signature history is unavailable for this shipment.", signatureError.message);
       if (data) {
         const latestCheckin = (checkins || []).slice().sort((a: any, b: any) => String(b.creado_en || '').localeCompare(String(a.creado_en || '')))[0] || null;
+        const ferryDispatch = (ferryEntries || []).find((entry: any) => entry.despachado_en || String(entry.numero_reserva || '').trim()) || null;
+        const ferryBookingNumber = String(ferryDispatch?.numero_reserva || '').trim() || null;
         const { data: children, error: childrenError } = await supabase.from("paquetes_checkin").select("paquete_id, paquetes_registro:paquete_id (id, tracking, tipo_paquete, estado, numero_cliente_id)").eq("parent_box_id", pkg.id).order("creado_en", { ascending: true });
         if (childrenError) throw childrenError;
         const { data: parentLink } = await supabase.from("paquetes_checkin").select("parent_box_id").eq("paquete_id", pkg.id).not("parent_box_id", "is", null).order("creado_en", { ascending: false }).limit(1).maybeSingle();
@@ -664,6 +669,12 @@ export default function GestionAlmacen() {
           parent_box_id: parentLink?.parent_box_id || null,
           activity: logs || [],
           pickupSignatures: signaturesForShipment,
+          ferryDispatch,
+          ferryDispatchStatus: ferryDispatch
+            ? ferryBookingNumber
+              ? `Sent to Ferry — booking ${ferryBookingNumber}`
+              : "Sent to Ferry — awaiting booking number"
+            : null,
         };
         setViewPackage(enriched);
         setViewCheckInDetails({
@@ -4339,444 +4350,25 @@ const handlePackageCreated = (pkg: Package) => {
 
       {renderCheckInModal()}
 
-      {isViewModalOpen && viewPackage && (
-        <div className="ga-modal-backdrop" role="dialog" aria-modal="true">
-          <div className="ga-modal ga-modal-large">
-            <div className="ga-modal-header">
-              <div>
-                <h4>{isEs ? "Detalle del envío" : "Shipment details"}</h4>
-                <p
-                  style={{
-                    fontSize: "0.85rem",
-                    color: "#6b7280",
-                    marginTop: 4,
-                  }}
-                >
-                  {isEs ? "Estado actual: " : "Current status: "}
-                  <span style={{ fontWeight: 600 }}>
-                    {viewPackage.estado || (isEs ? "Desconocido" : "Unknown")}
-                  </span>
-                </p>
-              </div>
-              <button
-                type="button"
-                className="ga-icon-button ga-icon-button-light"
-                onClick={handleCloseViewModal}
-              >
-                <i className="fas fa-times" aria-hidden="true"></i>
-              </button>
-            </div>
-
-            <div className="ga-modal-body">
-              <div className="ga-field-group" style={{ marginBottom: "0.5rem" }}>
-                <label style={{ fontWeight: 600, fontSize: "0.85rem", textTransform: "uppercase", color: "#6b7280" }}>
-                  {isEs ? "Recibido (Florida)" : "Received (Florida)"}
-                </label>
-              </div>
-
-              <div className="ga-form-grid">
-                <div className="ga-field-group">
-                  <label>Tracking</label>
-                  <div className="ga-input" style={{ border: "none", paddingLeft: 0 }}>
-                    {viewPackage.tracking}
-                  </div>
-                </div>
-
-                <div className="ga-field-group">
-                  <label>{isEs ? "Paquetería" : "Carrier"}</label>
-                  <div className="ga-input" style={{ border: "none", paddingLeft: 0 }}>
-                    {viewPackage.carrier || "-"}
-                  </div>
-                </div>
-
-                <div className="ga-field-group">
-                  <label>{isEs ? "Tipo" : "Type"}</label>
-                  <div className="ga-input" style={{ border: "none", paddingLeft: 0 }}>
-                    {getCategoryLabel(viewPackage.type, isEs)}
-                  </div>
-                </div>
-
-                <div className="ga-field-group">
-                  <label>{isEs ? "Contenido" : "Contents"}</label>
-                  <div className="ga-input" style={{ border: "none", paddingLeft: 0 }}>
-                    {viewPackage.dims || "-"}
-                  </div>
-                </div>
-
-                <div className="ga-field-group">
-                  <label>{isEs ? "Tiempo de escaneo" : "Scan time"}</label>
-                  <div className="ga-input" style={{ border: "none", paddingLeft: 0 }}>
-                    {formatStaffDateTime(viewPackage.horaFecha, isEs ? "es-ES" : "en-US")}
-                  </div>
-                </div>
-
-                <div className="ga-field-group">
-                  <label>{isEs ? "Registrado por" : "Registered by"}</label>
-                  <div className="ga-input" style={{ border: "none", paddingLeft: 0 }}>
-                    {viewPackage.registro || "-"}
-                  </div>
-                </div>
-
-                <div className="ga-field-group" style={{ gridColumn: "1 / -1", marginTop: "0.75rem" }}>
-                  <label
-                    style={{
-                      fontWeight: 600,
-                      fontSize: "0.85rem",
-                      textTransform: "uppercase",
-                      color: "#6b7280",
-                    }}
-                  >
-                    {isEs ? "Check-In y estado actual" : "Check-In & current status"}
-                  </label>
-                </div>
-
-                <div className="ga-field-group">
-                  <label>{isEs ? "N.º cliente" : "Client #"}</label>
-                  <div className="ga-input" style={{ border: "none", paddingLeft: 0 }}>
-                    {viewPackage.numeroCliente != null ? viewPackage.numeroCliente : "-"}
-                  </div>
-                </div>
-
-                <div className="ga-field-group">
-                  <label>{isEs ? "Nombre del cliente" : "Client name"}</label>
-                  <div className="ga-input" style={{ border: "none", paddingLeft: 0 }}>
-                    {viewPackage.clienteNombre && viewPackage.clienteNombre.trim().length > 0
-                      ? viewPackage.clienteNombre
-                      : "-"}
-                  </div>
-                </div>
-
-                <div className="ga-field-group">
-                  <label>{isEs ? "Aprobación de factura" : "Invoice approval"}</label>
-                  <div className="ga-input" style={{ border: "none", paddingLeft: 0, color: viewPackage.approval_status === "APPROVED" ? "#166534" : "#b45309", fontWeight: 700 }}>{viewPackage.approval_status || "PENDING"}</div>
-                </div>
-                <div className="ga-field-group">
-                  <label>{isEs ? "Estado de pago" : "Payment status"}</label>
-                  <div className="ga-input" style={{ border: "none", paddingLeft: 0, color: viewPackage.invoice_status === "PAID" ? "#166534" : "#b45309", fontWeight: 700 }}>{viewPackage.invoice_status || "UNPAID"}{viewPackage.billing_total != null ? ` · $${Number(viewPackage.billing_total).toFixed(2)}` : ""}</div>
-                </div>
-                <div className="ga-field-group">
-                  <label>{isEs ? "Método de pago" : "Payment method"}</label>
-                  <div className="ga-input" style={{ border: "none", paddingLeft: 0 }}>{[viewPackage.payment_method, viewPackage.payment_reference, viewPackage.payment_date].filter(Boolean).join(" · ") || "-"}</div>
-                </div>
-                <div className="ga-field-group">
-                  <label>{isEs ? "Contenedor" : "Container"}</label>
-                  <div className="ga-input" style={{ border: "none", paddingLeft: 0 }}>{(viewPackage.contenedores || []).map((container: any) => container.codigo || container.id).join(", ") || viewPackage.containerCode || "Not assigned"}</div>
-                </div>
-                <div className="ga-field-group">
-                  <label>{isEs ? "Último escaneo" : "Last scanned"}</label>
-                  <div className="ga-input" style={{ border: "none", paddingLeft: 0 }}>{formatStaffDateTime(viewPackage.activity?.[viewPackage.activity.length - 1]?.created_at || viewPackage.updated_at || viewPackage.horaFecha, isEs ? "es-ES" : "en-US")}</div>
-                </div>
-
-                {viewCheckInDetails && (
-                  <>
-                    <div className="ga-field-group" style={{ gridColumn: "1 / -1" }}>
-                      <label>
-                        {isEs ? "Detalles de Check In" : "Check-In details"}
-                      </label>
-                    </div>
-
-                    <div className="ga-field-group">
-                      <label>{isEs ? "Alto (in)" : "Height (in)"}</label>
-                      <div
-                        className="ga-input"
-                        style={{ border: "none", paddingLeft: 0 }}
-                      >
-                        {viewCheckInDetails.height != null
-                          ? viewCheckInDetails.height
-                          : "-"}
-                      </div>
-                    </div>
-
-                    <div className="ga-field-group">
-                      <label>{isEs ? "Ancho (in)" : "Width (in)"}</label>
-                      <div
-                        className="ga-input"
-                        style={{ border: "none", paddingLeft: 0 }}
-                      >
-                        {viewCheckInDetails.width != null
-                          ? viewCheckInDetails.width
-                          : "-"}
-                      </div>
-                    </div>
-
-                    <div className="ga-field-group">
-                      <label>{isEs ? "Largo (in)" : "Length (in)"}</label>
-                      <div
-                        className="ga-input"
-                        style={{ border: "none", paddingLeft: 0 }}
-                      >
-                        {viewCheckInDetails.length != null
-                          ? viewCheckInDetails.length
-                          : "-"}
-                      </div>
-                    </div>
-
-                    <div className="ga-field-group">
-                      <label>{isEs ? "Peso real (lb)" : "Real weight (lb)"}</label>
-                      <div
-                        className="ga-input"
-                        style={{ border: "none", paddingLeft: 0 }}
-                      >
-                        {viewCheckInDetails.weight != null
-                          ? viewCheckInDetails.weight
-                          : "-"}
-                      </div>
-                    </div>
-
-                    <div className="ga-field-group">
-                      <label>
-                        {isEs
-                          ? "Consolidación"
-                          : "Consolidation details"}
-                      </label>
-                      <div
-                        className="ga-input"
-                        style={{ border: "none", paddingLeft: 0 }}
-                      >
-                        {viewPackage.type === "BOX" ? (
-                          viewPackage.consolidatedChildrenTrackings &&
-                          viewPackage.consolidatedChildrenTrackings.length > 0 ? (
-                            <ul style={{ margin: 0, paddingLeft: "1.25rem" }}>
-                              {viewPackage.consolidatedChildrenTrackings.map(
-                                (t: string, idx: number) => (
-                                  <li key={idx}>{t}</li>
-                                ),
-                              )}
-                            </ul>
-                          ) : isEs ? (
-                            "Esta caja no tiene paquetes consolidados"
-                          ) : (
-                            "This box has no consolidated packages"
-                          )
-                        ) : viewPackage.consolidatedIntoBoxTracking ? (
-                          isEs ? (
-                            `Consolidado en la caja ${viewPackage.consolidatedIntoBoxTracking}`
-                          ) : (
-                            `Consolidated into box ${viewPackage.consolidatedIntoBoxTracking}`
-                          )
-                        ) : isEs ? (
-                          "Este paquete no está consolidado en ninguna caja"
-                        ) : (
-                          "This package is not consolidated into any box"
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="ga-field-group">
-                      <label>{isEs ? "Tiene problema/daño" : "Has issue/damage"}</label>
-                      <div
-                        className="ga-input"
-                        style={{ border: "none", paddingLeft: 0 }}
-                      >
-                        {viewCheckInDetails.hasProblem
-                          ? isEs
-                            ? "Sí"
-                            : "Yes"
-                          : isEs
-                          ? "No"
-                          : "No"}
-                      </div>
-                    </div>
-
-                    <div className="ga-field-group">
-                      <label>{isEs ? "Notas del problema" : "Problem notes"}</label>
-                      <div
-                        className="ga-input"
-                        style={{ border: "none", paddingLeft: 0 }}
-                      >
-                        {viewCheckInDetails.problemNotes &&
-                        viewCheckInDetails.problemNotes.trim().length > 0
-                          ? viewCheckInDetails.problemNotes
-                          : isEs
-                          ? "Sin notas de problema"
-                          : "No problem notes"}
-                      </div>
-                    </div>
-
-                    {Array.isArray(viewPackage?.notas_imagenes) &&
-                      viewPackage.notas_imagenes.length > 0 && (
-                        <div
-                          className="ga-field-group"
-                          style={{ gridColumn: "1 / -1" }}
-                        >
-                          <label>
-                            {isEs
-                              ? "Fotos del problema"
-                              : "Problem photos"}
-                          </label>
-                          <div
-                            style={{
-                              display: "flex",
-                              flexWrap: "wrap",
-                              gap: "0.5rem",
-                            }}
-                          >
-                            {viewPackage.notas_imagenes
-                              .filter(
-                                (url: string | null | undefined) =>
-                                  typeof url === "string" && url.trim().length > 0,
-                              )
-                              .map((url: string, idx: number) => (
-                                <button
-                                  key={idx}
-                                  type="button"
-                                  onClick={() => {
-                                    setImagePreviewUrl(url);
-                                    setIsImagePreviewOpen(true);
-                                  }}
-                                  style={{
-                                    padding: 0,
-                                    border: "1px solid #e5e7eb",
-                                    borderRadius: 8,
-                                    overflow: "hidden",
-                                    background: "transparent",
-                                    cursor: "pointer",
-                                  }}
-                                >
-                                  <img
-                                    src={url}
-                                    alt={
-                                      isEs
-                                        ? `Foto del problema ${idx + 1}`
-                                        : `Problem photo ${idx + 1}`
-                                    }
-                                    style={{
-                                      width: 96,
-                                      height: 96,
-                                      objectFit: "cover",
-                                      display: "block",
-                                    }}
-                                  />
-                                </button>
-                              ))}
-                          </div>
-                        </div>
-                      )}
-
-                    <div className="ga-field-group" style={{ gridColumn: "1 / -1" }}>
-                      <label>
-                        {isEs ? "Cargos adicionales" : "Extra charges"}
-                      </label>
-                      <div
-                        className="ga-input"
-                        style={{ border: "none", paddingLeft: 0 }}
-                      >
-                        {viewCheckInDetails.extraCharges &&
-                        viewCheckInDetails.extraCharges.trim().length > 0 ? (
-                          <ul style={{ margin: 0, paddingLeft: "1.25rem" }}>
-                            {viewCheckInDetails.extraCharges
-                              .split(",")
-                              .map((item: string, idx: number) => {
-                                const trimmed = item.trim();
-                                if (!trimmed) return null;
-                                return <li key={idx}>{trimmed}</li>;
-                              })}
-                          </ul>
-                        ) : isEs ? (
-                          "Sin cargos adicionales"
-                        ) : (
-                          "No extra charges"
-                        )}
-                      </div>
-                    </div>
-
-                <div className="ga-field-group" style={{ gridColumn: "1 / -1", marginTop: "0.75rem" }}>
-                  <label style={{ fontWeight: 600, fontSize: "0.85rem", textTransform: "uppercase", color: "#6b7280" }}>{isEs ? "Firma de pickup" : "Pickup signature"}</label>
-                  {(viewPackage.pickupSignatures || []).length > 0 ? (viewPackage.pickupSignatures || []).map((signature: any) => {
-                    const paths = Array.isArray(signature.signature_paths) ? signature.signature_paths.filter((path: unknown) => typeof path === "string") : [];
-                    return <div key={signature.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.75rem", marginTop: "0.45rem", padding: "0.55rem", border: "1px solid #e2e8f0", borderRadius: "0.55rem", background: "#f8fafc" }}><span style={{ color: "#64748b", fontSize: "0.78rem" }}>{formatStaffDateTime(signature.signed_at, isEs ? "es-ES" : "en-US")} · {String(signature.captured_by_role || "staff").toUpperCase()}</span>{paths.length ? <button type="button" onClick={() => setSignaturePreview({ id: String(signature.id), paths })} aria-label={isEs ? "Ampliar firma de pickup" : "Enlarge pickup signature"} style={{ display: "grid", justifyItems: "center", gap: "0.2rem", padding: 0, border: 0, background: "transparent", cursor: "zoom-in" }}><svg viewBox="0 0 340 250" role="img" aria-label={isEs ? "Firma de pickup" : "Pickup signature"} style={{ width: 130, height: 76, background: "#fff", border: "1px solid #e2e8f0", borderRadius: "0.4rem" }}>{paths.map((path: string, index: number) => <path key={`${signature.id}-${index}`} d={path} stroke="#21395c" strokeWidth="3" fill="none" strokeLinecap="round" strokeLinejoin="round" />)}</svg><span style={{ color: "#2563eb", fontSize: "0.7rem", fontWeight: 700 }}>{isEs ? "Haga clic para ampliar" : "Click to enlarge"}</span></button> : <span style={{ color: "#94a3b8", fontSize: "0.8rem" }}>Signature skipped</span>}</div>;
-                  }) : <span style={{ color: "#94a3b8", fontSize: "0.8rem" }}>{isEs ? "No hay firma guardada." : "No pickup signature saved."}</span>}
-                </div>
-                <div className="ga-field-group" style={{ gridColumn: "1 / -1", marginTop: "0.75rem" }}>
-                  <label style={{ fontWeight: 600, fontSize: "0.85rem", textTransform: "uppercase", color: "#6b7280" }}>{isEs ? "Historial" : "History"} ({(viewPackage.activity || []).length})</label>
-                  {(viewPackage.activity || []).length > 0 ? <div style={{ display: "grid", gap: "0.45rem", marginTop: "0.45rem" }}>{viewPackage.activity.map((event: any) => <div key={event.id} style={{ padding: "0.5rem 0.6rem", borderLeft: `3px solid ${event.success === false ? "#dc2626" : "#2563eb"}`, background: "#f8fafc", fontSize: "0.8rem" }}><strong>{String(event.action || "Update").replaceAll("_", " ")}</strong><span style={{ color: "#64748b" }}> · {event.actor_name || event.actor_email || "Staff"} · {formatStaffDateTime(event.created_at, isEs ? "es-ES" : "en-US")}</span>{event.error_message && <div style={{ color: "#991b1b" }}>{event.error_message}</div>}</div>)}</div> : <span style={{ color: "#94a3b8", fontSize: "0.8rem" }}>{isEs ? "No hay historial." : "No activity history."}</span>}
-                </div>
-
-                    {/* Sección Descargado (Roatán) */}
-                    <div className="ga-field-group" style={{ gridColumn: "1 / -1", marginTop: "0.75rem" }}>
-                      <label
-                        style={{
-                          fontWeight: 600,
-                          fontSize: "0.85rem",
-                          textTransform: "uppercase",
-                          color: "#6b7280",
-                        }}
-                      >
-                        {isEs ? "Descargado" : "Unloaded"}
-                      </label>
-                    </div>
-
-                    <div className="ga-field-group">
-                      <label>{isEs ? "Descargado por" : "Unloaded by"}</label>
-                      <div className="ga-input" style={{ border: "none", paddingLeft: 0 }}>
-                        {viewPackage.descargado || "-"}
-                      </div>
-                    </div>
-
-                    <div className="ga-field-group">
-                      <label>{isEs ? "Fecha descarga" : "Unload date"}</label>
-                      <div className="ga-input" style={{ border: "none", paddingLeft: 0 }}>
-                        {formatStaffDateTime(viewPackage.fechaDescargado, isEs ? "es-ES" : "en-US")}
-                      </div>
-                    </div>
-
-                    {/* Sección Entrega / Pickup */}
-                    <div className="ga-field-group" style={{ gridColumn: "1 / -1", marginTop: "0.75rem" }}>
-                      <label
-                        style={{
-                          fontWeight: 600,
-                          fontSize: "0.85rem",
-                          textTransform: "uppercase",
-                          color: "#6b7280",
-                        }}
-                      >
-                        {isEs ? "Entrega / Pickup" : "Delivery / Pickup"}
-                      </label>
-                    </div>
-
-                    <div className="ga-field-group">
-                      <label>{isEs ? "Entregado por" : "Delivered by"}</label>
-                      <div className="ga-input" style={{ border: "none", paddingLeft: 0 }}>
-                        {viewPackage.entregadoPor || "-"}
-                      </div>
-                    </div>
-
-                    <div className="ga-field-group">
-                      <label>{isEs ? "Fecha entrega" : "Delivery date"}</label>
-                      <div className="ga-input" style={{ border: "none", paddingLeft: 0 }}>
-                        {formatStaffDateTime(viewPackage.fechaEntregado, isEs ? "es-ES" : "en-US")}
-                      </div>
-                    </div>
-
-                    <div className="ga-field-group">
-                      <label>{isEs ? "Hora entrega" : "Handover time"}</label>
-                      <div className="ga-input" style={{ border: "none", paddingLeft: 0 }}>
-                        {formatStaffDateTime(viewPackage.horaEntregado, isEs ? "es-ES" : "en-US")}
-                      </div>
-                    </div>
-                  </>
-                )}
-              </div>
-            </div>
-
-            <div className="ga-modal-footer">
-              <button
-                type="button"
-                className="ga-secondary-button"
-                onClick={() => { setLabelMode("qr-reprint"); setLabelPackage(viewPackage as Package); }}
-              >
-                {isEs ? "Reimprimir etiqueta" : "Reprint Label"}
-              </button>
-              <button
-                type="button"
-                className="ga-secondary-button"
-                onClick={handleCloseViewModal}
-              >
-                {isEs ? "Cerrar" : "Close"}
-              </button>
-            </div>
-          </div>
-        </div>
+      {isViewModalOpen && (
+        <ShipmentDetailsModal
+          shipment={(viewPackage || { id: "loading" }) as any}
+          role="staff"
+          isEs={isEs}
+          versionLabel={`Shipments v${SHIPMENTS_TAB_VERSION}`}
+          loading={!viewPackage}
+          onClose={handleCloseViewModal}
+          onPrintLabel={(shipment) => {
+            setLabelMode("qr-reprint");
+            setLabelPackage(shipment as Package);
+          }}
+          onOpenShipment={(shipmentId) => void handleViewPackage({ id: shipmentId })}
+          onPreviewPhoto={(url) => {
+            setImagePreviewUrl(url);
+            setIsImagePreviewOpen(true);
+          }}
+          onPreviewSignature={(signature) => setSignaturePreview({ id: signature.id, paths: signature.paths })}
+        />
       )}
 
       {messageModal && (
