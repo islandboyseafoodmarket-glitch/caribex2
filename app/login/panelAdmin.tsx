@@ -30,7 +30,7 @@ import { isInvoiceOnlyShipment } from "../../lib/shipment-eligibility";
 import { CARIBEX_LABEL_TAB_VERSION } from "../../lib/caribex-label-version";
 import { CLIENT360_TAB_VERSION } from "../../lib/client360-version";
 import { SHIPMENTS_TAB_VERSION } from "../../lib/shipments-version";
-import { ADMIN_NEXT_ITEMS, RECENT_ADMIN_UPDATES } from "../../lib/admin-updates";
+import { RECENT_ADMIN_UPDATES } from "../../lib/admin-updates";
 import ShipmentDetailsModal from "../../components/ShipmentDetailsModal";
 
 /**
@@ -2834,7 +2834,7 @@ const App = () => {
                 : activeTab === 'activityLogs'
                   ? `${staffActionLogs.length} recent staff events`
                 : activeTab === 'updates'
-                  ? `${RECENT_ADMIN_UPDATES.length} completed improvements and ${ADMIN_NEXT_ITEMS.length} next items`
+                  ? `${RECENT_ADMIN_UPDATES.length} completed improvements and version changes`
                 : activeTab === 'clientes'
                   ? `${clientes.length} registro${clientes.length === 1 ? '' : 's'} en esta categoría`
                 : activeTab === 'prepaid'
@@ -3132,18 +3132,6 @@ const App = () => {
             </div>
           </section>
 
-          <section aria-labelledby="admin-next-items-heading" style={{ border: '1px solid #dbeafe', borderRadius: '0.85rem', background: '#f8fbff', padding: '1rem' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.75rem' }}>
-              <CheckCircle2 size={20} color="#2563eb" />
-              <h4 id="admin-next-items-heading" style={{ margin: 0, color: '#0f172a' }}>What’s next</h4>
-            </div>
-            <div style={{ display: 'grid', gap: '0.7rem' }}>
-              {ADMIN_NEXT_ITEMS.map((item) => <div key={`${item.area}-${item.priority}`} style={{ display: 'grid', gridTemplateColumns: '110px 1fr', gap: '0.75rem', alignItems: 'start', padding: '0.75rem', border: '1px solid #e2e8f0', borderRadius: '0.65rem', background: '#fff' }}>
-                <span style={{ display: 'inline-flex', justifyContent: 'center', borderRadius: '999px', padding: '0.25rem 0.5rem', background: item.priority === 'Next' ? '#dbeafe' : '#f1f5f9', color: item.priority === 'Next' ? '#1d4ed8' : '#475569', fontSize: '0.75rem', fontWeight: 800 }}>{item.priority}</span>
-                <div><strong style={{ color: '#0f172a' }}>{item.area}</strong><p style={{ margin: '0.25rem 0 0', color: '#475569' }}>{item.summary}</p></div>
-              </div>)}
-            </div>
-          </section>
           <p style={{ margin: 0, color: '#64748b', fontSize: '0.82rem' }}>This is a source-controlled release log. It is separate from customer portal announcements and does not change shipment, invoice, or Android release data.</p>
         </div>}
 

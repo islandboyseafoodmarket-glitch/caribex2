@@ -7,12 +7,6 @@ export type AdminUpdate = {
   reference?: string;
 };
 
-export type AdminNextItem = {
-  area: string;
-  priority: "Next" | "Planned";
-  summary: string;
-};
-
 export const RECENT_ADMIN_UPDATES: AdminUpdate[] = [
   {
     date: "2026-12-06",
@@ -85,28 +79,5 @@ export const RECENT_ADMIN_UPDATES: AdminUpdate[] = [
     platform: "Customer and Admin web",
     summary: "Shipment details now distinguish the normal workflow status from the separate ferry-dispatch status.",
     reference: "1656636",
-  },
-];
-
-export const ADMIN_NEXT_ITEMS: AdminNextItem[] = [
-  {
-    area: "Ferry bills",
-    priority: "Next",
-    summary: "Decide whether bills should keep the container selector or use a more automatic latest-container and port-filter workflow.",
-  },
-  {
-    area: "Ferry bills",
-    priority: "Planned",
-    summary: "Evaluate read-only invoice history links before adding any bill-reminder or payment-link actions.",
-  },
-  {
-    area: "Dispatches",
-    priority: "Planned",
-    summary: "Consider adding a port filter to Dispatches if the all-manifests view becomes difficult to scan.",
-  },
-  {
-    area: "Release tracking",
-    priority: "Planned",
-    summary: "Continue recording every affected web-tab version and Android release version in this log for future changes.",
   },
 ];
