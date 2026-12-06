@@ -4,6 +4,7 @@ import { createClient } from "@supabase/supabase-js";
 export const dynamic = "force-dynamic";
 
 const ENTRY_MANIFEST_BATCH_SIZE = 20;
+const RESULT_PAGE_SIZE = 20;
 const NO_STORE_HEADERS = { "Cache-Control": "private, no-store, max-age=0, must-revalidate" };
 
 function chunkValues<T>(values: T[], size: number): T[][] {
@@ -41,28 +42,51 @@ export async function GET(request: Request) {
     const supabase = await requireAccess(request);
     const url = new URL(request.url);
     const location = url.searchParams.get("location") || "ALL";
-    const manifestsQuery = supabase
-      .from("ferry_manifests")
-      .select("id, contenedor_id, ubicacion, estado, semana_inicio, semana_fin")
-      .order("semana_inicio", { ascending: false });
-    const { data: manifests, error: manifestError } = await (location === "ALL"
-      ? manifestsQuery.limit(500)
-      : manifestsQuery.eq("ubicacion", location).limit(500));
-    if (manifestError) throw manifestError;
-    const ids = (manifests || []).map((row) => row.id);
+    const manifests: Array<{
+      id: string;
+      contenedor_id: string | null;
+      ubicacion: string | null;
+      estado: string | null;
+      semana_inicio: string | null;
+      semana_fin: string | null;
+    }> = [];
+    for (let offset = 0; ; offset += RESULT_PAGE_SIZE) {
+      const manifestQuery = supabase
+        .from("ferry_manifests")
+        .select("id, contenedor_id, ubicacion, estado, semana_inicio, semana_fin")
+        .order("semana_inicio", { ascending: false, nullsFirst: false })
+        .order("id", { ascending: true });
+      const scopedManifestQuery = location === "ALL"
+        ? manifestQuery
+        : manifestQuery.eq("ubicacion", location);
+      const { data: manifestPage, error: manifestError } = await scopedManifestQuery.range(
+        offset,
+        offset + RESULT_PAGE_SIZE - 1,
+      );
+      if (manifestError) throw manifestError;
+      manifests.push(...(manifestPage || []));
+      if (!manifestPage || manifestPage.length < RESULT_PAGE_SIZE) break;
+    }
+    const ids = manifests.map((row) => row.id);
     if (!ids.length) return NextResponse.json({ dispatches: [] }, { headers: NO_STORE_HEADERS });
 
-    const entryBatches = await Promise.all(chunkValues(ids, ENTRY_MANIFEST_BATCH_SIZE).map((manifestIds) =>
-      supabase
-        .from("ferry_manifest_entries")
-        .select("id, manifiesto_id, paquete_id, numero_cliente_id, puerto, numero_cuenta, nombre_cliente, numero_reserva, enviado_en, email_status, email_sent_at, email_error, despachado_en")
-        .in("manifiesto_id", manifestIds)
-        .order("despachado_en", { ascending: false, nullsFirst: false })
-        .limit(5000)
-    ));
-    const entryError = entryBatches.find((batch) => batch.error)?.error;
-    if (entryError) throw entryError;
-    const entries = entryBatches.flatMap((batch) => batch.data || []);
+    const entryBatches = await Promise.all(chunkValues(ids, ENTRY_MANIFEST_BATCH_SIZE).map(async (manifestIds) => {
+      const batchEntries = [];
+      for (let offset = 0; ; offset += RESULT_PAGE_SIZE) {
+        const { data: entryPage, error: entryError } = await supabase
+          .from("ferry_manifest_entries")
+          .select("id, manifiesto_id, paquete_id, numero_cliente_id, puerto, numero_cuenta, nombre_cliente, numero_reserva, enviado_en, email_status, email_sent_at, email_error, despachado_en")
+          .in("manifiesto_id", manifestIds)
+          .order("despachado_en", { ascending: false, nullsFirst: false })
+          .order("id", { ascending: true })
+          .range(offset, offset + RESULT_PAGE_SIZE - 1);
+        if (entryError) throw entryError;
+        batchEntries.push(...(entryPage || []));
+        if (!entryPage || entryPage.length < RESULT_PAGE_SIZE) break;
+      }
+      return batchEntries;
+    }));
+    const entries = entryBatches.flat();
     entries.sort((left, right) => {
       const leftTime = left.despachado_en ? Date.parse(left.despachado_en) : Number.NEGATIVE_INFINITY;
       const rightTime = right.despachado_en ? Date.parse(right.despachado_en) : Number.NEGATIVE_INFINITY;
@@ -80,7 +104,7 @@ export async function GET(request: Request) {
     if (containerError) throw containerError;
     if (packageError) throw packageError;
 
-    const manifestById = new Map((manifests || []).map((row) => [row.id, row]));
+    const manifestById = new Map(manifests.map((row) => [row.id, row]));
     const containerById = new Map((containers || []).map((row) => [row.id, row]));
     const packageById = new Map((packages || []).map((row) => [row.id, row]));
     return NextResponse.json({
