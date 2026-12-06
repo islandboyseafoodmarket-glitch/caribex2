@@ -646,6 +646,7 @@ const App = () => {
   type ScannerSession = { user_id: string; operator: string; role: string; device_label: string; device_platform: string; app_version: string; created_at: string; last_seen_at: string | null; state: "active" | "idle" | "stale" | "revoked" | "unknown"; revoked_at: string | null };
   const [scannerSessions, setScannerSessions] = useState<ScannerSession[]>([]);
   const [scannerSessionsLoading, setScannerSessionsLoading] = useState(false);
+  const scannerSessionsRefreshInFlightRef = useRef(false);
   type OperationsOverview = { generated_at: string; workflow: { received: number; check_in: number; in_transit: number; unloaded: number; picked_up: number }; exceptions: number; containers: number; ferry_manifests: number; ferry_dispatch_entries: number };
   const [operationsOverview, setOperationsOverview] = useState<OperationsOverview | null>(null);
   const [operationsOverviewLoading, setOperationsOverviewLoading] = useState(false);
@@ -686,6 +687,8 @@ const App = () => {
   const manualLabelsSavingRef = useRef(false);
 
   const cargarScannerSessions = useCallback(async () => {
+    if (scannerSessionsRefreshInFlightRef.current) return;
+    scannerSessionsRefreshInFlightRef.current = true;
     setScannerSessionsLoading(true);
     try {
       const { data: sessionData } = await supabase.auth.getSession();
@@ -699,6 +702,7 @@ const App = () => {
       setAdminNotice(error instanceof Error ? error.message : "Unable to load scanner devices");
     } finally {
       setScannerSessionsLoading(false);
+      scannerSessionsRefreshInFlightRef.current = false;
     }
   }, []);
 
@@ -1805,6 +1809,12 @@ const App = () => {
     if (activeTab === "portal") void cargarPortalEvents();
     if (activeTab === "leads") void cargarLeads();
   }, [activeTab, cargarLeads, cargarPortalEvents]);
+
+  useEffect(() => {
+    if (activeTab !== "scannerDevices") return;
+    const interval = window.setInterval(() => { void cargarScannerSessions(); }, 10000);
+    return () => window.clearInterval(interval);
+  }, [activeTab, cargarScannerSessions]);
 
   useEffect(() => {
     const interval = setInterval(() => {
