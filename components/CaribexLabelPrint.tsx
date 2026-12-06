@@ -45,6 +45,11 @@ function escapeHtml(value: string) {
   return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
+export function formatCaribexTrackingNumber(tracking: string) {
+  const value = tracking.trim();
+  return /^CBX-/i.test(value) ? `CBX-${value.slice(4)}` : `CBX-${value}`;
+}
+
 export default function CaribexLabelPrint({ label, onClose, isEs = false, mode = "box", labelSize = "4x6" }: Props) {
   const [qrCode, setQrCode] = useState("");
   const [labelCode] = useState(createCaribexLabelCode);
@@ -80,6 +85,7 @@ export default function CaribexLabelPrint({ label, onClose, isEs = false, mode =
     const size = LABEL_PRINT_SIZES[labelSize];
     const code = escapeHtml(label.boxCode || label.tracking);
     const tracking = escapeHtml(label.tracking);
+    const trackingLabel = escapeHtml(formatCaribexTrackingNumber(label.tracking));
     printWindow.document.open();
     printWindow.document.write(`<!doctype html><html lang="${isEs ? "es" : "en"}><head><meta charset="utf-8"><title>${isEs ? "Etiqueta Caribex" : "Caribex label"}</title><style>
       @page{size:${size.page};margin:0}
@@ -103,7 +109,7 @@ export default function CaribexLabelPrint({ label, onClose, isEs = false, mode =
       .label[data-size="1.5x2.25"] .qr-group,.label[data-size="40x60mm"] .qr-group,.label[data-size="2x3"] .qr-group,.label[data-size="2x2"] .qr-group{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.04in;margin:auto 0 .32in}
       .label[data-size="1.5x2.25"] .qr,.label[data-size="40x60mm"] .qr,.label[data-size="2x3"] .qr,.label[data-size="2x2"] .qr{margin:0}
       .label[data-size="1.5x2.25"] .under-qr,.label[data-size="40x60mm"] .under-qr,.label[data-size="2x3"] .under-qr,.label[data-size="2x2"] .under-qr{margin-top:0!important}
-    </style></head><body><article class="label" data-size="${labelSize}"><div class="brand">CARIBEX LOGISTICS GROUP</div><div class="tagline">YOUR CARGO · OUR COMMITMENT</div><div class="code">${code}</div><div class="qr-group"><img class="qr" src="${qrCode}" alt="QR for ${tracking}"><div class="under-qr">${code}</div></div><img class="corner-qr" src="${qrCode}" alt=""></article><script>window.addEventListener('load',function(){var images=Array.from(document.images);Promise.all(images.map(function(image){return image.decode?image.decode().catch(function(){}):Promise.resolve()})).then(function(){window.focus();setTimeout(function(){window.print()},150)})});window.addEventListener('afterprint',function(){window.close()});</script></body></html>`);
+    </style></head><body><article class="label" data-size="${labelSize}"><div class="brand">CARIBEX LOGISTICS GROUP</div><div class="tagline">YOUR CARGO · OUR COMMITMENT</div><div class="code">${code}</div><div class="qr-group"><img class="qr" src="${qrCode}" alt="QR for ${tracking}"><div class="under-qr">${trackingLabel}</div></div><img class="corner-qr" src="${qrCode}" alt=""></article><script>window.addEventListener('load',function(){var images=Array.from(document.images);Promise.all(images.map(function(image){return image.decode?image.decode().catch(function(){}):Promise.resolve()})).then(function(){window.focus();setTimeout(function(){window.print()},150)})});window.addEventListener('afterprint',function(){window.close()});</script></body></html>`);
     printWindow.document.close();
   };
 
@@ -176,7 +182,7 @@ export default function CaribexLabelPrint({ label, onClose, isEs = false, mode =
           <div className="caribex-label-tracking">{label.boxCode || label.tracking}</div>
           <div className="caribex-label-qr-group">
             {qrCode ? <img className="caribex-label-qr" src={qrCode} alt={`QR code for ${label.tracking}`} /> : <div style={{ height: 260, display: "grid", placeItems: "center", color: "#64748b" }}>Generating QR…</div>}
-            <div className="caribex-label-under-qr">{label.boxCode || label.tracking}</div>
+            <div className="caribex-label-under-qr">{formatCaribexTrackingNumber(label.tracking)}</div>
           </div>
           {qrCode && <img className="caribex-label-corner-qr" src={qrCode} alt="" />}
         </div>

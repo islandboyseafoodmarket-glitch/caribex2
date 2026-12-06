@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type CSSProperties } from "react";
 import QRCode from "qrcode";
-import type { CaribexLabelSize } from "./CaribexLabelPrint";
+import { formatCaribexTrackingNumber, type CaribexLabelSize } from "./CaribexLabelPrint";
 import { FERRY_PORT_LABELS, type FerryPort } from "../lib/shipping-rules";
 import { formatAccountNumber } from "../lib/port-format";
 
@@ -81,7 +81,7 @@ export default function CaribexBatchLabelPrint({ labels, onClose, isEs = false, 
           ${(route || account) ? `<div class="label-personal">${route}${account ? `<strong class="label-account">${escapeHtml(account)}</strong>` : ""}</div>` : ""}
           <div class="label-type">STOCK</div>
           <div class="label-code">${escapeHtml(label.boxCode)}</div>
-          <div class="label-qr-group"><img src="${qrCodes[label.boxCode]}" alt="QR for ${escapeHtml(label.tracking)}"><div class="label-under-qr">${escapeHtml(label.boxCode)}</div></div>
+          <div class="label-qr-group"><img src="${qrCodes[label.boxCode]}" alt="QR for ${escapeHtml(label.tracking)}"><div class="label-under-qr">${escapeHtml(formatCaribexTrackingNumber(label.tracking))}</div></div>
           <img class="label-corner-qr" src="${qrCodes[label.boxCode]}" alt="">
         </article>
       `;
@@ -210,7 +210,7 @@ export default function CaribexBatchLabelPrint({ labels, onClose, isEs = false, 
               <div className="caribex-batch-label-code">{label.boxCode}</div>
               <div className="caribex-batch-label-qr-group">
                 {qrCodes[label.boxCode] ? <img src={qrCodes[label.boxCode]} alt={isEs ? `Código QR para ${label.tracking}` : `QR for ${label.tracking}`} /> : <div style={{ height: 240, display: "grid", placeItems: "center" }}>{isEs ? "Generando código QR…" : "Generating QR…"}</div>}
-                <div className="caribex-batch-label-under-qr">{label.boxCode}</div>
+                <div className="caribex-batch-label-under-qr">{formatCaribexTrackingNumber(label.tracking)}</div>
               </div>
               {qrCodes[label.boxCode] && <img className="caribex-batch-label-corner-qr" src={qrCodes[label.boxCode]} alt="" />}
             </div>

@@ -162,19 +162,19 @@ export default function DispatchesAdmin() {
         .dispatches-result-count, .dispatches-last-updated { color: #64748b; font-size: .84rem; }
         .dispatches-refresh { display: inline-flex; align-items: center; gap: .4rem; border: 1px solid #93c5fd; border-radius: .55rem; background: #eff6ff; color: #1d4ed8; padding: .55rem .75rem; font-weight: 700; cursor: pointer; }
         .dispatches-refresh:disabled { opacity: .7; cursor: wait; }
-        .dispatches-table-wrap { width: 100%; max-width: 100%; overflow: hidden; border: 1px solid #dbe4ed; border-radius: .8rem; background: #fff; }
-        .dispatches-workspace table { width: 100%; min-width: 0; table-layout: fixed; border-collapse: collapse; }
+        .dispatches-table-wrap { width: 100%; max-width: 100%; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; border: 1px solid #dbe4ed; border-radius: .8rem; background: #fff; }
+        .dispatches-workspace table { width: 100%; min-width: 1200px; table-layout: fixed; border-collapse: collapse; }
         .dispatches-workspace th, .dispatches-workspace td { min-width: 0; padding: .7rem .55rem; border-bottom: 1px solid #eef2f7; text-align: left; white-space: normal; overflow-wrap: anywhere; word-break: break-word; vertical-align: top; font-size: .8rem; line-height: 1.4; }
         .dispatches-workspace th { background: #f8fafc; color: #475569; font-size: .7rem; }
-        .dispatches-workspace th:nth-child(1), .dispatches-workspace td:nth-child(1) { width: 11%; }
-        .dispatches-workspace th:nth-child(2), .dispatches-workspace td:nth-child(2) { width: 12%; }
+        .dispatches-workspace th:nth-child(1), .dispatches-workspace td:nth-child(1) { width: 10%; }
+        .dispatches-workspace th:nth-child(2), .dispatches-workspace td:nth-child(2) { width: 11%; }
         .dispatches-workspace th:nth-child(3), .dispatches-workspace td:nth-child(3) { width: 8%; }
-        .dispatches-workspace th:nth-child(4), .dispatches-workspace td:nth-child(4) { width: 10%; }
-        .dispatches-workspace th:nth-child(5), .dispatches-workspace td:nth-child(5) { width: 11%; }
-        .dispatches-workspace th:nth-child(6), .dispatches-workspace td:nth-child(6) { width: 16%; }
-        .dispatches-workspace th:nth-child(7), .dispatches-workspace td:nth-child(7) { width: 8%; }
-        .dispatches-workspace th:nth-child(8), .dispatches-workspace td:nth-child(8) { width: 12%; }
-        .dispatches-workspace th:nth-child(9), .dispatches-workspace td:nth-child(9) { width: 12%; }
+        .dispatches-workspace th:nth-child(4), .dispatches-workspace td:nth-child(4) { width: 9%; }
+        .dispatches-workspace th:nth-child(5), .dispatches-workspace td:nth-child(5) { width: 10%; }
+        .dispatches-workspace th:nth-child(6), .dispatches-workspace td:nth-child(6) { width: 14%; }
+        .dispatches-workspace th:nth-child(7), .dispatches-workspace td:nth-child(7) { width: 7%; }
+        .dispatches-workspace th:nth-child(8), .dispatches-workspace td:nth-child(8) { width: 15%; }
+        .dispatches-workspace th:nth-child(9), .dispatches-workspace td:nth-child(9) { width: 16%; }
         .dispatches-package-cell { white-space: nowrap !important; overflow-wrap: normal !important; }
         .dispatches-tracking { color: #1d4ed8; font-weight: 800; white-space: normal !important; overflow-wrap: anywhere !important; word-break: break-all; }
         .dispatches-booking { font-weight: 700; }
@@ -194,7 +194,7 @@ export default function DispatchesAdmin() {
       <div className="dispatches-toolbar">
         <div>
           <h2><Truck size={19} style={{ verticalAlign: "-3px", marginRight: 7 }} />Dispatches</h2>
-          <p className="dispatches-email-note">Email status shows the email service’s response, not inbox delivery. A sent status includes the send time. All columns remain visible; long tracking and status values wrap within their cells.</p>
+          <p className="dispatches-email-note">Email status shows the email service’s response, not inbox delivery. A sent status includes the send time. On smaller screens, scroll the table horizontally to view all columns.</p>
         </div>
         <button type="button" className="dispatches-refresh" onClick={() => void load()} disabled={loading}>
           <RefreshCw size={15} />{loading ? lastUpdated ? "Refreshing…" : "Loading…" : "Refresh"}
