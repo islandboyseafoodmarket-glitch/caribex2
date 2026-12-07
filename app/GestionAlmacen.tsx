@@ -48,6 +48,7 @@ import UnloadedStage from "./Unloaded";
 import PickupStage from "./Pickup";
 import InvoicesStage from "./InvoicesStage";
 import InvoicePreview from "../components/InvoicePreview";
+import InvoiceViewModal, { type InvoiceViewData } from "../components/InvoiceViewModal";
 import CaribexLabelPrint, { type CaribexLabelSize } from "../components/CaribexLabelPrint";
 import CaribexBatchLabelPrint, { BatchBoxLabel } from "../components/CaribexBatchLabelPrint";
 import { createCaribexManualLabels, listAvailableCaribexManualLabels, type CaribexManualLabel } from "../lib/caribex-manual-labels-client";
@@ -161,6 +162,16 @@ type Package = {
   payment_reference?: string | null;
   payment_notes?: string | null;
   issue_status?: "OPEN" | "RESOLVED" | null;
+};
+
+type StaffCustomerSummary = {
+  id?: string | null;
+  nombre: string;
+  numero_cliente: number | null;
+  email: string | null;
+  telefono: string | null;
+  puerto: string | null;
+  auth_user_id?: string | null;
 };
 
 function parsePackageImageUrls(value: unknown): string[] {
@@ -596,6 +607,8 @@ export default function GestionAlmacen() {
   const [clients, setClients] = useState<
     { id: string; nombre: string; numero_cliente: number; email: string | null; telefono: string | null; puerto: string | null; tipo_cuenta: string | null; creado_en: string | null; auth_user_id?: string | null }[]
   >([]);
+  const [staffCustomerSummary, setStaffCustomerSummary] = useState<StaffCustomerSummary | null>(null);
+  const [staffInvoiceSummary, setStaffInvoiceSummary] = useState<InvoiceViewData | null>(null);
 
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
   const [pickupContainerFilter, setPickupContainerFilter] = useState("");
@@ -699,6 +712,47 @@ export default function GestionAlmacen() {
     setViewCheckInDetails(null);
     setIsImagePreviewOpen(false);
     setImagePreviewUrl(null);
+  };
+
+  const handleOpenStaffCustomerSummary = (customer: { id?: string | null; nombre?: string | null; numero_cliente?: number | string | null }) => {
+    const customerNumber = customer.numero_cliente != null ? Number(customer.numero_cliente) : null;
+    const matched = clients.find((item) =>
+      (customer.id && item.id === customer.id) ||
+      (customerNumber != null && item.numero_cliente === customerNumber),
+    );
+    setStaffCustomerSummary({
+      id: matched?.id || customer.id || null,
+      nombre: matched?.nombre || customer.nombre || (isEs ? "Cliente" : "Customer"),
+      numero_cliente: matched?.numero_cliente ?? customerNumber,
+      email: matched?.email || null,
+      telefono: matched?.telefono || null,
+      puerto: matched?.puerto || null,
+      auth_user_id: matched?.auth_user_id || null,
+    });
+  };
+
+  const handleOpenStaffInvoiceSummary = (shipment: any) => {
+    const customer = Array.isArray(shipment.numero_cliente) ? shipment.numero_cliente[0] || {} : shipment.numero_cliente || {};
+    setStaffInvoiceSummary({
+      id: String(shipment.id),
+      tracking: String(shipment.tracking || "-"),
+      clientName: customer.nombre || shipment.clienteNombre || null,
+      clientNumber: customer.numero_cliente != null ? Number(customer.numero_cliente) : shipment.numeroCliente ?? null,
+      clientEmail: customer.email || shipment.clienteEmail || null,
+      carrier: shipment.nombre_paqueteria || shipment.carrier || null,
+      typeLabel: shipment.tipo_paquete || shipment.type || "Shipment",
+      contents: shipment.contenido || shipment.dims || null,
+      billingSubtotal: shipment.billing_subtotal ?? null,
+      billingTax: shipment.billing_tax ?? null,
+      billingTotal: shipment.billing_total ?? null,
+      serviceDate: shipment.creado_en || shipment.hora_fecha || shipment.horaFecha || null,
+      approvalStatus: String(shipment.approval_status || "PENDING").toUpperCase(),
+      paymentStatus: String(shipment.invoice_status || "").toUpperCase() === "PAID" ? "Paid" : "Not paid",
+      paymentMethod: shipment.payment_method || null,
+      paymentReference: shipment.payment_reference || null,
+      paymentDate: shipment.payment_date || null,
+      container: (shipment.contenedores || []).map((container: any) => container.codigo || container.id).join(", ") || shipment.containerCode || "-",
+    });
   };
 
   const handleOpenInvoiceModal = async (pkg: Package) => {
@@ -4350,6 +4404,54 @@ const handlePackageCreated = (pkg: Package) => {
 
       {renderCheckInModal()}
 
+      {staffInvoiceSummary && (
+        <InvoiceViewModal
+          invoice={staffInvoiceSummary}
+          onClose={() => setStaffInvoiceSummary(null)}
+          onOpenShipment={(shipmentId) => {
+            setStaffInvoiceSummary(null);
+            void handleViewPackage({ id: shipmentId });
+          }}
+          actions={<button type="button" className="ga-secondary-button" onClick={() => setStaffInvoiceSummary(null)}>{isEs ? "Cerrar" : "Close"}</button>}
+        />
+      )}
+
+      {staffCustomerSummary && (() => {
+        const customerShipments = packages.filter((shipment) =>
+          (staffCustomerSummary.id && shipment.numeroClienteId === staffCustomerSummary.id) ||
+          (staffCustomerSummary.numero_cliente != null && shipment.numeroCliente === staffCustomerSummary.numero_cliente),
+        );
+        const waitingCount = customerShipments.filter((shipment) => {
+          const status = normalizeStatusText(shipment.estado || "");
+          return status.includes("descargado") || status.includes("unloaded");
+        }).length;
+        const unpaidCount = customerShipments.filter((invoice) =>
+          invoice.billing_total != null && String(invoice.invoice_status || "").toUpperCase() !== "PAID",
+        ).length;
+        const location = String(staffCustomerSummary.puerto || (isEs ? "No registrada" : "Not specified"))
+          .replaceAll("_", " ")
+          .replace(/\b\w/g, (letter) => letter.toUpperCase());
+        return <div className="ga-modal-backdrop" style={{ zIndex: 80 }} onClick={() => setStaffCustomerSummary(null)}>
+          <div className="ga-modal" role="dialog" aria-modal="true" aria-labelledby="shipment-customer-summary-title" onClick={(event) => event.stopPropagation()} style={{ width: "min(620px, 94vw)", maxHeight: "86vh", overflowY: "auto" }}>
+            <div className="ga-modal-header">
+              <h4 id="shipment-customer-summary-title">{staffCustomerSummary.nombre}, #{staffCustomerSummary.numero_cliente ?? "-"}</h4>
+              <button type="button" className="ga-icon-button ga-icon-button-light" onClick={() => setStaffCustomerSummary(null)} aria-label={isEs ? "Cerrar resumen del cliente" : "Close customer summary"}><span style={{ lineHeight: 1 }}>×</span></button>
+            </div>
+            <div className="ga-modal-body">
+              {[
+                [isEs ? "Correo" : "Email", staffCustomerSummary.email || (isEs ? "No registrado" : "Not provided")],
+                [isEs ? "Teléfono" : "Phone", staffCustomerSummary.telefono || (isEs ? "No registrado" : "Not provided")],
+                [isEs ? "Ubicación" : "Location", location],
+                [isEs ? "Cuenta" : "Account", staffCustomerSummary.auth_user_id ? (isEs ? "Activa" : "Active") : (isEs ? "Sin acceso al portal" : "No portal login")],
+                [isEs ? "Cajas esperando" : "Boxes waiting", `${waitingCount} ${isEs ? "descargadas, no recogidas" : "unloaded, not collected"}`],
+                [isEs ? "No pagadas" : "Unpaid", `${unpaidCount} ${isEs ? "factura(s)" : "invoice(s)"}`],
+              ].map(([label, value]) => <div key={label} style={{ display: "grid", gridTemplateColumns: "140px minmax(0,1fr)", gap: "0.75rem", padding: "0.35rem 0", color: "#334155", overflowWrap: "anywhere" }}><span style={{ color: "#64748b" }}>{label}</span><strong>{value}</strong></div>)}
+            </div>
+            <div className="ga-modal-footer"><button type="button" className="ga-secondary-button" onClick={() => setStaffCustomerSummary(null)}>{isEs ? "Volver al envío" : "Back to the shipment"}</button></div>
+          </div>
+        </div>;
+      })()}
+
       {isViewModalOpen && (
         <ShipmentDetailsModal
           shipment={(viewPackage || { id: "loading" }) as any}
@@ -4363,11 +4465,25 @@ const handlePackageCreated = (pkg: Package) => {
             setLabelPackage(shipment as Package);
           }}
           onOpenShipment={(shipmentId) => void handleViewPackage({ id: shipmentId })}
+          onOpenCustomer={handleOpenStaffCustomerSummary}
+          onOpenInvoice={handleOpenStaffInvoiceSummary}
           onPreviewPhoto={(url) => {
             setImagePreviewUrl(url);
             setIsImagePreviewOpen(true);
           }}
           onPreviewSignature={(signature) => setSignaturePreview({ id: signature.id, paths: signature.paths })}
+          adjacent={viewPackage ? (() => {
+            const shipmentList = packages.filter((pkg) => !pkg.invoiceOnly);
+            const index = shipmentList.findIndex((pkg) => pkg.id === viewPackage.id);
+            return index >= 0 ? {
+              index,
+              total: shipmentList.length,
+              onMove: (offset: number) => {
+                const nextPackage = shipmentList[index + offset];
+                if (nextPackage) void handleViewPackage(nextPackage);
+              },
+            } : undefined;
+          })() : undefined}
         />
       )}
 

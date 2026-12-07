@@ -4316,7 +4316,7 @@ const App = () => {
           </div>
         </div>;
       })()}
-      {shipmentLabel && <CaribexLabelPrint label={shipmentLabel} onClose={() => setShipmentLabel(null)} mode="qr-reprint" labelSize="4x6" />}
+      {shipmentLabel && <CaribexLabelPrint label={shipmentLabel} onClose={() => setShipmentLabel(null)} mode="qr-reprint" labelSize={labelSize} />}
 
       {isPedidoDetalleOpen && (
         <ShipmentDetailsModal
