@@ -1021,6 +1021,7 @@ const App = () => {
           .from("staff_action_logs")
           .select("id, actor_name, actor_email, actor_role, action, success, error_message, details, created_at")
           .eq("entity_id", id)
+          .neq("action", "package_scanned")
           .order("created_at", { ascending: true })
           .limit(500),
         supabase
