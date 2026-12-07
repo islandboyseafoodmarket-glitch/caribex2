@@ -203,7 +203,7 @@ const WEB_TAB_VERSIONS: Record<string, string> = {
   containers: "1.0.7",
   personal: "1.0.4",
   activityLogs: "1.0.4",
-  updates: "1.0.1",
+  updates: "1.0.2",
   scannerDevices: "1.0.2",
   operationsOverview: "1.0.1",
   leads: "1.0.3",
