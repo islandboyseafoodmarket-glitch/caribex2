@@ -190,7 +190,7 @@ const WEB_TAB_VERSIONS: Record<string, string> = {
   pedidos: SHIPMENTS_TAB_VERSION,
   finanzas: "1.0.4",
   expenses: "1.0.4",
-  ferry: "1.0.8",
+  ferry: "1.0.9",
   dispatches: "1.0.7",
   facturas: "1.0.6",
   track: "1.0.3",
