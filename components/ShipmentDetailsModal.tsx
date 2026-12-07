@@ -56,6 +56,7 @@ type Props = {
   role: "admin" | "staff";
   isEs?: boolean;
   versionLabel?: string;
+  lastScannedAt?: string | null;
   loading?: boolean;
   error?: string | null;
   onClose: () => void;
@@ -100,6 +101,32 @@ const changedLines = (event: ShipmentActivity, isEs = false) => {
   const to = details.to_status ?? current.estado;
   const lines: string[] = [];
   if (from !== undefined && to !== undefined && String(from) !== String(to)) lines.push(`Status: ${isEs ? String(from || "Empty") : adminShipmentStatusLabel(from, "Empty")} → ${isEs ? String(to || "Empty") : adminShipmentStatusLabel(to, "Empty")}`);
+  const fields: Record<string, string> = {
+    tracking: "Tracking",
+    tipo_paquete: "Package type",
+    nombre_paqueteria: "Carrier",
+    contenido: "Contents",
+    notas: "Notes",
+    registro: "Received by",
+    numero_cliente_id: "Customer",
+    contenedor_id: "Container",
+    billing_subtotal: "Subtotal",
+    billing_tax: "Tax",
+    billing_total: "Total",
+    approval_status: "Invoice approval",
+    invoice_status: "Invoice status",
+    payment_method: "Payment method",
+    payment_date: "Payment date",
+    payment_reference: "Payment reference",
+    problema: "Problem flag",
+    problema_notas: "Problem note",
+    cargos_adicionales: "Additional charges",
+  };
+  for (const [field, label] of Object.entries(fields)) {
+    if (JSON.stringify(current[field] ?? null) !== JSON.stringify(previous[field] ?? null) && (current[field] !== undefined || previous[field] !== undefined)) {
+      lines.push(`${label}: ${String(previous[field] ?? "Empty")} → ${String(current[field] ?? "Empty")}`);
+    }
+  }
   if (Array.isArray(details.changed_fields) && details.changed_fields.length) lines.push(`Updated fields: ${details.changed_fields.join(", ")}`);
   if (details.report_message) lines.push(`Report: ${String(details.report_message)}`);
   return lines;
@@ -108,6 +135,8 @@ const changedLines = (event: ShipmentActivity, isEs = false) => {
 const isMeaningfulActivity = (event: ShipmentActivity) => {
   const action = String(event.action || "").toLowerCase();
   const changes = changedLines(event);
+  const operation = String(event.details?.operation || "").toUpperCase();
+  if (String(event.details?.source || "").toLowerCase() === "database_trigger" && (operation === "INSERT" || action === "insert")) return false;
   if (action === "receiving_package_created") return false;
   if (event.details?.source === "database_trigger" && changes.length === 0) return false;
   if (changes.length > 0) return true;
@@ -119,6 +148,7 @@ export default function ShipmentDetailsModal({
   role,
   isEs = false,
   versionLabel,
+  lastScannedAt,
   loading = false,
   error = null,
   onClose,
@@ -181,7 +211,7 @@ export default function ShipmentDetailsModal({
           ["Item", `${isEs ? shipment.tipo_paquete || "Shipment" : adminPackageTypeLabel(shipment.tipo_paquete)}${shipment.billing_subtotal != null ? ` ($${Number(shipment.billing_subtotal).toFixed(2)})` : ""}`],
           ["Container", containers.map((container) => container.codigo || container.id).join(", ") || shipment.containerCode || "Not assigned"],
           ["Received", displayDate(shipment.hora_fecha || shipment.creado_en || shipment.horaFecha, isEs)],
-          ["Last scanned", displayDate(activity[activity.length - 1]?.created_at || shipment.updated_at, isEs)],
+          ["Last scanned", displayDate(lastScannedAt, isEs)],
           ["Invoice approval", shipment.approval_status || "PENDING"],
           ["Payment status", `${shipment.invoice_status || "UNPAID"}${shipment.billing_total != null ? ` · $${Number(shipment.billing_total).toFixed(2)}` : ""}`],
           ["Payment method", [shipment.payment_method, shipment.payment_reference, shipment.payment_date].filter(Boolean).join(" · ") || "—"],

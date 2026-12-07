@@ -148,6 +148,12 @@ const auditChangeLines = (log: any) => {
     lines.push(`Stage: ${adminShipmentStatusLabel(fromStatus, "Empty")} → ${adminShipmentStatusLabel(toStatus, "Empty")}`);
   }
   const fields: Record<string, string> = {
+    tracking: "Tracking",
+    tipo_paquete: "Package Type",
+    nombre_paqueteria: "Carrier",
+    contenido: "Contents",
+    notas: "Notes",
+    registro: "Received By",
     numero_cliente_id: "Customer",
     contenedor_id: "Container",
     billing_subtotal: "Subtotal",
@@ -183,6 +189,8 @@ const isVisibleStaffActionLog = (log: any) => {
   if (!isShipmentLog) return true;
   const action = String(log?.action || "").toLowerCase();
   const changes = auditChangeLines(log);
+  const operation = String(log?.details?.operation || "").toUpperCase();
+  if (String(log?.details?.source || "").toLowerCase() === "database_trigger" && (operation === "INSERT" || action === "insert")) return false;
   if (action === "receiving_package_created") return false;
   if (log?.details?.source === "database_trigger" && changes.length === 0) return false;
   if (changes.length > 0) return true;
@@ -1016,7 +1024,7 @@ const App = () => {
     setPedidoDetalleLoading(true);
 
     try {
-      const [{ data, error }, { data: checkins, error: checkinError }, { data: links, error: linkError }, { data: logs, error: logError }, { data: pickupSignatures, error: signatureError }, { data: ferryEntries, error: ferryError }] = await Promise.all([
+      const [{ data, error }, { data: checkins, error: checkinError }, { data: links, error: linkError }, { data: logs, error: logError }, { data: latestScan, error: latestScanError }, { data: pickupSignatures, error: signatureError }, { data: ferryEntries, error: ferryError }] = await Promise.all([
         supabase
           .from("paquetes_registro")
           .select("*, numero_cliente:numero_cliente_id (*)")
@@ -1038,6 +1046,14 @@ const App = () => {
           .order("created_at", { ascending: true })
           .limit(500),
         supabase
+          .from("staff_action_logs")
+          .select("created_at")
+          .eq("entity_id", id)
+          .eq("action", "package_scanned")
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+        supabase
           .from("pickup_signatures")
           .select("id, signed_at, shipment_ids, trackings, signature_paths, captured_by_role")
           .contains("shipment_ids", [id])
@@ -1055,6 +1071,7 @@ const App = () => {
       if (checkinError) throw checkinError;
       if (linkError) throw linkError;
       if (logError) throw logError;
+      if (latestScanError) throw latestScanError;
       if (ferryError) throw ferryError;
       if (signatureError) console.warn("Pickup signature history is unavailable for this shipment.", signatureError.message);
 
@@ -1113,6 +1130,7 @@ const App = () => {
           consolidates: (children || []).map((child: any) => child.paquetes_registro).filter(Boolean),
           parent_box_id: parentLink?.parent_box_id || null,
           activity: logs || [],
+          lastScannedAt: latestScan?.created_at || null,
           pickupSignatures: signaturesForShipment,
           ferryDispatch,
           ferryDispatchStatus: ferryDispatch
@@ -4538,6 +4556,7 @@ const App = () => {
         <ShipmentDetailsModal
           shipment={(pedidoDetalle || { id: "loading" }) as any}
           role="admin"
+          lastScannedAt={pedidoDetalle?.lastScannedAt ?? null}
           versionLabel={`Web shipments v${webTabVersion("pedidos")}`}
           loading={pedidoDetalleLoading && !pedidoDetalle}
           error={pedidoDetalleError}

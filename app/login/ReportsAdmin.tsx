@@ -74,6 +74,12 @@ const auditChanges = (log: any) => {
   if (details.report_message) lines.push(`Report: ${String(details.report_message)}`);
   if (details.signature_id) lines.push(`Pickup Signature: Saved for ${Number(details.shipment_count || 1)} scanned shipment${Number(details.shipment_count || 1) === 1 ? "" : "s"}`);
   const fields: Record<string, string> = {
+    tracking: "Tracking",
+    tipo_paquete: "Package Type",
+    nombre_paqueteria: "Carrier",
+    contenido: "Contents",
+    notas: "Notes",
+    registro: "Received By",
     numero_cliente_id: "Customer",
     contenedor_id: "Container",
     billing_subtotal: "Subtotal",
@@ -102,6 +108,8 @@ const auditChanges = (log: any) => {
 const isMeaningfulShipmentActivity = (log: any) => {
   const action = String(log?.action || "").toLowerCase();
   const changes = auditChanges(log);
+  const operation = String(log?.details?.operation || "").toUpperCase();
+  if (String(log?.details?.source || "").toLowerCase() === "database_trigger" && (operation === "INSERT" || action === "insert")) return false;
   if (action === "receiving_package_created") return false;
   if (log?.details?.source === "database_trigger" && changes.length === 0) return false;
   if (changes.length > 0) return true;
