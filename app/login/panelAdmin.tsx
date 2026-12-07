@@ -2565,6 +2565,26 @@ const App = () => {
           min-width: 1180px;
         }
 
+        .admin-updates-table {
+          min-width: 0;
+          table-layout: fixed;
+        }
+
+        .admin-updates-table col:nth-child(1) { width: 10%; }
+        .admin-updates-table col:nth-child(2) { width: 16%; }
+        .admin-updates-table col:nth-child(3) { width: 15%; }
+        .admin-updates-table col:nth-child(4) { width: 16%; }
+        .admin-updates-table col:nth-child(5) { width: 33%; }
+        .admin-updates-table col:nth-child(6) { width: 10%; }
+
+        .admin-updates-table th,
+        .admin-updates-table td {
+          white-space: normal;
+          overflow-wrap: anywhere;
+          word-break: normal;
+          vertical-align: top;
+        }
+
         @container (max-width: 1180px) {
           .activity-logs-table-wrap { overflow: visible; }
           .activity-logs-table { min-width: 0; border-collapse: separate; border-spacing: 0; }
@@ -3244,15 +3264,16 @@ const App = () => {
               <h4 id="completed-admin-updates-heading" style={{ margin: 0, color: '#0f172a' }}>Completed improvements</h4>
             </div>
             <div className="activity-logs-table-wrap" tabIndex={0} role="region" aria-label="Completed Admin updates table; scroll horizontally to view all columns on smaller screens">
-              <table className="admin-table activity-logs-table">
+              <table className="admin-table activity-logs-table admin-updates-table">
+                <colgroup><col /><col /><col /><col /><col /><col /></colgroup>
                 <thead><tr><th>Date</th><th>Version</th><th>Area</th><th>Platform</th><th>Improvement</th><th>Reference</th></tr></thead>
                 <tbody>{RECENT_ADMIN_UPDATES.map((update) => <tr key={`${update.date}-${update.reference || update.version}`}>
                   <td data-label="Date" style={{ whiteSpace: 'nowrap' }}>{update.date}</td>
                   <td data-label="Version"><strong>{update.version}</strong></td>
                   <td data-label="Area">{update.area}</td>
                   <td data-label="Platform">{update.platform}</td>
-                  <td data-label="Improvement" style={{ minWidth: 320 }}>{update.summary}</td>
-                  <td data-label="Reference"><code>{update.reference || '—'}</code></td>
+                  <td data-label="Improvement" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{update.summary}</td>
+                  <td data-label="Reference" style={{ minWidth: 0, overflowWrap: 'anywhere' }}><code>{update.reference || '—'}</code></td>
                 </tr>)}</tbody>
               </table>
             </div>
