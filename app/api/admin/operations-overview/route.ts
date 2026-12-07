@@ -24,7 +24,7 @@ export async function GET(request: Request) {
       countRows(supabase, "paquetes_registro", (query) => query.eq("estado", DATABASE_STATUS.IN_TRANSIT)),
       countRows(supabase, "paquetes_registro", (query) => query.eq("estado", DATABASE_STATUS.UNLOADED)),
       countRows(supabase, "paquetes_registro", (query) => query.eq("estado", DATABASE_STATUS.PICKED_UP)),
-      countRows(supabase, "paquetes_registro", (query) => query.eq("problema", true)),
+      countRows(supabase, "paquetes_checkin", (query) => query.eq("problema", true)),
       countRows(supabase, "contenedores"),
       countRows(supabase, "ferry_manifests"),
       countRows(supabase, "ferry_manifest_entries"),
