@@ -53,76 +53,37 @@ export default function CaribexBatchLabelPrint({ labels, onClose, isEs = false, 
       window.alert(isEs ? "Los códigos QR todavía se están cargando. Espere un momento e inténtelo de nuevo." : "The label QR codes are still loading. Please wait a moment and try again.");
       return;
     }
+    const previewCards = Array.from(document.querySelectorAll<HTMLElement>(".caribex-batch-label"));
+    const previewStyles = document.querySelector<HTMLStyleElement>("style[data-caribex-batch-label-style]")?.textContent || "";
+    if (previewCards.length !== labels.length || !previewStyles) {
+      window.alert(isEs ? "La vista previa de las etiquetas no está lista." : "The label preview is not ready.");
+      return;
+    }
     const printWindow = window.open("", "_blank", "popup,width=900,height=700");
     if (!printWindow) {
       window.alert("Please allow pop-ups for Caribex to print labels. / Permita las ventanas emergentes de Caribex para imprimir etiquetas.");
       return;
     }
-    const sizes: Record<CaribexLabelSize, { page: string; width: string; height: string; qr: string }> = {
-      "1.5x2.25": { page: "1.5in 2.25in", width: "1.5in", height: "2.25in", qr: "0.68in" },
-      "40x60mm": { page: "40mm 60mm", width: "40mm", height: "60mm", qr: "24mm" },
-      "2x3": { page: "2in 3in", width: "2in", height: "3in", qr: "1.15in" },
-      "2x2": { page: "2in 2in", width: "2in", height: "2in", qr: "0.72in" },
-      "4x6": { page: "4in 6in", width: "4in", height: "6in", qr: "2.4in" },
-      "a4-12": { page: "A4 portrait", width: "3.8in", height: "1.8in", qr: "0.9in" },
-    };
-    const size = sizes[labelSize];
-    const escapeHtml = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\"/g, "&quot;").replace(/'/g, "&#39;");
-    const labelMarkup = labels.map((label) => {
-      const destination = label.destinationPort as FerryPort | null | undefined;
-      const portName = destination && destination in FERRY_PORT_LABELS ? FERRY_PORT_LABELS[destination] : "";
-      const portStyle = destination && destination in PORT_COLORS ? PORT_COLORS[destination] : { color: "#0f4c81", tint: "#eff6ff" };
-      const account = label.accountNumber ? formatAccountNumber(label.accountNumber, destination) : "";
-      const route = portName ? `<div class="label-route"><span class="route-badge">${escapeHtml(portName.charAt(0))}</span><span>${escapeHtml(portName)}</span></div>` : "";
-      return `
-        <article class="label" data-size="${labelSize}" style="--route-color:${portStyle.color};--route-tint:${portStyle.tint}">
-          <div class="label-brand">CARIBEX LOGISTICS GROUP</div>
-          <div class="label-tagline">YOUR CARGO · OUR COMMITMENT</div>
-          ${(route || account) ? `<div class="label-personal">${route}${account ? `<strong class="label-account">${escapeHtml(account)}</strong>` : ""}</div>` : ""}
-          <div class="label-type">STOCK</div>
-          <div class="label-code">${escapeHtml(label.boxCode)}</div>
-          <div class="label-qr-group"><img src="${qrCodes[label.boxCode]}" alt="QR for ${escapeHtml(label.tracking)}"><div class="label-under-qr">${escapeHtml(label.boxCode)}</div></div>
-          <img class="label-corner-qr" src="${qrCodes[label.boxCode]}" alt="">
-        </article>
-      `;
-    }).join("");
-    const sheetLayout = labelSize === "a4-12"
-      ? ".label-grid{display:grid;grid-template-columns:repeat(2,3.8in);grid-template-rows:repeat(6,1.8in);gap:0;justify-content:center;align-content:center}.label{break-inside:avoid;page-break-inside:avoid}"
-      : `.label-grid{display:block}.label{page-break-after:always;break-after:page}.label:last-child{page-break-after:auto;break-after:auto}`;
+    const page = labelSize === "a4-12" ? "A4 portrait" : ({
+      "1.5x2.25": "1.5in 2.25in",
+      "40x60mm": "40mm 60mm",
+      "2x3": "2in 3in",
+      "2x2": "2in 2in",
+      "4x6": "4in 6in",
+    } as Record<Exclude<CaribexLabelSize, "a4-12">, string>)[labelSize];
+    const cardsMarkup = previewCards.map((card) => card.outerHTML).join("");
     printWindow.document.open();
     printWindow.document.write(`<!doctype html><html lang="${isEs ? "es" : "en"}"><head><meta charset="utf-8"><title>${isEs ? "Etiquetas Caribex" : "Caribex labels"}</title><style>
-      @page{size:${size.page};margin:${labelSize === "a4-12" ? "0.12in" : "0"}}
-      *{box-sizing:border-box}
-      html,body{margin:0;padding:0;background:#fff;color:#111827;font-family:Arial,Helvetica,sans-serif}
-      .label-grid{margin:0;padding:0}
-      ${sheetLayout}
-      .label{position:relative;width:${size.width};height:${size.height};margin:0;padding:.16in .38in .18in .18in;border:3px solid #000;text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:space-between;overflow:hidden;color:#000}
-      .label-brand{width:100%;border-bottom:3px solid #000;padding-bottom:.07in;color:#000;font-size:21px;font-weight:900;letter-spacing:.06em;line-height:1.05}
-      .label-tagline{font-size:9px;font-weight:700;letter-spacing:.08em}
-      .label-personal{display:flex;align-items:center;justify-content:center;gap:.12in;min-height:.24in;color:var(--route-color);font-size:11px;font-weight:800}
-      .label-route{display:flex;align-items:center;gap:.05in;white-space:nowrap}
-      .route-badge{display:grid;place-items:center;width:.25in;height:.25in;border-radius:.05in;background:var(--route-color);color:#fff;font-size:11px}
-      .label-account{font-size:14px;font-weight:900;white-space:nowrap}
-      .label-type{font-size:21px;font-weight:900;letter-spacing:.3em}
-      .label img{display:block;width:2.65in;height:2.65in;margin:auto;object-fit:contain;image-rendering:pixelated}
-      .label-brand{width:100%;border-bottom:3px solid #000;padding-bottom:.07in;color:#000;font-size:21px;font-weight:900;letter-spacing:.06em;line-height:1.05}
-      .label-tagline{font-size:9px;font-weight:700;letter-spacing:.08em}
-      .label-code{width:100%;font-size:31px;font-weight:900;line-height:1;word-break:break-all}
-      .label-under-qr{margin-top:.12in;font-size:27px;font-weight:900;line-height:1;word-break:break-all;width:auto!important;margin-left:0!important;text-align:center}
-      .label-qr-group{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.04in}
-      .label-qr-group img{margin:0}
-      .label-meta{width:100%;display:flex;justify-content:space-between;border-top:2px solid #000;padding-top:6px;font-size:10px;font-weight:700}
-      .label-corner-qr{position:absolute;left:.07in;bottom:.07in;width:.65in;height:.65in;object-fit:contain}
-      .label[data-size="1.5x2.25"] .label-qr-group>img{width:.68in;height:.68in}.label[data-size="1.5x2.25"] .label-brand{font-size:10px}.label[data-size="1.5x2.25"] .label-code,.label[data-size="1.5x2.25"] .label-under-qr{font-size:9px;line-height:1.1;overflow-wrap:anywhere}.label[data-size="1.5x2.25"] .label-under-qr{width:calc(100% - .42in);margin-left:.42in}.label[data-size="1.5x2.25"] .label-corner-qr{width:.36in;height:.36in;z-index:2;background:#fff}
-      .label[data-size="40x60mm"] .label-qr-group>img{width:24mm;height:24mm}.label[data-size="40x60mm"] .label-brand{font-size:11px}.label[data-size="40x60mm"] .label-code,.label[data-size="40x60mm"] .label-under-qr{font-size:10px;line-height:1.1;overflow-wrap:anywhere}.label[data-size="40x60mm"] .label-under-qr{width:calc(100% - .44in);margin-left:.44in}.label[data-size="40x60mm"] .label-corner-qr{width:.38in;height:.38in;z-index:2;background:#fff}
-      .label[data-size="2x3"] .label-qr-group>img{width:1.15in;height:1.15in}.label[data-size="2x3"] .label-brand{font-size:14px}.label[data-size="2x3"] .label-code,.label[data-size="2x3"] .label-under-qr{font-size:12px;line-height:1.1;overflow-wrap:anywhere}.label[data-size="2x3"] .label-under-qr{width:calc(100% - .48in);margin-left:.48in}.label[data-size="2x3"] .label-corner-qr{width:.42in;height:.42in;z-index:2;background:#fff}
-      .label[data-size="2x2"] .label-qr-group>img{width:.72in;height:.72in}.label[data-size="2x2"] .label-brand{font-size:11px}.label[data-size="2x2"] .label-code,.label[data-size="2x2"] .label-under-qr{font-size:9px;line-height:1.1;overflow-wrap:anywhere}.label[data-size="2x2"] .label-under-qr{width:calc(100% - .42in);margin-left:.42in}.label[data-size="2x2"] .label-corner-qr{width:.36in;height:.36in;z-index:2;background:#fff}
-      ${labelSize === "a4-12" ? ".label-top{min-height:.3in}.label-brand{font-size:15px}.label-route{font-size:10px}.route-badge{width:.25in;height:.25in;font-size:10px}.label-account{font-size:12px}.label-code{font-size:13px}" : ""}
-      .label[data-size="1.5x2.25"] .label-qr-group,.label[data-size="40x60mm"] .label-qr-group,.label[data-size="2x3"] .label-qr-group,.label[data-size="2x2"] .label-qr-group{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.04in;margin:auto 0 .32in}
-      .label[data-size="1.5x2.25"] .label-qr-group img,.label[data-size="40x60mm"] .label-qr-group img,.label[data-size="2x3"] .label-qr-group img,.label[data-size="2x2"] .label-qr-group img{margin:0}
-      .label[data-size="1.5x2.25"] .label-under-qr,.label[data-size="40x60mm"] .label-under-qr,.label[data-size="2x3"] .label-under-qr,.label[data-size="2x2"] .label-under-qr{margin-top:0!important}
-      @media print{html,body{width:auto!important;height:auto!important;overflow:visible!important}.label{break-inside:avoid;page-break-inside:avoid}}
-    </style></head><body><main class="label-grid">${labelMarkup}</main><script>
+      @page{size:${page};margin:${labelSize === "a4-12" ? "0.12in" : "0"}}
+      ${previewStyles}
+      html,body{margin:0;padding:0;background:#fff}
+      .print-batch-sheet{margin:0;padding:0;display:${labelSize === "a4-12" ? "grid" : "block"};grid-template-columns:${labelSize === "a4-12" ? "repeat(4,2.48in)" : "none"};grid-template-rows:${labelSize === "a4-12" ? "repeat(3,3.86in)" : "none"};gap:0;justify-content:center;align-content:center}
+      .print-batch-sheet .caribex-batch-label{margin:0!important}
+    </style></head><body><main class="print-batch-sheet">${cardsMarkup}</main><script>
+      window.addEventListener('load',function(){var images=Array.from(document.images);Promise.all(images.map(function(image){return image.decode?image.decode().catch(function(){}):Promise.resolve()})).then(function(){window.focus();setTimeout(function(){window.print()},150)})});
+      window.addEventListener('afterprint',function(){window.close()});
+    </script></body></html>`);
+    printWindow.document.close();
       window.addEventListener('load',function(){var images=Array.from(document.images);Promise.all(images.map(function(image){return image.decode?image.decode().catch(function(){}):Promise.resolve()})).then(function(){window.focus();setTimeout(function(){window.print()},150)})});
       window.addEventListener('afterprint',function(){window.close()});
     </script></body></html>`);
@@ -131,7 +92,7 @@ export default function CaribexBatchLabelPrint({ labels, onClose, isEs = false, 
 
   return (
     <div className="caribex-batch-label-overlay" role="dialog" aria-modal="true">
-      <style>{`
+      <style data-caribex-batch-label-style>{`
         .caribex-batch-label-overlay { position: fixed; inset: 0; z-index: 110; overflow: auto; padding: 24px; background: rgba(15,23,42,.55); }
         .caribex-batch-label-sheet { max-width: 900px; margin: 0 auto; padding: 18px; background: #fff; border-radius: 16px; }
         .caribex-batch-label-actions { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 16px; }
@@ -170,7 +131,7 @@ export default function CaribexBatchLabelPrint({ labels, onClose, isEs = false, 
         .caribex-batch-label[data-size="4x6"] { --label-width: 4in; --label-height: 6in; }
         .caribex-batch-label[data-size="1.5x2.25"] img { width: .85in; height: .85in; }
         .caribex-batch-label[data-size="2x2"] img { width: .9in; height: .9in; }
-        .caribex-batch-label[data-size="a4-12"] { --label-width: 3.8in; --label-height: 1.8in; }
+        .caribex-batch-label[data-size="a4-12"] { --label-width: 2.48in; --label-height: 3.86in; }
         .caribex-batch-label[data-size="a4-12"] img { width: .9in; height: .9in; }
         .caribex-batch-label[data-size="1.5x2.25"] .caribex-batch-label-qr-group > img { width: .68in; height: .68in; }
         .caribex-batch-label[data-size="40x60mm"] .caribex-batch-label-qr-group > img { width: 24mm; height: 24mm; }
@@ -201,7 +162,7 @@ export default function CaribexBatchLabelPrint({ labels, onClose, isEs = false, 
           <button type="button" onClick={onClose}>{isEs ? "Cerrar" : "Close"}</button>
           <button type="button" onClick={printLabels}>{isEs ? "Imprimir etiquetas" : "Print new-box labels"}</button>
         </div>
-        <div className="caribex-batch-grid">
+        <div className="caribex-batch-grid" style={labelSize === "a4-12" ? { gridTemplateColumns: "repeat(4, 2.48in)", gap: 0, justifyContent: "center" } : undefined}>
           {labels.map((label) => (
             <div className="caribex-batch-label" data-size={labelSize} key={label.boxCode} style={{ "--route-color": label.destinationPort && label.destinationPort in PORT_COLORS ? PORT_COLORS[label.destinationPort as FerryPort].color : "#0f4c81", "--route-tint": label.destinationPort && label.destinationPort in PORT_COLORS ? PORT_COLORS[label.destinationPort as FerryPort].tint : "#eff6ff" } as CSSProperties}>
               <div className="caribex-batch-label-brand">CARIBEX LOGISTICS GROUP</div>

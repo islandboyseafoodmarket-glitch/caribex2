@@ -632,7 +632,7 @@ export default function GestionAlmacen() {
         supabase.from("paquetes_registro").select("*").eq("id", pkg.id).maybeSingle(),
         supabase.from("paquetes_checkin").select("*").eq("paquete_id", pkg.id),
         supabase.from("contenedor_paquetes").select("contenedor_id, contenedores:contenedor_id (id, codigo, creado_en)").eq("paquete_id", pkg.id),
-        supabase.from("staff_action_logs").select("id, actor_name, actor_email, actor_role, action, success, error_message, details, created_at").eq("entity_id", pkg.id).order("created_at", { ascending: true }).limit(500),
+        supabase.from("staff_action_logs").select("id, actor_name, actor_email, actor_role, action, success, error_message, details, created_at").eq("entity_id", pkg.id).neq("action", "package_scanned").order("created_at", { ascending: true }).limit(500),
         supabase.from("pickup_signatures").select("id, signed_at, shipment_ids, trackings, signature_paths, captured_by_role").contains("shipment_ids", [pkg.id]).order("signed_at", { ascending: true }).limit(100),
         supabase.from("ferry_manifest_entries").select("id, paquete_id, puerto, numero_reserva, enviado_en, despachado_en").eq("paquete_id", pkg.id).order("despachado_en", { ascending: false, nullsFirst: false }).limit(20),
       ]);
