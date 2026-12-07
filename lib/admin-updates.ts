@@ -10,6 +10,14 @@ export type AdminUpdate = {
 export const RECENT_ADMIN_UPDATES: AdminUpdate[] = [
   {
     date: "2026-12-07",
+    version: "Web Ferry v1.0.9",
+    area: "Ferry manifest and bills",
+    platform: "Admin web",
+    summary: "Restored the Ferry Manifest as the primary workspace and added a compact Bills icon control so container bills open separately without obscuring manifest controls or reports.",
+    reference: "8fde063",
+  },
+  {
+    date: "2026-12-07",
     version: "Web Scanner Devices v1.0.2",
     area: "Active Scanner Devices",
     platform: "Admin web",
