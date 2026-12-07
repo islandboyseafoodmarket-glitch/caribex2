@@ -11,19 +11,20 @@ const releaseNotes = [
   "The permission checks are enforced by the server as well as the Android UI, including scanner-session validation and legacy shipment-workflow compatibility.",
   "Container Unloading now shows the ferry set-aside banner and opens the To ferry screen with the scanned tracking number preloaded; repeat scans show Sent to Ferry and booking status in Shipment Details.",
   "Scan Again from unloading clears the prior shipment and opens the camera for the next package, while Update Package and other manual-entry dialogs remain keyboard-scrollable.",
-  "The Android build is 1.2.64 / code 1287 and uses the compatible Caribex signing certificate for forward updates and authorized rollback testing.",
-  "Android TypeScript checks, lint, regression tests, and the production Gradle build completed successfully. Physical-device acceptance testing remains required.",
+  "The Android build is 1.2.65 / code 1289 with a durable offline queue for network and server failures; queued operations show Pending, not complete and replay with idempotent operation IDs.",
+  "Scanner authentication now sends redacted device metadata and app version, heartbeat activity is visible in Admin Scanner Devices, and device sessions can be monitored or revoked.",
+  "Android TypeScript checks, regression tests, and the signed production Gradle build completed successfully. Physical-device acceptance testing remains required.",
 ];
 
 export async function GET() {
   return NextResponse.json(
     {
       app: "Caribex Warehouse Management",
-      version: "1.2.64",
-      version_code: 1287,
-      apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/EuqUEzYMHSmhWbTA.apk",
-      filename: "Caribex-Warehouse-Management-1.2.64-1287-release.apk",
-      apk_sha256: "f07afc216427e9ccf0cc67ed207d406980659b18d3f9f8acd1dd590eaaea9822",
+      version: "1.2.65",
+      version_code: 1289,
+      apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/TobeAowyWkflxNir.apk",
+      filename: "Caribex-Warehouse-Management-1.2.65-1289-release.apk",
+      apk_sha256: "302a989457c7caa90e0b7f185bdd2f8c36d168abd27d65ecf2f759d7dd22c4a5",
       release_notes: releaseNotes,
       release_history: [
         { version: "1.2.64", version_code: 1287, release_notes: releaseNotes },
@@ -80,8 +81,8 @@ export async function GET() {
           filename: "Caribex-Warehouse-Management-1.2.63-rollback-code-1288.apk",
           apk_sha256: "4dd4398b5d7daad9175c95442781dd58d44c5dd9d0ed12fe7cd42fb217a7fa52",
           release_notes: [
-            "v1.2.63 is the previous application payload republished with Android code 1288 so phones on 1.2.64/code 1287 can install it.",
-            "This rolls back the phone app only, not the server database. A later forward installation must use Android code greater than 1288.",
+          "v1.2.63 is the previous application payload republished with Android code 1288 so phones on 1.2.65/code 1289 can install it as a rollback.",
+          "This rolls back the phone app only, not the server database. A later forward installation must use Android code greater than 1288.",
           ],
         },
       ],
