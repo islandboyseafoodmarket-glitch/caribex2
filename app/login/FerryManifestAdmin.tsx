@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
-import { Archive, ChevronDown, Copy, Download, ExternalLink, List, LockKeyhole, MessageCircle, Plus, RefreshCw, Ship } from "lucide-react";
+import { Archive, ChevronDown, Copy, Download, ExternalLink, List, LockKeyhole, MessageCircle, Plus, Receipt, RefreshCw, Ship } from "lucide-react";
 import { supabase } from "../../lib/supabaseClient";
 import { downloadFerryManifestExcel, FERRY_PORT_STYLES, formatFerryAccountNumber, type FerryManifestData, type FerryManifestEntry } from "../../lib/ferry-manifest-export";
 import { FERRY_PORT_LABELS, FERRY_PORT_ORDER, type FerryPort } from "../../lib/shipping-rules";
@@ -66,6 +66,7 @@ export default function FerryManifestAdmin({ showBanner = true }: { showBanner?:
   const [billsData, setBillsData] = useState<FerryBillsData | null>(null);
   const [billsLoading, setBillsLoading] = useState(false);
   const [billsError, setBillsError] = useState<string | null>(null);
+  const [workspaceView, setWorkspaceView] = useState<"manifest" | "bills">("manifest");
   const [entryManifest, setEntryManifest] = useState<Manifest | null>(null);
   const [adminEntries, setAdminEntries] = useState<AdminEntry[]>([]);
   const [entryDrafts, setEntryDrafts] = useState<Record<string, { booking: string }>>({});
@@ -380,6 +381,15 @@ export default function FerryManifestAdmin({ showBanner = true }: { showBanner?:
         </ol>
       </details>
 
+      <div className="ferry-manifest-view-switch" role="tablist" aria-label="Ferry manifest views">
+        <button type="button" role="tab" aria-selected={workspaceView === "manifest"} className={`ferry-manifest-view-button${workspaceView === "manifest" ? " is-active" : ""}`} onClick={() => setWorkspaceView("manifest")}>
+          <Ship size={16} /> Ferry manifest
+        </button>
+        <button type="button" role="tab" aria-selected={workspaceView === "bills"} className={`ferry-manifest-view-button${workspaceView === "bills" ? " is-active" : ""}`} onClick={() => setWorkspaceView("bills")}>
+          <Receipt size={16} /> Container bills
+        </button>
+      </div>
+
       <div className="ferry-manifest-toolbar">
         <div className="ferry-manifest-location-switch" role="group" aria-label="Ferry location">
           <span className="ferry-manifest-step-label">1. Location</span>
@@ -476,7 +486,7 @@ export default function FerryManifestAdmin({ showBanner = true }: { showBanner?:
         </div>}
       </section>}
 
-      {selectedContainer && <section className="ferry-manifest-bills" aria-live="polite" style={{ margin: "0 0 1rem", padding: "1rem", border: "1px solid #dbe4ed", borderRadius: "14px", background: "#fff" }}>
+      {selectedContainer && workspaceView === "bills" && <section className="ferry-manifest-bills" aria-live="polite" style={{ margin: "0 0 1rem", padding: "1rem", border: "1px solid #dbe4ed", borderRadius: "14px", background: "#fff" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "1rem", flexWrap: "wrap", marginBottom: "0.8rem" }}>
           <div>
             <h3 style={{ margin: 0, color: "#0f3d68" }}>Container bills</h3>
@@ -509,9 +519,9 @@ export default function FerryManifestAdmin({ showBanner = true }: { showBanner?:
         </div>}
       </section>}
 
-      {!loading && !selectedManifest && !reportData && <div className="ferry-manifest-empty-state"><Ship size={28} /><p>{manifests.length ? "Select a container with an existing report or create a manifest for a new one." : "No ferry manifests yet. Select a container above to create the first manifest."}</p></div>}
-      {reportLoading && <p role="status" className="ferry-manifest-report-loading">Loading ferry report…</p>}
-      {reportData && reportManifest && <section className="ferry-manifest-report">
+      {workspaceView === "manifest" && !loading && !selectedManifest && !reportData && <div className="ferry-manifest-empty-state"><Ship size={28} /><p>{manifests.length ? "Select a container with an existing report or create a manifest for a new one." : "No ferry manifests yet. Select a container above to create the first manifest."}</p></div>}
+      {workspaceView === "manifest" && reportLoading && <p role="status" className="ferry-manifest-report-loading">Loading ferry report…</p>}
+      {workspaceView === "manifest" && reportData && reportManifest && <section className="ferry-manifest-report">
         <div className="ferry-manifest-report-heading">
           <div>
             <h3>Container arriving on {arrivalDateLabel(reportData.manifest.container_creado_en || reportManifest.semana_inicio)}</h3>
