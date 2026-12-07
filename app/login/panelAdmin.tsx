@@ -778,6 +778,12 @@ const App = () => {
     };
   }, [activeTab]);
 
+  useEffect(() => {
+    // Notices belong to the action that produced them. Do not carry an error
+    // from Operations Overview or Scanner Devices into another Admin tab.
+    setAdminNotice(null);
+  }, [activeTab]);
+
   const generateNewBoxLabels = async (requestedCount = newBoxLabelCount) => {
     const count = Math.min(100, Math.max(1, Math.floor(Number(requestedCount) || 1)));
     manualLabelsSavingRef.current = true;

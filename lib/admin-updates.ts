@@ -14,7 +14,7 @@ export const RECENT_ADMIN_UPDATES: AdminUpdate[] = [
     area: "Active Scanner Devices",
     platform: "Admin web",
     summary: "Widened the active scanner-device page so operator, device, platform, app version, state, heartbeat, and revoke controls remain readable together on desktop screens.",
-    reference: "pending",
+    reference: "5b3e2e9",
   },
   {
     date: "2026-12-07",

@@ -4,7 +4,10 @@ import { DATABASE_STATUS } from "../../../../lib/shipping-rules";
 export const dynamic = "force-dynamic";
 
 async function countRows(supabase: ReturnType<typeof createAdminClient>, table: string, filter?: (query: any) => any) {
-  let query = supabase.from(table).select("id", { count: "exact", head: true });
+  // Keep the response bounded while still requesting the exact server count.
+  // Head-only count requests can fail for some production PostgREST table
+  // combinations and surface as a generic Admin "Unexpected error".
+  let query = supabase.from(table).select("id", { count: "exact" }).limit(1);
   if (filter) query = filter(query);
   const { count, error } = await query;
   if (error) throw error;
