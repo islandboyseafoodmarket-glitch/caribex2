@@ -10,6 +10,13 @@ export type AdminUpdate = {
 export const RECENT_ADMIN_UPDATES: AdminUpdate[] = [
   {
     date: "2026-12-07",
+    version: "Web Admin v1.0.4 · Shipments v1.0.9 · Reports v1.2.6 · Ferry v1.0.10",
+    area: "Shipment activity and Admin labels",
+    platform: "Admin and Staff web",
+    summary: "Shipment history now focuses on workflow or status changes, problems, notes, and tracked field changes while keeping Last scanned separate. Recognized shipment, package, and account labels are shown in English in the updated Admin views.",
+  },
+  {
+    date: "2026-12-07",
     version: "Web Ferry v1.0.9",
     area: "Ferry manifest and bills",
     platform: "Admin web",

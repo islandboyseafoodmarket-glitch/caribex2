@@ -32,6 +32,7 @@ import { CLIENT360_TAB_VERSION } from "../../lib/client360-version";
 import { SHIPMENTS_TAB_VERSION } from "../../lib/shipments-version";
 import { RECENT_ADMIN_UPDATES } from "../../lib/admin-updates";
 import ShipmentDetailsModal from "../../components/ShipmentDetailsModal";
+import { adminAccountTypeLabel, adminPackageTypeLabel, adminShipmentStatusLabel } from "../../lib/admin-ui-labels";
 
 /**
  * DASHBOARD OPERATIVO - VERSIÓN VISUAL PURA
@@ -144,7 +145,7 @@ const auditChangeLines = (log: any) => {
   if (details.report_message) lines.push(`Report: ${String(details.report_message)}`);
   if (details.app_version) lines.push(`App version: ${String(details.app_version)}`);
   if (fromStatus !== undefined && toStatus !== undefined && String(fromStatus) !== String(toStatus)) {
-    lines.push(`Stage: ${String(fromStatus || "Empty")} → ${String(toStatus || "Empty")}`);
+    lines.push(`Stage: ${adminShipmentStatusLabel(fromStatus, "Empty")} → ${adminShipmentStatusLabel(toStatus, "Empty")}`);
   }
   const fields: Record<string, string> = {
     numero_cliente_id: "Customer",
@@ -176,6 +177,18 @@ const auditChangeLines = (log: any) => {
   return lines;
 };
 
+const isVisibleStaffActionLog = (log: any) => {
+  const entityType = String(log?.entity_type || "").toLowerCase();
+  const isShipmentLog = Boolean(log?.tracking) || /shipment|package|paquete/.test(entityType);
+  if (!isShipmentLog) return true;
+  const action = String(log?.action || "").toLowerCase();
+  const changes = auditChangeLines(log);
+  if (action === "receiving_package_created") return false;
+  if (log?.details?.source === "database_trigger" && changes.length === 0) return false;
+  if (changes.length > 0) return true;
+  return action.includes("workflow") || action.includes("status") || action.includes("problem") || action.includes("issue") || action.includes("note");
+};
+
 const shipmentStage = (status: string | null | undefined) => {
   const value = (status || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   if (value.includes("entregado") || value.includes("recogido") || value.includes("picked")) return "PICKED_UP";
@@ -185,12 +198,13 @@ const shipmentStage = (status: string | null | undefined) => {
   return "RECEIVED";
 };
 
-const WEB_ADMIN_VERSION = "1.0.3";
+const WEB_ADMIN_VERSION = "1.0.4";
 const WEB_TAB_VERSIONS: Record<string, string> = {
   pedidos: SHIPMENTS_TAB_VERSION,
+  activityLogs: WEB_ADMIN_VERSION,
   finanzas: "1.0.4",
   expenses: "1.0.4",
-  ferry: "1.0.9",
+  ferry: "1.0.10",
   dispatches: "1.0.7",
   facturas: "1.0.6",
   track: "1.0.3",
@@ -198,11 +212,10 @@ const WEB_TAB_VERSIONS: Record<string, string> = {
 	  incidencias: "1.0.3",
 	  clientes: "1.0.4",
 	  prepaid: "1.0.4",
-  reports: "1.2.5",
+  reports: "1.2.6",
   labels: CARIBEX_LABEL_TAB_VERSION,
   containers: "1.0.7",
   personal: "1.0.4",
-  activityLogs: "1.0.4",
   updates: "1.0.2",
   scannerDevices: "1.0.2",
   operationsOverview: "1.0.1",
@@ -1510,7 +1523,7 @@ const App = () => {
     shipments.forEach((shipment) => { const key = shipment.containerLabels?.[0] || 'No container assigned'; grouped.set(key, [...(grouped.get(key) || []), shipment]); });
     const groupedSections = Array.from(grouped.entries()).map(([container, containerShipments]) => {
       const containerTotal = containerShipments.reduce((sum, shipment) => sum + Number(shipment.cubic_feet || 0), 0);
-      const rows = containerShipments.map((shipment) => `<tr><td>${String(shipment.tracking || '-')}</td><td>${String(shipment.carrier || '-')}</td><td>${String(shipment.tipo_paquete || '-')}</td><td>${String(shipment.estado || '-')}</td><td>${String(shipment.contenido || '-')}</td><td>${[shipment.largo, shipment.ancho, shipment.alto].every((value) => Number(value) > 0) ? `${shipment.largo} × ${shipment.ancho} × ${shipment.alto} in` : '-'}</td><td>${Number(shipment.cubic_feet || 0).toFixed(2)} ft³</td><td>$${(Number(shipment.cubic_feet || 0) * rate).toFixed(2)}</td><td>${formatStaffDateTime(shipment.hora_fecha || '')}</td></tr>`).join('');
+      const rows = containerShipments.map((shipment) => `<tr><td>${String(shipment.tracking || '-')}</td><td>${String(shipment.carrier || '-')}</td><td>${adminPackageTypeLabel(shipment.tipo_paquete, '-')}</td><td>${adminShipmentStatusLabel(shipment.estado, '-')}</td><td>${String(shipment.contenido || '-')}</td><td>${[shipment.largo, shipment.ancho, shipment.alto].every((value) => Number(value) > 0) ? `${shipment.largo} × ${shipment.ancho} × ${shipment.alto} in` : '-'}</td><td>${Number(shipment.cubic_feet || 0).toFixed(2)} ft³</td><td>$${(Number(shipment.cubic_feet || 0) * rate).toFixed(2)}</td><td>${formatStaffDateTime(shipment.hora_fecha || '')}</td></tr>`).join('');
       return `<section><h2>${container} <span>(${containerShipments.length} shipment${containerShipments.length === 1 ? '' : 's'} · ${containerTotal.toFixed(2)} ft³)</span></h2><table><thead><tr><th>Tracking</th><th>Carrier</th><th>Type</th><th>Stage</th><th>Contents</th><th>Dimensions</th><th>Cubic feet</th><th>Usage value</th><th>Date</th></tr></thead><tbody>${rows}</tbody></table></section>`;
     }).join('') || '<p>No shipments recorded for this prepaid account.</p>';
     const reportTotal = shipments.reduce((sum, shipment) => sum + Number(shipment.cubic_feet || 0), 0);
@@ -3208,11 +3221,11 @@ const App = () => {
             </select>
             <button type="button" className="pa-primary-btn" onClick={() => void cargarStaffActionLogs()} disabled={staffLogsLoading}>{staffLogsLoading ? 'Loading…' : 'Refresh logs'}</button>
           </div>
-          {staffActionLogs.length === 0 ? <p style={{ padding: '1.5rem', color: '#64748b' }}>{staffLogsLoading ? 'Loading staff activity…' : 'No staff activity has been recorded yet.'}</p> : (
+          {staffActionLogs.filter(isVisibleStaffActionLog).length === 0 ? <p style={{ padding: '1.5rem', color: '#64748b' }}>{staffLogsLoading ? 'Loading staff activity…' : 'No relevant staff activity has been recorded yet.'}</p> : (
             <div className="activity-logs-table-wrap" tabIndex={0} role="region" aria-label="Staff activity log table; scroll horizontally to view all columns on wider screens">
               <table className="admin-table activity-logs-table">
                 <thead><tr><th>Date</th><th>Staff Member</th><th>Action</th><th>Area</th><th>Shipment / Customer</th><th>Result</th><th>What Changed</th></tr></thead>
-                <tbody>{staffActionLogs.map((log) => {
+                <tbody>{staffActionLogs.filter(isVisibleStaffActionLog).map((log) => {
                   const changes = auditChangeLines(log);
                   const actor = log.actor_name || log.actor_email || 'Unknown Staff';
                   const role = log.actor_role ? String(log.actor_role).replace(/^./, (letter) => letter.toUpperCase()) : 'Unknown Role';
@@ -3874,7 +3887,7 @@ const App = () => {
                   </span>
                   <span style={{ color: '#475569', textTransform: 'capitalize', minWidth: 110 }}>{c.puerto || '-'}</span>
                   <span style={{ color: '#475569', minWidth: 120, display: 'grid', gap: '0.25rem' }}>
-                    <span>{c.tipo_cuenta || '-'}</span>
+                    <span>{adminAccountTypeLabel(c.tipo_cuenta, '-')}</span>
                   </span>
                   <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.35rem' }}>
                     <button
@@ -4094,7 +4107,7 @@ const App = () => {
                         display: 'inline-block',
                       }}
                     >
-                      {p.estado || '-'}
+                      {adminShipmentStatusLabel(p.estado, '-')}
                     </span>
                     <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.35rem' }} onClick={(event) => event.stopPropagation()}>
                       <button

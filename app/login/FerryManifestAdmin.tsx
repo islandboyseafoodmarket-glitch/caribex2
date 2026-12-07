@@ -7,6 +7,7 @@ import { supabase } from "../../lib/supabaseClient";
 import { downloadFerryManifestExcel, FERRY_PORT_STYLES, formatFerryAccountNumber, type FerryManifestData, type FerryManifestEntry } from "../../lib/ferry-manifest-export";
 import { FERRY_PORT_LABELS, FERRY_PORT_ORDER, type FerryPort } from "../../lib/shipping-rules";
 import { formatCustomerName } from "../../lib/customer-format";
+import { adminShipmentStatusLabel } from "../../lib/admin-ui-labels";
 
 type Container = { id: string; codigo: string | null; creado_en?: string | null };
 type Manifest = {
@@ -482,7 +483,7 @@ export default function FerryManifestAdmin({ showBanner = true }: { showBanner?:
         <h4 style={{ margin: "0 0 0.6rem", color: "#0f3d68", fontSize: "0.9rem" }}>Packages in container awaiting official unload</h4>
         {!selectedContainer ? <p style={{ margin: 0, color: "#64748b" }}>Select a container to see packages that have not yet been officially unloaded.</p> : pendingLoading ? <p style={{ margin: 0, color: "#64748b" }}>Loading packages…</p> : pendingError ? <p style={{ margin: 0, color: "#b91c1c" }}>{pendingError}</p> : pendingPackages.length === 0 ? <p style={{ margin: 0, color: "#64748b" }}>No packages in this container are awaiting official unload.</p> : <div className="ferry-manifest-pending-list">
           <div className="ferry-manifest-pending-header"><strong>Tracking</strong><strong>Customer</strong><strong>Account</strong><strong>Status</strong></div>
-          {pendingPackages.map((item) => <div key={item.id} className="ferry-manifest-pending-row"><span data-label="Tracking">{item.tracking}</span><span data-label="Customer">{formatCustomerName(item.customer_name, "Unassigned")}</span><span data-label="Account">{item.customer_account || "—"}</span><span data-label="Status">{item.status}</span></div>)}
+          {pendingPackages.map((item) => <div key={item.id} className="ferry-manifest-pending-row"><span data-label="Tracking">{item.tracking}</span><span data-label="Customer">{formatCustomerName(item.customer_name, "Unassigned")}</span><span data-label="Account">{item.customer_account || "—"}</span><span data-label="Status">{adminShipmentStatusLabel(item.status, "Unknown")}</span></div>)}
         </div>}
       </section>}
 

@@ -2,6 +2,7 @@
 
 import React from "react";
 import { formatStaffDateTime } from "../lib/staff-date-format";
+import { adminPackageTypeLabel, adminShipmentStatusLabel } from "../lib/admin-ui-labels";
 
 type ShipmentCustomer = {
   id?: string | null;
@@ -91,17 +92,26 @@ const statusColor = (status: string) => {
 
 const activityLabel = (action: unknown) => String(action || "Update").replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 
-const changedLines = (event: ShipmentActivity) => {
+const changedLines = (event: ShipmentActivity, isEs = false) => {
   const details = event.details || {};
   const current = details.new && typeof details.new === "object" ? details.new : {};
   const previous = details.old && typeof details.old === "object" ? details.old : {};
   const from = details.from_status ?? previous.estado;
   const to = details.to_status ?? current.estado;
   const lines: string[] = [];
-  if (from !== undefined && to !== undefined && String(from) !== String(to)) lines.push(`Status: ${String(from || "Empty")} → ${String(to || "Empty")}`);
+  if (from !== undefined && to !== undefined && String(from) !== String(to)) lines.push(`Status: ${isEs ? String(from || "Empty") : adminShipmentStatusLabel(from, "Empty")} → ${isEs ? String(to || "Empty") : adminShipmentStatusLabel(to, "Empty")}`);
   if (Array.isArray(details.changed_fields) && details.changed_fields.length) lines.push(`Updated fields: ${details.changed_fields.join(", ")}`);
   if (details.report_message) lines.push(`Report: ${String(details.report_message)}`);
   return lines;
+};
+
+const isMeaningfulActivity = (event: ShipmentActivity) => {
+  const action = String(event.action || "").toLowerCase();
+  const changes = changedLines(event);
+  if (action === "receiving_package_created") return false;
+  if (event.details?.source === "database_trigger" && changes.length === 0) return false;
+  if (changes.length > 0) return true;
+  return action.includes("workflow") || action.includes("status") || action.includes("problem") || action.includes("issue") || action.includes("note");
 };
 
 export default function ShipmentDetailsModal({
@@ -129,10 +139,13 @@ export default function ShipmentDetailsModal({
   };
   const checkin = shipment.detalleCheckin || {};
   const activity = Array.isArray(shipment.activity) ? shipment.activity : [];
+  const visibleActivity = activity.filter(isMeaningfulActivity);
   const signatures = Array.isArray(shipment.pickupSignatures) ? shipment.pickupSignatures : [];
   const children = Array.isArray(shipment.consolidates) ? shipment.consolidates : [];
   const containers = Array.isArray(shipment.contenedores) ? shipment.contenedores : [];
-  const status = String(shipment.estado || (isEs ? "Desconocido" : "Unknown"));
+  const rawStatus = String(shipment.estado || (isEs ? "Desconocido" : "Unknown"));
+  const status = isEs ? rawStatus : adminShipmentStatusLabel(rawStatus, "Unknown");
+  const packageType = isEs ? shipment.tipo_paquete || "Package" : adminPackageTypeLabel(shipment.tipo_paquete, "Package");
   const photos = nonEmptyPhotoUrls(shipment.notas_imagenes);
   const isAdmin = role === "admin";
 
@@ -151,7 +164,7 @@ export default function ShipmentDetailsModal({
       <div style={{ display: "flex", alignItems: "center", gap: "0.65rem", borderBottom: "1px solid #e2e8f0", padding: "0.1rem 0 0.8rem" }}>
         {onPrintLabel && <button type="button" disabled={!shipment.tracking} onClick={() => onPrintLabel(shipment)} title="View and print Caribex tracking label" style={{ display: "grid", placeItems: "center", width: 34, height: 34, border: "1px solid #bfdbfe", borderRadius: 8, background: "#eff6ff", color: "#1d4ed8", cursor: shipment.tracking ? "pointer" : "not-allowed", flex: "0 0 auto" }}>QR</button>}
         <strong style={{ flex: 1, fontSize: "1.08rem", overflowWrap: "anywhere" }}>{shipment.tracking || (isEs ? "Envío" : "Shipment")}</strong>
-        <span style={{ background: "#fbbf24", color: "#78350f", borderRadius: "0.35rem", padding: "0.45rem 0.7rem", fontWeight: 800 }}>{shipment.tipo_paquete || "Package"}</span>
+        <span style={{ background: "#fbbf24", color: "#78350f", borderRadius: "0.35rem", padding: "0.45rem 0.7rem", fontWeight: 800 }}>{packageType}</span>
         {versionLabel && <span style={{ color: "#1d4ed8", background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: "999px", padding: "0.25rem 0.55rem", fontSize: "0.72rem", fontWeight: 800, whiteSpace: "nowrap" }}>{versionLabel}</span>}
         {adjacent && <div style={{ display: "flex", gap: "0.3rem", alignItems: "center" }}><button type="button" disabled={adjacent.index <= 0} onClick={() => adjacent.onMove(-1)}>‹</button><span style={{ color: "#64748b", fontSize: "0.75rem", whiteSpace: "nowrap" }}>{adjacent.index + 1} of {adjacent.total}</span><button type="button" disabled={adjacent.index >= adjacent.total - 1} onClick={() => adjacent.onMove(1)}>›</button></div>}
         <span style={{ color: statusColor(status), fontWeight: 800, whiteSpace: "nowrap" }}>{status}</span>
@@ -165,7 +178,7 @@ export default function ShipmentDetailsModal({
           ["Workflow status", status],
           ["Ferry dispatch", shipment.ferryDispatchStatus || (isEs ? "No enviado al ferry" : "Not sent to ferry")],
           ["Carrier", shipment.nombre_paqueteria || shipment.carrier || "—"],
-          ["Item", `${shipment.tipo_paquete || "Shipment"}${shipment.billing_subtotal != null ? ` ($${Number(shipment.billing_subtotal).toFixed(2)})` : ""}`],
+          ["Item", `${isEs ? shipment.tipo_paquete || "Shipment" : adminPackageTypeLabel(shipment.tipo_paquete)}${shipment.billing_subtotal != null ? ` ($${Number(shipment.billing_subtotal).toFixed(2)})` : ""}`],
           ["Container", containers.map((container) => container.codigo || container.id).join(", ") || shipment.containerCode || "Not assigned"],
           ["Received", displayDate(shipment.hora_fecha || shipment.creado_en || shipment.horaFecha, isEs)],
           ["Last scanned", displayDate(activity[activity.length - 1]?.created_at || shipment.updated_at, isEs)],
@@ -186,7 +199,7 @@ export default function ShipmentDetailsModal({
       {photos.length > 0 && <section style={{ borderTop: "1px solid #e2e8f0", paddingTop: "0.75rem", marginTop: "0.75rem" }}><h4 style={{ margin: 0 }}>Problem photos ({photos.length})</h4><div style={{ display: "flex", flexWrap: "wrap", gap: "0.65rem", marginTop: "0.55rem" }}>{photos.map((url, index) => <button key={`${url}-${index}`} type="button" onClick={() => onPreviewPhoto?.(url)} style={{ padding: 0, border: 0, background: "transparent", cursor: "zoom-in" }}><img src={url} alt={`Problem photo ${index + 1}`} style={{ width: 150, height: 110, objectFit: "cover", borderRadius: 8, border: "1px solid #cbd5e1", display: "block" }} /></button>)}</div></section>}
       <section style={{ borderTop: "1px solid #e2e8f0", paddingTop: "0.75rem", marginTop: "0.75rem" }}><h4 style={{ margin: 0 }}>Pickup signatures {signatures.length ? `(${signatures.length})` : ""}</h4>{signatures.length ? signatures.map((signature) => { const paths = signaturePaths(signature); return <div key={signature.id} style={{ border: "1px solid #cbd5e1", borderRadius: "0.7rem", padding: "0.65rem", background: "#f8fafc", display: "flex", justifyContent: "space-between", gap: "0.75rem", alignItems: "center", marginTop: "0.55rem" }}><div><strong>Tracking: {Array.isArray(signature.trackings) && signature.trackings.length ? signature.trackings.join(", ") : shipment.tracking || "—"}</strong><div style={{ color: "#64748b", fontSize: "0.78rem", marginTop: "0.15rem" }}>{displayDate(signature.signed_at, isEs)} · {String(signature.captured_by_role || "staff").toUpperCase()}</div></div>{paths.length && onPreviewSignature ? <button type="button" onClick={() => onPreviewSignature({ id: String(signature.id), paths, tracking: String(shipment.tracking || "") })} style={{ display: "grid", justifyItems: "center", gap: "0.2rem", padding: 0, border: 0, background: "transparent", cursor: "zoom-in" }}><svg viewBox="0 0 340 250" role="img" aria-label="Pickup signature" style={{ width: 130, height: 76, background: "#fff", border: "1px solid #e2e8f0", borderRadius: "0.4rem" }}>{paths.map((path, index) => <path key={`${signature.id}-${index}`} d={path} stroke="#21395c" strokeWidth="3" fill="none" strokeLinecap="round" strokeLinejoin="round" />)}</svg><span style={{ color: "#2563eb", fontSize: "0.7rem", fontWeight: 700 }}>Click to enlarge</span></button> : <span style={{ color: "#94a3b8", fontSize: "0.8rem" }}>Signature skipped</span>}</div>; }) : <p style={{ color: "#94a3b8" }}>No pickup signature has been saved.</p>}</section>
       {children.length > 0 && <section style={{ borderTop: "1px solid #e2e8f0", paddingTop: "0.75rem", marginTop: "0.75rem" }}><h4 style={{ margin: 0 }}>Consolidated packages</h4><div style={{ display: "flex", flexDirection: "column", gap: "0.3rem", padding: "0.45rem 0 0.75rem 1rem" }}>{children.map((child) => <button key={child.id} type="button" onClick={() => onOpenShipment?.(String(child.id))} disabled={!onOpenShipment} style={{ border: 0, background: "transparent", color: "#2563eb", textAlign: "left", cursor: onOpenShipment ? "pointer" : "default", fontSize: "0.9rem" }}>{child.tracking || child.id}</button>)}</div></section>}
-      <section style={{ borderTop: "1px solid #e2e8f0", paddingTop: "0.75rem", marginTop: "0.75rem" }}><h4 style={{ margin: 0 }}>Shipment history ({activity.length})</h4>{activity.length ? <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem", marginTop: "0.55rem" }}>{activity.map((event) => { const changes = changedLines(event); return <div key={event.id} style={{ borderLeft: `3px solid ${event.success === false ? "#dc2626" : "#2563eb"}`, padding: "0.5rem 0.65rem", background: "#f8fafc", fontSize: "0.82rem" }}><strong>{activityLabel(event.action)}</strong><span style={{ color: "#64748b" }}> · {event.actor_name || event.actor_email || "Staff"}{event.actor_role ? ` (${event.actor_role})` : ""} · {displayDate(event.created_at, isEs)}</span>{changes.map((line) => <div key={line} style={{ color: "#475569" }}>{line}</div>)}{event.error_message && <div style={{ color: "#991b1b" }}>{event.error_message}</div>}</div>; })}</div> : <p style={{ color: "#94a3b8" }}>No activity history.</p>}</section>
+      <section style={{ borderTop: "1px solid #e2e8f0", paddingTop: "0.75rem", marginTop: "0.75rem" }}><h4 style={{ margin: 0 }}>{isEs ? `Historial del envío (${visibleActivity.length})` : `Shipment history (${visibleActivity.length})`}</h4>{visibleActivity.length ? <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem", marginTop: "0.55rem" }}>{visibleActivity.map((event) => { const changes = changedLines(event, isEs); return <div key={event.id} style={{ borderLeft: `3px solid ${event.success === false ? "#dc2626" : "#2563eb"}`, padding: "0.5rem 0.65rem", background: "#f8fafc", fontSize: "0.82rem" }}><strong>{activityLabel(event.action)}</strong><span style={{ color: "#64748b" }}> · {event.actor_name || event.actor_email || "Staff"}{event.actor_role ? ` (${event.actor_role})` : ""} · {displayDate(event.created_at, isEs)}</span>{changes.map((line) => <div key={line} style={{ color: "#475569" }}>{line}</div>)}{event.error_message && <div style={{ color: "#991b1b" }}>{event.error_message}</div>}</div>; })}</div> : <p style={{ color: "#94a3b8" }}>{isEs ? "No hay cambios de envío, cambios de flujo de trabajo ni problemas registrados." : "No shipment updates, workflow changes, or problems have been recorded."}</p>}</section>
       <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem", marginTop: "1rem", paddingTop: "0.75rem", borderTop: "1px solid #e2e8f0" }}><button type="button" onClick={onClose} style={{ border: "1px solid #cbd5e1", borderRadius: 8, background: "#fff", padding: "0.55rem 0.9rem", cursor: "pointer" }}>{isEs ? "Cerrar" : "Close"}</button></div>
     </div>
   </div>;

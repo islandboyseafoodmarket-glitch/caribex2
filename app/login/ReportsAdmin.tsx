@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Download, Minus, Plus } from "lucide-react";
 import { supabase } from "../../lib/supabaseClient";
 import { isReferralSource, REFERRAL_SOURCE_LABELS } from "../../lib/referral-source";
+import { adminPackageTypeLabel, adminShipmentStatusLabel } from "../../lib/admin-ui-labels";
 
 type ReportRow = {
   id: string;
@@ -42,6 +43,7 @@ const isReceived = (status: string) => status === "recibido" || status === "rece
 const isRegistered = (status: string) => status === "registrado" || status === "registered" || status === "check in" || status === "checkin";
 const isUnloaded = (status: string) => status.includes("descargado") || status.includes("unloaded");
 const isPickedUp = (status: string) => status.includes("entregado") || status.includes("recogido") || status.includes("picked");
+const reportStatusLabel = (value: unknown) => adminShipmentStatusLabel(value, "—");
 
 const auditActionLabel = (action: unknown) => {
   const value = String(action || "Activity");
@@ -67,8 +69,9 @@ const auditChanges = (log: any) => {
   const toStatus = details.to_status ?? current.estado;
   const lines: string[] = [];
   if (fromStatus !== undefined && toStatus !== undefined && String(fromStatus) !== String(toStatus)) {
-    lines.push(`Stage: ${String(fromStatus || "Empty")} → ${String(toStatus || "Empty")}`);
+    lines.push(`Stage: ${reportStatusLabel(fromStatus || "Empty")} → ${reportStatusLabel(toStatus || "Empty")}`);
   }
+  if (details.report_message) lines.push(`Report: ${String(details.report_message)}`);
   if (details.signature_id) lines.push(`Pickup Signature: Saved for ${Number(details.shipment_count || 1)} scanned shipment${Number(details.shipment_count || 1) === 1 ? "" : "s"}`);
   const fields: Record<string, string> = {
     numero_cliente_id: "Customer",
@@ -94,6 +97,15 @@ const auditChanges = (log: any) => {
   if (details.container_code) lines.push(`Container: ${String(details.container_code)}`);
   if (details.changed_fields?.length) lines.push(`Updated fields: ${details.changed_fields.join(", ")}`);
   return lines;
+};
+
+const isMeaningfulShipmentActivity = (log: any) => {
+  const action = String(log?.action || "").toLowerCase();
+  const changes = auditChanges(log);
+  if (action === "receiving_package_created") return false;
+  if (log?.details?.source === "database_trigger" && changes.length === 0) return false;
+  if (changes.length > 0) return true;
+  return action.includes("workflow") || action.includes("status") || action.includes("problem") || action.includes("issue") || action.includes("note");
 };
 
 const auditActorLabel = (log: any) => {
@@ -138,7 +150,7 @@ export default function ReportsAdmin() {
         estado: pkg.estado || null,
         item: (() => {
           const checkin = checkinByPackage.get(pkg.id);
-          const type = String(pkg.tipo_paquete || "").trim() || (checkin ? "Package" : "Item");
+          const type = adminPackageTypeLabel(pkg.tipo_paquete, checkin ? "Package" : "Item");
           const dimensions = checkin && [checkin.largo, checkin.ancho, checkin.alto].some((value: number | null) => value != null)
             ? ` ${checkin.largo || "—"}x${checkin.ancho || "—"}x${checkin.alto || "—"}`
             : "";
@@ -267,13 +279,13 @@ export default function ReportsAdmin() {
     {filter === "referral" ? <div className="caribex-report-table">{referralGroups.length ? <table><thead><tr><th>How They Heard About Us</th><th>Signups</th><th>Customer</th><th>Account</th><th>Contact</th><th>Referral Detail</th><th>Signup Date</th></tr></thead><tbody>{referralGroups.map(([source, group]) => <><tr className="caribex-report-month" key={`${source}-heading`}><td>{referralLabel(source)}</td><td>{group.length}</td><td colSpan={5}>All signups in this source</td></tr>{group.map((row) => <tr key={row.id}><td>{referralLabel(source)}</td><td>{group.length}</td><td>{row.nombre || "—"}</td><td>{row.account || "—"}</td><td>{[row.email, row.telefono].filter(Boolean).join(" · ") || "—"}</td><td>{row.details || "—"}</td><td>{row.created_at ? new Date(row.created_at).toLocaleDateString("en-US") : "—"}</td></tr>)}</>)}</tbody></table> : <div className="caribex-report-empty">No customer signups match this date range.</div>}</div> : <div className="caribex-report-table">{grouped.length ? <table><thead><tr><th>Client Name</th><th>Account</th><th>Tracking Number</th><th>Item</th></tr></thead><tbody>{grouped.map(([month, monthRows]) => <><tr className="caribex-report-month" key={`${month}-heading`}><td colSpan={4}>{month === "Unknown date" ? month : monthLabel(month)}</td></tr>{monthRows.map((row) => <tr key={row.id}><td>{row.nombre || "—"}</td><td>{row.account || "—"}</td><td><button type="button" className="caribex-report-tracking" onClick={() => void openTrackingDetail(row)} title={`View details for ${row.tracking}`}>{row.tracking || "—"}</button></td><td>{row.item}</td></tr>)}</>)}</tbody></table> : <div className="caribex-report-empty">No shipments match this report.</div>}</div>}
     {detail && <div className="caribex-report-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDetail(null); }}>
       <section className="caribex-report-modal" role="dialog" aria-modal="true" aria-labelledby="report-tracking-detail-title">
-        <div className="caribex-report-modal-header"><div><h3 id="report-tracking-detail-title">Shipment details</h3>{detail.shipment && <div>{detail.shipment.tracking || "—"} · {detail.shipment.tipo_paquete || "Shipment"}</div>}</div><button type="button" className="caribex-report-close" onClick={() => setDetail(null)}>Close</button></div>
+        <div className="caribex-report-modal-header"><div><h3 id="report-tracking-detail-title">Shipment details</h3>{detail.shipment && <div>{detail.shipment.tracking || "—"} · {adminPackageTypeLabel(detail.shipment.tipo_paquete)}</div>}</div><button type="button" className="caribex-report-close" onClick={() => setDetail(null)}>Close</button></div>
         {detail.loading && <p>Loading shipment details…</p>}
         {detail.error && <p style={{ color: "#b91c1c", fontWeight: 700 }}>{detail.error}</p>}
         {!detail.loading && !detail.error && detail.shipment && <>
           <div className="caribex-report-detail-grid">
             <div className="caribex-report-detail-card"><strong>Customer</strong>{detail.shipment.numero_cliente_id || "Unknown owner"}</div>
-            <div className="caribex-report-detail-card"><strong>Current status</strong>{detail.shipment.estado || "—"}</div>
+            <div className="caribex-report-detail-card"><strong>Current status</strong>{reportStatusLabel(detail.shipment.estado)}</div>
             <div className="caribex-report-detail-card"><strong>Scanned in by</strong>{detail.shipment.registro || "Not recorded"}</div>
             <div className="caribex-report-detail-card"><strong>Carrier</strong>{detail.shipment.nombre_paqueteria || "—"}</div>
             <div className="caribex-report-detail-card"><strong>Received date</strong>{detail.shipment.hora_fecha || detail.shipment.creado_en || "—"}</div>
@@ -283,7 +295,7 @@ export default function ReportsAdmin() {
           <div className="caribex-report-detail-section"><h4>Notes</h4><p style={{ whiteSpace: "pre-wrap", margin: 0 }}>{detail.shipment.notas || "No notes recorded."}</p></div>
           <div className="caribex-report-detail-section"><h4>Photos</h4>{(Array.isArray(detail.shipment.notas_imagenes) ? detail.shipment.notas_imagenes : typeof detail.shipment.notas_imagenes === "string" ? [detail.shipment.notas_imagenes] : []).length ? <div className="caribex-report-photo-grid">{(Array.isArray(detail.shipment.notas_imagenes) ? detail.shipment.notas_imagenes : [detail.shipment.notas_imagenes]).filter(Boolean).map((url: string, index: number) => <button type="button" key={url} onClick={() => setPreviewPhoto(url)} aria-label={`Enlarge problem photo ${index + 1}`} style={{ padding: 0, border: 0, background: "transparent", cursor: "zoom-in" }}><img src={url} alt={`Photo for ${detail.shipment.tracking || "shipment"}`} /></button>)}</div> : <p style={{ margin: 0 }}>No photos recorded.</p>}</div>
           <div className="caribex-report-detail-section"><h4>Pickup Signatures</h4>{detail.pickupSignatures.length ? detail.pickupSignatures.map((signature: any) => { const paths = Array.isArray(signature.signature_paths) ? signature.signature_paths.filter((path: unknown): path is string => typeof path === "string" && path.length > 0) : []; return <div key={signature.id} style={{ border: "1px solid #cbd5e1", borderRadius: 10, padding: 10, background: "#f8fafc", marginBottom: 8 }}><div><strong>Signed:</strong> {new Date(signature.signed_at).toLocaleString()} · <strong>Captured By:</strong> {String(signature.captured_by_role || "staff").replace(/^./, (letter) => letter.toUpperCase())}</div><div style={{ marginTop: 4 }}><strong>Scanned Tracking:</strong> {Array.isArray(signature.trackings) && signature.trackings.length ? signature.trackings.join(", ") : detail.shipment.tracking}</div>{paths.length ? <div className="caribex-report-photo-grid" style={{ marginTop: 8 }}><button type="button" onClick={() => setPreviewSignature({ id: String(signature.id), paths, tracking: detail.shipment.tracking })} aria-label="Enlarge pickup signature" style={{ display: "grid", justifyItems: "center", gap: "0.2rem", padding: 0, border: 0, background: "transparent", cursor: "zoom-in" }}><svg viewBox="0 0 340 250" role="img" aria-label="Customer pickup signature" style={{ width: 150, height: 110, background: "#fff", border: "1px solid #cbd5e1", borderRadius: 8 }}>{paths.map((path: string, index: number) => <path key={`${signature.id}-${index}`} d={path} stroke="#21395c" strokeWidth="3" fill="none" strokeLinecap="round" strokeLinejoin="round" />)}</svg><span style={{ color: "#2563eb", fontSize: "0.7rem", fontWeight: 700 }}>Click to enlarge</span></button></div> : <p style={{ margin: "8px 0 0" }}>Signature record saved, but no drawing image was stored.</p>}</div>; }) : <p style={{ margin: 0 }}>No pickup signature has been saved for this shipment.</p>}</div>
-          <div className="caribex-report-detail-section"><h4>Staff activity for this shipment</h4><p style={{ margin: "0 0 0.65rem", color: "#475569" }}><strong>{detail.row?.nombre || "Unknown customer"}</strong> · Tracking: <strong>{detail.row?.tracking || detail.shipment.tracking || "—"}</strong>{detail.row?.account != null && <> · Account #{detail.row.account}</>}</p>{detail.logs.length ? <table className="caribex-report-detail-table"><thead><tr><th>Date</th><th>Who</th><th>Action</th><th>What Changed</th><th>Result</th></tr></thead><tbody>{detail.logs.map((log) => { const changes = auditChanges(log); return <tr key={log.id}><td>{new Date(log.created_at).toLocaleString()}</td><td><strong>{auditActorLabel(log)}</strong><br /><small>{log.actor_email || ""}</small></td><td>{auditActionLabel(log.action)}</td><td>{changes.length ? changes.map((change) => <div key={change}>{change}</div>) : "No tracked field changes"}</td><td>{log.success ? "Success" : log.error_message || "Failed"}</td></tr>; })}</tbody></table> : <p style={{ margin: 0 }}>No staff activity log is attached to this shipment.</p>}</div>
+          <div className="caribex-report-detail-section"><h4>Staff activity for this shipment</h4><p style={{ margin: "0 0 0.65rem", color: "#475569" }}><strong>{detail.row?.nombre || "Unknown customer"}</strong> · Tracking: <strong>{detail.row?.tracking || detail.shipment.tracking || "—"}</strong>{detail.row?.account != null && <> · Account #{detail.row.account}</>}</p>{detail.logs.filter(isMeaningfulShipmentActivity).length ? <table className="caribex-report-detail-table"><thead><tr><th>Date</th><th>Who</th><th>Action</th><th>What Changed</th><th>Result</th></tr></thead><tbody>{detail.logs.filter(isMeaningfulShipmentActivity).map((log) => { const changes = auditChanges(log); return <tr key={log.id}><td>{new Date(log.created_at).toLocaleString()}</td><td><strong>{auditActorLabel(log)}</strong><br /><small>{log.actor_email || ""}</small></td><td>{auditActionLabel(log.action)}</td><td>{changes.length ? changes.map((change) => <div key={change}>{change}</div>) : "No tracked field changes"}</td><td>{log.success ? "Success" : log.error_message || "Failed"}</td></tr>; })}</tbody></table> : <p style={{ margin: 0 }}>No shipment updates, workflow changes, or problems have been recorded.</p>}</div>
         </>}
       </section>
     </div>}
