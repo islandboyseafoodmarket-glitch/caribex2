@@ -30,10 +30,11 @@ export async function GET(request: Request) {
     for (const person of [...(staff || []), ...(admins || [])]) people.set(String(person.id), person);
     return jsonResponse({ sessions: (data || []).map((row) => {
       const person = people.get(String(row.user_id));
+      const isAdmin = admins?.some((admin) => String(admin.id) === String(row.user_id)) || false;
       return {
         user_id: row.user_id,
-        operator: person?.nombre || person?.nombre_personal || "Unknown operator",
-        role: admins?.some((admin) => String(admin.id) === String(row.user_id)) ? "admin" : "staff",
+        operator: person?.nombre || person?.nombre_personal || (isAdmin ? "Admin" : "Unknown operator"),
+        role: isAdmin ? "admin" : "staff",
         device_label: row.device_label || "Caribex scanner",
         device_platform: row.device_platform || "web",
         app_version: row.app_version || "unknown",
