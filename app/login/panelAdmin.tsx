@@ -5,7 +5,7 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabaseClient";
 import { BrowserMultiFormatReader } from "@zxing/browser";
-import { Pencil, Trash2, Unlock, LogOut, Image as ImageIcon, Check, Send, DollarSign, ChevronDown, Package, ScanLine, AlertTriangle, QrCode, BarChart3, UserPlus, Bell, Receipt, Ship, Container, UserCog, Plus, Truck, CheckCircle2, Eye, EyeOff, Smartphone } from "lucide-react";
+import { Pencil, Trash2, Unlock, LogOut, Image as ImageIcon, Check, Send, DollarSign, ChevronDown, Package, ScanLine, AlertTriangle, QrCode, BarChart3, UserPlus, Bell, Receipt, Ship, Container, UserCog, Plus, Truck, CheckCircle2, Eye, EyeOff, Smartphone, History } from "lucide-react";
 import FerryManifestAdmin from "./FerryManifestAdmin";
 import DispatchesAdmin from "./DispatchesAdmin";
 import Client360Admin from "./Client360Admin";
@@ -30,6 +30,7 @@ import { isInvoiceOnlyShipment } from "../../lib/shipment-eligibility";
 import { CARIBEX_LABEL_TAB_VERSION } from "../../lib/caribex-label-version";
 import { CLIENT360_TAB_VERSION } from "../../lib/client360-version";
 import { SHIPMENTS_TAB_VERSION } from "../../lib/shipments-version";
+import { RECENT_ADMIN_UPDATES } from "../../lib/admin-updates";
 import ShipmentDetailsModal from "../../components/ShipmentDetailsModal";
 
 /**
@@ -189,7 +190,7 @@ const WEB_TAB_VERSIONS: Record<string, string> = {
   pedidos: SHIPMENTS_TAB_VERSION,
   finanzas: "1.0.4",
   expenses: "1.0.4",
-  ferry: "1.0.7",
+  ferry: "1.0.9",
   dispatches: "1.0.7",
   facturas: "1.0.6",
   track: "1.0.3",
@@ -202,6 +203,9 @@ const WEB_TAB_VERSIONS: Record<string, string> = {
   containers: "1.0.7",
   personal: "1.0.4",
   activityLogs: "1.0.4",
+  updates: "1.0.2",
+  scannerDevices: "1.0.2",
+  operationsOverview: "1.0.1",
   leads: "1.0.3",
   portal: "1.0.3",
 };
@@ -222,6 +226,9 @@ const WEB_TAB_LABELS: Record<string, string> = {
   containers: "Containers",
   personal: "Staff",
   activityLogs: "Activity Logs",
+  updates: "Updates",
+  scannerDevices: "Scanner Devices",
+  operationsOverview: "Operations Overview",
   leads: "Leads",
   portal: "Portal Alerts",
 };
@@ -253,7 +260,7 @@ const TRACK_STAGE_STYLES: Record<string, { color: string; background: string; bo
 const App = () => {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<
-    'personal' | 'clientes' | 'prepaid' | 'client360' | 'pedidos' | 'track' | 'incidencias' | 'facturas' | 'finanzas' | 'expenses' | 'leads' | 'portal' | 'ferry' | 'dispatches' | 'containers' | 'labels' | 'reports' | 'activityLogs'
+    'personal' | 'clientes' | 'prepaid' | 'client360' | 'pedidos' | 'track' | 'incidencias' | 'facturas' | 'finanzas' | 'expenses' | 'leads' | 'portal' | 'ferry' | 'dispatches' | 'containers' | 'labels' | 'reports' | 'activityLogs' | 'updates' | 'scannerDevices' | 'operationsOverview'
   >('pedidos');
   const [reportsSubTab, setReportsSubTab] = useState<"mobile" | "exceptions">("mobile");
   const [incidenciaFiltro, setIncidenciaFiltro] = useState('');
@@ -636,6 +643,13 @@ const App = () => {
   const [editingStaff, setEditingStaff] = useState<{ id: string; nombre: string; permissions?: Partial<StaffPermissions> | null } | null>(null);
   const [editingStaffPermissions, setEditingStaffPermissions] = useState<StaffPermissions>({ ...DEFAULT_STAFF_PERMISSIONS });
   const [staffPermissionSaving, setStaffPermissionSaving] = useState(false);
+  type ScannerSession = { user_id: string; operator: string; role: string; device_label: string; device_platform: string; app_version: string; created_at: string; last_seen_at: string | null; state: "active" | "idle" | "stale" | "revoked" | "unknown"; revoked_at: string | null };
+  const [scannerSessions, setScannerSessions] = useState<ScannerSession[]>([]);
+  const [scannerSessionsLoading, setScannerSessionsLoading] = useState(false);
+  const scannerSessionsRefreshInFlightRef = useRef(false);
+  type OperationsOverview = { generated_at: string; workflow: { received: number; check_in: number; in_transit: number; unloaded: number; picked_up: number }; exceptions: number; containers: number; ferry_manifests: number; ferry_dispatch_entries: number };
+  const [operationsOverview, setOperationsOverview] = useState<OperationsOverview | null>(null);
+  const [operationsOverviewLoading, setOperationsOverviewLoading] = useState(false);
 
   const [nuevoCliente, setNuevoCliente] = useState({ ...NUEVO_CLIENTE_INITIAL });
   const [clienteEditandoId, setClienteEditandoId] = useState<string | null>(null);
@@ -671,6 +685,58 @@ const App = () => {
   const [manualLabelsError, setManualLabelsError] = useState<string | null>(null);
   const manualLabelRefreshSequenceRef = useRef(0);
   const manualLabelsSavingRef = useRef(false);
+
+  const cargarScannerSessions = useCallback(async () => {
+    if (scannerSessionsRefreshInFlightRef.current) return;
+    scannerSessionsRefreshInFlightRef.current = true;
+    setScannerSessionsLoading(true);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) throw new Error("Admin authentication is required");
+      const response = await fetch("/api/admin/scanner-sessions", { headers: { Authorization: `Bearer ${token}` } });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload?.error || "Unable to load scanner devices");
+      setScannerSessions((payload.sessions || []) as ScannerSession[]);
+    } catch (error) {
+      setAdminNotice(error instanceof Error ? error.message : "Unable to load scanner devices");
+    } finally {
+      setScannerSessionsLoading(false);
+      scannerSessionsRefreshInFlightRef.current = false;
+    }
+  }, []);
+
+  const revokeScannerSession = async (session: ScannerSession) => {
+    if (!window.confirm(`Revoke the active scanner session for ${session.operator}?`)) return;
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) throw new Error("Admin authentication is required");
+      const response = await fetch("/api/admin/scanner-sessions", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ user_id: session.user_id, action: "revoke" }) });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload?.error || "Unable to revoke scanner session");
+      await cargarScannerSessions();
+    } catch (error) {
+      setAdminNotice(error instanceof Error ? error.message : "Unable to revoke scanner session");
+    }
+  };
+
+  const cargarOperationsOverview = useCallback(async () => {
+    setOperationsOverviewLoading(true);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) throw new Error("Admin authentication is required");
+      const response = await fetch("/api/admin/operations-overview", { headers: { Authorization: `Bearer ${token}` } });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload?.error || "Unable to load operations overview");
+      setOperationsOverview(payload as OperationsOverview);
+    } catch (error) {
+      setAdminNotice(error instanceof Error ? error.message : "Unable to load operations overview");
+    } finally {
+      setOperationsOverviewLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     if (activeTab !== "labels") return;
@@ -710,6 +776,12 @@ const App = () => {
       window.clearInterval(interval);
       window.removeEventListener("focus", refreshLabels);
     };
+  }, [activeTab]);
+
+  useEffect(() => {
+    // Notices belong to the action that produced them. Do not carry an error
+    // from Operations Overview or Scanner Devices into another Admin tab.
+    setAdminNotice(null);
   }, [activeTab]);
 
   const generateNewBoxLabels = async (requestedCount = newBoxLabelCount) => {
@@ -1746,6 +1818,12 @@ const App = () => {
   }, [activeTab, cargarLeads, cargarPortalEvents]);
 
   useEffect(() => {
+    if (activeTab !== "scannerDevices") return;
+    const interval = window.setInterval(() => { void cargarScannerSessions(); }, 10000);
+    return () => window.clearInterval(interval);
+  }, [activeTab, cargarScannerSessions]);
+
+  useEffect(() => {
     const interval = setInterval(() => {
       if (activeTab === "pedidos") {
         cargarPedidos();
@@ -1960,9 +2038,11 @@ const App = () => {
     if (!window.confirm("¿Quitar acceso a este miembro de personal?")) return;
 
     try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
       const resp = await fetch("/api/personal/remove-access", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify({ id }),
       });
 
@@ -1982,9 +2062,11 @@ const App = () => {
     if (!window.confirm("¿Eliminar completamente este usuario (personal + Auth)?")) return;
 
     try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
       const resp = await fetch("/api/personal/delete", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify({ id }),
       });
 
@@ -2042,7 +2124,7 @@ const App = () => {
   );
 
   return (
-    <div className={`dashboard-root ${activeTab === 'facturas' ? 'dashboard-root--invoices' : ''} ${activeTab === 'leads' ? 'dashboard-root--leads' : ''} ${activeTab === 'containers' ? 'dashboard-root--containers' : ''}`}>
+    <div className={`dashboard-root ${activeTab === 'facturas' ? 'dashboard-root--invoices' : ''} ${activeTab === 'leads' ? 'dashboard-root--leads' : ''} ${activeTab === 'containers' ? 'dashboard-root--containers' : ''} ${activeTab === 'scannerDevices' ? 'dashboard-root--scanner-devices' : ''}`}>
       <style suppressHydrationWarning>{`
         :root {
           --bg-main: #c9e1f3;
@@ -2078,6 +2160,9 @@ const App = () => {
           max-width: 1900px;
         }
         .dashboard-root--containers {
+          max-width: 1900px;
+        }
+        .dashboard-root--scanner-devices {
           max-width: 1900px;
         }
 
@@ -2457,6 +2542,17 @@ const App = () => {
           container-type: inline-size;
         }
 
+        .data-card--scanner-devices {
+          min-width: 0;
+          max-width: 100%;
+          padding: 32px;
+          container-type: inline-size;
+        }
+
+        .data-card--scanner-devices .activity-logs-table {
+          min-width: 1120px;
+        }
+
         .activity-logs-table-wrap {
           width: 100%;
           max-width: 100%;
@@ -2468,6 +2564,26 @@ const App = () => {
         .activity-logs-table {
           width: 100%;
           min-width: 1180px;
+        }
+
+        .admin-updates-table {
+          min-width: 0;
+          table-layout: fixed;
+        }
+
+        .admin-updates-table col:nth-child(1) { width: 10%; }
+        .admin-updates-table col:nth-child(2) { width: 16%; }
+        .admin-updates-table col:nth-child(3) { width: 15%; }
+        .admin-updates-table col:nth-child(4) { width: 16%; }
+        .admin-updates-table col:nth-child(5) { width: 33%; }
+        .admin-updates-table col:nth-child(6) { width: 10%; }
+
+        .admin-updates-table th,
+        .admin-updates-table td {
+          white-space: normal;
+          overflow-wrap: anywhere;
+          word-break: normal;
+          vertical-align: top;
         }
 
         @container (max-width: 1180px) {
@@ -2746,6 +2862,7 @@ const App = () => {
         <div className="admin-sidebar-group">
           <button type="button" className="admin-sidebar-group-title" onClick={() => toggleNavGroup('operations')}>Operations <ChevronDown size={14} className={expandedNavGroups.operations ? 'nav-chevron is-open' : 'nav-chevron'} /></button>
           {expandedNavGroups.operations && <div className="admin-sidebar-items">
+            <button className={`admin-sidebar-item ${activeTab === 'operationsOverview' ? 'active' : ''}`} onClick={() => { setActiveTab('operationsOverview'); void cargarOperationsOverview(); }}><BarChart3 /> Operations overview</button>
             <button className={`admin-sidebar-item ${activeTab === 'pedidos' ? 'active' : ''}`} onClick={() => setActiveTab('pedidos')}><Package /> Shipments <span className="count-badge">{pedidos.length}</span></button>
             <button className={`admin-sidebar-item ${activeTab === 'track' ? 'active' : ''}`} onClick={() => setActiveTab('track')}><ScanLine /> Track Package <span className="count-badge">{pedidos.length}</span></button>
             <button className={`admin-sidebar-item ${activeTab === 'client360' ? 'active' : ''}`} onClick={() => setActiveTab('client360')}><IconUsers /> Client 360</button>
@@ -2779,20 +2896,28 @@ const App = () => {
           {expandedNavGroups.administration && <div className="admin-sidebar-items">
             <button className={`admin-sidebar-item admin-sidebar-item--admin ${activeTab === 'personal' ? 'active' : ''}`} onClick={() => setActiveTab('personal')}><UserCog /> Staff <span className="count-badge">{personal.length}</span></button>
             <button className={`admin-sidebar-item admin-sidebar-item--admin ${activeTab === 'activityLogs' ? 'active' : ''}`} onClick={() => { setActiveTab('activityLogs'); void cargarStaffActionLogs(); }}><Bell /> Activity logs</button>
+            <button className={`admin-sidebar-item admin-sidebar-item--admin ${activeTab === 'updates' ? 'active' : ''}`} onClick={() => setActiveTab('updates')}><History /> Updates</button>
+            <button className={`admin-sidebar-item admin-sidebar-item--admin ${activeTab === 'scannerDevices' ? 'active' : ''}`} onClick={() => { setActiveTab('scannerDevices'); void cargarScannerSessions(); }}><Smartphone /> Scanner devices</button>
           </div>}
         </div>
       </aside>
 
       {/* Card de Visualización de Datos */}
-        <div className={`data-card ${activeTab === 'facturas' ? 'data-card--invoices' : ''} ${activeTab === 'finanzas' ? 'data-card--payments' : ''} ${activeTab === 'expenses' ? 'data-card--expenses' : ''} ${activeTab === 'activityLogs' ? 'data-card--activity' : ''} ${activeTab === 'ferry' ? 'data-card--ferry' : ''}`}>
+        <div className={`data-card ${activeTab === 'facturas' ? 'data-card--invoices' : ''} ${activeTab === 'finanzas' ? 'data-card--payments' : ''} ${activeTab === 'expenses' ? 'data-card--expenses' : ''} ${activeTab === 'activityLogs' ? 'data-card--activity' : ''} ${activeTab === 'ferry' ? 'data-card--ferry' : ''} ${activeTab === 'scannerDevices' ? 'data-card--scanner-devices' : ''}`}>
         <div className="card-header-inner" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem' }}>
           <div>
             <h3>
               {activeTab === 'personal' ? <IconUsers /> : <IconBriefcase />}{' '}
-              {activeTab === 'personal'
+              {activeTab === 'operationsOverview'
+                ? 'Operations Overview'
+              : activeTab === 'personal'
                 ? 'Listado de Personal'
                 : activeTab === 'activityLogs'
                   ? 'Staff Activity Logs'
+                : activeTab === 'updates'
+                  ? 'Admin Updates'
+                : activeTab === 'scannerDevices'
+                  ? 'Active Scanner Devices'
                 : activeTab === 'clientes'
                   ? 'Listado de Clientes'
                 : activeTab === 'prepaid'
@@ -2824,10 +2949,16 @@ const App = () => {
                       : 'Ferry manifests'}
             </h3>
             <span>
-              {activeTab === 'personal'
+              {activeTab === 'operationsOverview'
+                ? (operationsOverview ? `Server snapshot ${formatStaffDateTime(operationsOverview.generated_at)}` : 'Server-side operational metrics')
+              : activeTab === 'personal'
                 ? `${personal.length} registro${personal.length === 1 ? '' : 's'} en esta categoría`
                 : activeTab === 'activityLogs'
                   ? `${staffActionLogs.length} recent staff events`
+                : activeTab === 'updates'
+                  ? `${RECENT_ADMIN_UPDATES.length} completed improvements and version changes`
+                : activeTab === 'scannerDevices'
+                  ? `${scannerSessions.filter((session) => session.state === 'active').length} active, ${scannerSessions.filter((session) => session.state === 'idle').length} idle, ${scannerSessions.filter((session) => session.state === 'stale').length} stale`
                 : activeTab === 'clientes'
                   ? `${clientes.length} registro${clientes.length === 1 ? '' : 's'} en esta categoría`
                 : activeTab === 'prepaid'
@@ -3099,6 +3230,77 @@ const App = () => {
                     <td data-label="What Changed">{changes.length ? changes.map((change) => <div key={change} style={{ whiteSpace: 'pre-wrap' }}>{change}</div>) : <span style={{ color: '#64748b' }}>No tracked field changes</span>}</td>
                   </tr>;
                 })}</tbody>
+              </table>
+            </div>
+          )}
+        </div>}
+
+        {activeTab === 'operationsOverview' && <div style={{ width: '100%' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
+            <p style={{ margin: 0, color: '#475569' }}>Read-only server counts. This snapshot does not modify shipments, containers, invoices, or ferry records.</p>
+            <button type="button" className="pa-primary-btn" onClick={() => void cargarOperationsOverview()} disabled={operationsOverviewLoading}>{operationsOverviewLoading ? 'Refreshing…' : 'Refresh overview'}</button>
+          </div>
+          {!operationsOverview ? <p style={{ padding: '1.5rem', color: '#64748b' }}>{operationsOverviewLoading ? 'Loading operational metrics…' : 'No operations snapshot is available.'}</p> : <>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.75rem', marginBottom: '1.25rem' }}>
+              {[
+                ['Received', operationsOverview.workflow.received],
+                ['Check In', operationsOverview.workflow.check_in],
+                ['In Transit', operationsOverview.workflow.in_transit],
+                ['Unloaded', operationsOverview.workflow.unloaded],
+                ['Picked Up', operationsOverview.workflow.picked_up],
+                ['Exceptions', operationsOverview.exceptions],
+                ['Containers', operationsOverview.containers],
+                ['Ferry manifests', operationsOverview.ferry_manifests],
+                ['Dispatch entries', operationsOverview.ferry_dispatch_entries],
+              ].map(([label, value]) => <div key={String(label)} style={{ padding: '1rem', border: '1px solid #e2e8f0', borderRadius: '0.75rem', background: '#f8fafc' }}><div style={{ color: '#64748b', fontSize: '0.78rem', fontWeight: 700 }}>{label}</div><strong style={{ display: 'block', marginTop: '0.3rem', color: '#0f172a', fontSize: '1.65rem' }}>{value}</strong></div>)}
+            </div>
+            <p style={{ margin: 0, color: '#64748b', fontSize: '0.82rem' }}>Freshness is based on the server snapshot timestamp. Use the linked tabs for shipment-level details and actions.</p>
+          </>}
+        </div>}
+
+        {activeTab === 'updates' && <div style={{ width: '100%', display: 'grid', gap: '1.5rem' }}>
+          <section aria-labelledby="completed-admin-updates-heading">
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.75rem' }}>
+              <History size={20} color="#2563eb" />
+              <h4 id="completed-admin-updates-heading" style={{ margin: 0, color: '#0f172a' }}>Completed improvements</h4>
+            </div>
+            <div className="activity-logs-table-wrap" tabIndex={0} role="region" aria-label="Completed Admin updates table; scroll horizontally to view all columns on smaller screens">
+              <table className="admin-table activity-logs-table admin-updates-table">
+                <colgroup><col /><col /><col /><col /><col /><col /></colgroup>
+                <thead><tr><th>Date</th><th>Version</th><th>Area</th><th>Platform</th><th>Improvement</th><th>Reference</th></tr></thead>
+                <tbody>{RECENT_ADMIN_UPDATES.map((update) => <tr key={`${update.date}-${update.reference || update.version}`}>
+                  <td data-label="Date" style={{ whiteSpace: 'nowrap' }}>{update.date}</td>
+                  <td data-label="Version"><strong>{update.version}</strong></td>
+                  <td data-label="Area">{update.area}</td>
+                  <td data-label="Platform">{update.platform}</td>
+                  <td data-label="Improvement" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{update.summary}</td>
+                  <td data-label="Reference" style={{ minWidth: 0, overflowWrap: 'anywhere' }}><code>{update.reference || '—'}</code></td>
+                </tr>)}</tbody>
+              </table>
+            </div>
+          </section>
+
+          <p style={{ margin: 0, color: '#64748b', fontSize: '0.82rem' }}>This is a source-controlled release log. It is separate from customer portal announcements and does not change shipment, invoice, or Android release data.</p>
+        </div>}
+
+        {activeTab === 'scannerDevices' && <div style={{ width: '100%' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
+            <p style={{ margin: 0, color: '#475569' }}>Only redacted device metadata is shown. Session tokens and hashes are never returned to the browser.</p>
+            <button type="button" className="pa-primary-btn" onClick={() => void cargarScannerSessions()} disabled={scannerSessionsLoading}>{scannerSessionsLoading ? 'Refreshing…' : 'Refresh devices'}</button>
+          </div>
+          {scannerSessions.length === 0 ? <p style={{ padding: '1.5rem', color: '#64748b' }}>{scannerSessionsLoading ? 'Loading scanner devices…' : 'No scanner sessions are currently enrolled.'}</p> : (
+            <div className="activity-logs-table-wrap" tabIndex={0} role="region" aria-label="Active scanner devices table; scroll horizontally to view all columns on smaller screens">
+              <table className="admin-table activity-logs-table">
+                <thead><tr><th>Operator</th><th>Device</th><th>Platform</th><th>App</th><th>State</th><th>Last seen</th><th>Action</th></tr></thead>
+                <tbody>{scannerSessions.map((session) => <tr key={session.user_id}>
+                  <td data-label="Operator"><strong>{session.operator}</strong><br /><small>{session.role}</small></td>
+                  <td data-label="Device">{session.device_label}</td>
+                  <td data-label="Platform">{session.device_platform}</td>
+                  <td data-label="App">{session.app_version}</td>
+                  <td data-label="State"><span style={{ color: session.state === 'active' ? '#166534' : session.state === 'revoked' ? '#b91c1c' : '#92400e', fontWeight: 800 }}>{session.state}</span></td>
+                  <td data-label="Last seen">{session.last_seen_at ? formatStaffDateTime(session.last_seen_at) : '—'}</td>
+                  <td data-label="Action">{session.state === 'revoked' ? <span style={{ color: '#64748b' }}>Revoked</span> : <button type="button" onClick={() => void revokeScannerSession(session)} style={{ border: '1px solid #fecaca', borderRadius: '0.5rem', background: '#fef2f2', color: '#b91c1c', padding: '0.4rem 0.65rem', fontWeight: 700, cursor: 'pointer' }}>Revoke</button>}</td>
+                </tr>)}</tbody>
               </table>
             </div>
           )}
@@ -4805,9 +5007,11 @@ const App = () => {
                 setSaving(true);
 
                 try {
+                  const { data: sessionData } = await supabase.auth.getSession();
+                  const token = sessionData.session?.access_token;
                   const resp = await fetch("/api/personal/create", {
                     method: "POST",
-                    headers: { "Content-Type": "application/json" },
+                    headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
                     body: JSON.stringify(nuevoPersonal),
                   });
 

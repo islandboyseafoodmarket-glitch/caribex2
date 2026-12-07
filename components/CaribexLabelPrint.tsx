@@ -104,15 +104,15 @@ export default function CaribexLabelPrint({ label, onClose, isEs = false, mode =
       <style data-caribex-label-style>{`
         .caribex-label-overlay { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; padding: 1rem; background: rgba(15, 23, 42, .55); }
         .caribex-label-sheet { width: min(420px, 100%); background: #fff; border-radius: 16px; padding: 20px; box-shadow: 0 24px 70px rgba(15,23,42,.3); }
-        .caribex-label-card { --label-width: 4in; --label-height: 6in; position: relative; border: 3px solid #000; border-radius: 0; padding: 14px 30px 16px 14px; text-align: center; color: #000; width: var(--label-width); min-height: var(--label-height); box-sizing: border-box; margin: 0 auto; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: space-between; }
+        .caribex-label-card { --label-width: 4in; --label-height: 6in; position: relative; border: 3px solid #000; border-radius: 0; padding: 14px; text-align: center; color: #000; width: var(--label-width); height: var(--label-height); min-height: 0; box-sizing: border-box; margin: 0 auto; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; }
         .caribex-label-brand { width: 100%; color: #000; border-bottom: 3px solid #000; padding-bottom: 7px; font-size: 21px; font-weight: 900; letter-spacing: .06em; line-height: 1.05; }
-        .caribex-label-tagline { font-size: 9px; font-weight: 700; letter-spacing: .08em; }
+        .caribex-label-tagline { width: 100%; margin-top: 4px; font-size: 9px; font-weight: 700; letter-spacing: .08em; }
         .caribex-label-type { font-size: 21px; font-weight: 900; letter-spacing: .3em; }
         .caribex-label-qr { display: block; width: 2.65in; height: 2.65in; margin: auto; image-rendering: pixelated; }
-        .caribex-label-tracking { font-size: 31px; font-weight: 900; letter-spacing: .03em; line-height: 1; word-break: break-all; }
-        .caribex-label-under-qr { margin-top: 0.12in; font-size: 27px; font-weight: 900; letter-spacing: .03em; line-height: 1; width: auto !important; margin-left: 0 !important; text-align: center; }
-        .caribex-label-qr-group { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .04in; }
-        .caribex-label-qr-group .caribex-label-qr { margin: 0; }
+        .caribex-label-tracking { margin-top: auto; margin-bottom: 0.02in; font-size: 31px; font-weight: 900; letter-spacing: .03em; line-height: 1; word-break: break-all; transform: translateY(-.8in); }
+        .caribex-label-under-qr { width: 100%; margin-top: .03in; margin-left: 0; font-size: 27px; font-weight: 900; letter-spacing: .03em; line-height: 1; text-align: center; }
+        .caribex-label-qr-group { display: flex; flex-direction: column; align-items: center; align-self: center; justify-content: center; gap: .02in; margin-top: 0; width: 100%; transform: translateY(-.8in); }
+        .caribex-label-qr-group .caribex-label-qr { margin-left: auto; margin-right: auto; }
         .caribex-label-corner-qr { position: absolute; left: 6px; bottom: 6px; width: .65in; height: .65in; object-fit: contain; image-rendering: pixelated; }
         .caribex-label-meta { width: 100%; display: flex; justify-content: space-between; border-top: 2px solid #000; padding-top: 6px; font-size: 10px; font-weight: 700; }
         .caribex-label-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 15px; text-align: left; font-size: 12px; }
@@ -135,12 +135,18 @@ export default function CaribexLabelPrint({ label, onClose, isEs = false, mode =
         .caribex-label-card[data-size="2x3"] { --label-width: 2in; --label-height: 3in; }
         .caribex-label-card[data-size="2x2"] { --label-width: 2in; --label-height: 2in; }
         .caribex-label-card[data-size="4x6"] { --label-width: 4in; --label-height: 6in; }
-        .caribex-label-card[data-size="a4-12"] { --label-width: 2.48in; --label-height: 3.86in; }
+        .caribex-label-card[data-size="a4-12"] { --label-width: 2.48in; --label-height: 3.86in; padding: .12in .14in; }
         .caribex-label-card[data-size="1.5x2.25"] .caribex-label-qr { width: .68in; height: .68in; }
         .caribex-label-card[data-size="40x60mm"] .caribex-label-qr { width: 24mm; height: 24mm; }
         .caribex-label-card[data-size="2x3"] .caribex-label-qr { width: 1.15in; height: 1.15in; }
         .caribex-label-card[data-size="2x2"] .caribex-label-qr { width: .72in; height: .72in; }
         .caribex-label-card[data-size="a4-12"] .caribex-label-qr { width: .9in; height: .9in; }
+        .caribex-label-card[data-size="a4-12"] .caribex-label-brand { font-size: 15px; padding-bottom: 3px; border-bottom-width: 2px; }
+        .caribex-label-card[data-size="a4-12"] .caribex-label-tagline { margin-top: 2px; font-size: 6px; letter-spacing: .05em; }
+        .caribex-label-card[data-size="a4-12"] .caribex-label-tracking { font-size: 18px; line-height: 1.05; margin-bottom: 2px; transform: translateY(-.35in); }
+        .caribex-label-card[data-size="a4-12"] .caribex-label-qr-group { gap: 2px; margin: 0 auto; transform: translateY(-.35in); }
+        .caribex-label-card[data-size="a4-12"] .caribex-label-under-qr { margin-top: 2px; font-size: 13px; line-height: 1.05; }
+        .caribex-label-card[data-size="a4-12"] .caribex-label-corner-qr { left: .04in; bottom: .04in; width: .32in; height: .32in; }
         .caribex-label-card[data-size="1.5x2.25"] .caribex-label-brand { font-size: 10px; }
         .caribex-label-card[data-size="40x60mm"] .caribex-label-brand { font-size: 11px; }
         .caribex-label-card[data-size="2x3"] .caribex-label-brand { font-size: 14px; }
@@ -153,7 +159,7 @@ export default function CaribexLabelPrint({ label, onClose, isEs = false, mode =
         .caribex-label-card[data-size="40x60mm"] .caribex-label-under-qr { width: calc(100% - .44in); margin-left: .44in; }
         .caribex-label-card[data-size="2x3"] .caribex-label-under-qr { width: calc(100% - .48in); margin-left: .48in; }
         .caribex-label-card[data-size="2x2"] .caribex-label-under-qr { width: calc(100% - .42in); margin-left: .42in; }
-        .caribex-label-card[data-size="1.5x2.25"] .caribex-label-qr-group, .caribex-label-card[data-size="40x60mm"] .caribex-label-qr-group, .caribex-label-card[data-size="2x3"] .caribex-label-qr-group, .caribex-label-card[data-size="2x2"] .caribex-label-qr-group { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .04in; margin: auto 0 .32in; }
+        .caribex-label-card[data-size="1.5x2.25"] .caribex-label-qr-group, .caribex-label-card[data-size="40x60mm"] .caribex-label-qr-group, .caribex-label-card[data-size="2x3"] .caribex-label-qr-group, .caribex-label-card[data-size="2x2"] .caribex-label-qr-group { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .04in; margin: 0 0 .32in; }
         .caribex-label-card[data-size="1.5x2.25"] .caribex-label-under-qr, .caribex-label-card[data-size="40x60mm"] .caribex-label-under-qr, .caribex-label-card[data-size="2x3"] .caribex-label-under-qr, .caribex-label-card[data-size="2x2"] .caribex-label-under-qr { margin-top: 0 !important; }
         .caribex-label-card[data-size="1.5x2.25"] .caribex-label-corner-qr { width: .36in; height: .36in; z-index: 2; background: #fff; }
         .caribex-label-card[data-size="40x60mm"] .caribex-label-corner-qr { width: .38in; height: .38in; z-index: 2; background: #fff; }

@@ -84,10 +84,6 @@ export default function CaribexBatchLabelPrint({ labels, onClose, isEs = false, 
       window.addEventListener('afterprint',function(){window.close()});
     </script></body></html>`);
     printWindow.document.close();
-      window.addEventListener('load',function(){var images=Array.from(document.images);Promise.all(images.map(function(image){return image.decode?image.decode().catch(function(){}):Promise.resolve()})).then(function(){window.focus();setTimeout(function(){window.print()},150)})});
-      window.addEventListener('afterprint',function(){window.close()});
-    </script></body></html>`);
-    printWindow.document.close();
   };
 
   return (

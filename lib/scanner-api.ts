@@ -179,6 +179,20 @@ export async function requireStaffOrAdmin(request: Request, supabase: SupabaseCl
   return { user: authData.user, role: admin ? "admin" : "staff" };
 }
 
+export async function requireAdmin(request: Request, supabase: SupabaseClient) {
+  const token = bearerToken(request);
+  if (!token) throw new Error("Authentication is required");
+  const { data: authData, error: authError } = await supabase.auth.getUser(token);
+  if (authError || !authData.user) throw new Error("Invalid authentication token");
+  const { data: admin } = await supabase
+    .from("administradores")
+    .select("id, rol")
+    .eq("id", authData.user.id)
+    .maybeSingle();
+  if (!admin) throw new Error("Administrator access is required");
+  return { user: authData.user, role: "admin" as const, profile: admin };
+}
+
 export function isValidEmail(value: string): boolean {
   return value.length <= 320 && EMAIL_PATTERN.test(value);
 }

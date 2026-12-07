@@ -9,6 +9,7 @@ import { supabase } from "../../lib/supabaseClient";
 import { detectCarrier } from "../lib/carrierDetection";
 import { formatPortName } from "../../lib/port-format";
 import { SHIPMENT_STAGE_COLORS, WORKFLOW_STAGE_COLORS, tabColorStyle } from "../../lib/shipment-colors";
+import { listScannerOperations, queueScannerOperation, removeScannerOperation, type QueuedScannerOperation } from "../../lib/scanner-offline-queue";
 import styles from "./scanner-workflow.module.css";
 
 type WorkflowStep = { key: string; status: string; label: string; description: string };
@@ -56,7 +57,14 @@ export default function ScannerWorkflowPage() {
   const [scanning, setScanning] = useState(false);
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const [scannerSessionToken, setScannerSessionToken] = useState<string | null>(null);
+  const [pendingOperations, setPendingOperations] = useState<QueuedScannerOperation[]>([]);
+  const [replayingQueue, setReplayingQueue] = useState(false);
+  const replayInFlightRef = useRef(false);
   const manualInputRef = useRef<HTMLInputElement | null>(null);
+
+  const refreshQueue = useCallback(async () => {
+    try { setPendingOperations(await listScannerOperations()); } catch { setPendingOperations([]); }
+  }, []);
 
   const stopCamera = useCallback(async () => {
     const scanner = scannerRef.current;
@@ -85,7 +93,12 @@ export default function ScannerWorkflowPage() {
         const sessionResponse = await fetch("/api/scanner-auth", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ refresh_token: refreshToken }),
+          body: JSON.stringify({
+            refresh_token: refreshToken,
+            device_label: "Caribex scanner",
+            device_platform: typeof navigator !== "undefined" ? navigator.platform || "web" : "web",
+            app_version: "web",
+          }),
         });
         const sessionPayload = await sessionResponse.json();
         if (sessionResponse.ok && sessionPayload.session?.scanner_session_token) {
@@ -107,6 +120,14 @@ export default function ScannerWorkflowPage() {
     const timer = window.setTimeout(focusInput, 250);
     return () => window.clearTimeout(timer);
   }, [sessionReady, scanning, shipment]);
+
+  useEffect(() => {
+    if (!sessionReady) return;
+    void refreshQueue();
+    const handleOnline = () => { void replayQueuedOperations(); };
+    window.addEventListener("online", handleOnline);
+    return () => window.removeEventListener("online", handleOnline);
+  }, [sessionReady, refreshQueue]);
 
   const lookup = useCallback(async (code: string) => {
     const parsedCode = parseCode(code);
@@ -177,19 +198,72 @@ export default function ScannerWorkflowPage() {
   const advance = async () => {
     if (!shipment?.next) return;
     setUpdating(true); setMessage(null);
+    const operation: QueuedScannerOperation = {
+      operation_id: crypto.randomUUID(),
+      shipment_id: shipment.shipment.id,
+      next_key: shipment.next.key,
+      queued_at: new Date().toISOString(),
+    };
     try {
       const { data: sessionData } = await supabase.auth.getSession();
       const token = sessionData.session?.access_token;
       const activeScannerSession = scannerSessionToken || sessionStorage.getItem("caribex_scanner_session") || "";
-      const response = await fetch("/api/scanner-workflow", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token || ""}`, "x-scanner-session": activeScannerSession }, body: JSON.stringify({ shipment_id: shipment.shipment.id, next_key: shipment.next.key }) });
+      const response = await fetch("/api/scanner-workflow", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token || ""}`, "x-scanner-session": activeScannerSession }, body: JSON.stringify({ ...operation, operation_id: operation.operation_id }) });
       const payload = await response.json();
-      if (!response.ok) throw new Error(payload.error || "Status update failed");
+      if (!response.ok) {
+        if (response.status >= 500) {
+          await queueScannerOperation(operation);
+          await refreshQueue();
+          setMessage({ tone: "info", text: "Pending, not complete. The scanner will retry this operation when the connection returns." });
+          return;
+        }
+        throw new Error(payload.error || "Status update failed");
+      }
       setShipment((current) => current ? { ...current, current: payload.current, next: null, shipment: { ...current.shipment, estado: payload.current.status } } : current);
       setMessage({ tone: "success", text: `${payload.tracking} moved to ${payload.current.label}.` });
     } catch (error) {
-      setMessage({ tone: "error", text: error instanceof Error ? error.message : "Status update failed" });
+      if (error instanceof TypeError || !navigator.onLine) {
+        await queueScannerOperation(operation);
+        await refreshQueue();
+        setMessage({ tone: "info", text: "Pending, not complete. The scanner will retry this operation when the connection returns." });
+      } else {
+        setMessage({ tone: "error", text: error instanceof Error ? error.message : "Status update failed" });
+      }
     } finally { setUpdating(false); }
   };
+
+  async function replayQueuedOperations() {
+    if (replayInFlightRef.current || !navigator.onLine) return;
+    replayInFlightRef.current = true;
+    setReplayingQueue(true);
+    try {
+      const queued = await listScannerOperations();
+      for (const operation of queued) {
+        const { data: sessionData } = await supabase.auth.getSession();
+        const token = sessionData.session?.access_token;
+        const activeScannerSession = scannerSessionToken || sessionStorage.getItem("caribex_scanner_session") || "";
+        if (!token || !activeScannerSession) break;
+        let response: Response;
+        try {
+          response = await fetch("/api/scanner-workflow", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "x-scanner-session": activeScannerSession }, body: JSON.stringify(operation) });
+        } catch { break; }
+        const payload = await response.json().catch(() => ({}));
+        if (response.ok) {
+          await removeScannerOperation(operation.operation_id);
+          setMessage({ tone: "success", text: `${payload.tracking || operation.shipment_id} queued operation completed.` });
+          continue;
+        }
+        if (response.status >= 500) break;
+        await removeScannerOperation(operation.operation_id);
+        setMessage({ tone: "error", text: payload.error || "A queued scanner operation could not be completed." });
+        break;
+      }
+    } finally {
+      replayInFlightRef.current = false;
+      setReplayingQueue(false);
+      await refreshQueue();
+    }
+  }
 
   const scanNext = () => {
     setShipment(null);
@@ -235,6 +309,7 @@ export default function ScannerWorkflowPage() {
         {!scanning && <div className={styles.scanActions}><button type="button" className={styles.primaryButton} onClick={() => void startCamera()}><Play size={18} /> Scan with camera</button><div className={styles.or}><span>or</span></div><button type="button" className={styles.secondaryButton} onClick={activateHandheldScanner}><Keyboard size={18} /> Activate handheld scanner</button><form className={styles.manualForm} onSubmit={(event) => { event.preventDefault(); void lookup(manualCode); }}><Keyboard size={18} /><input ref={manualInputRef} autoFocus autoComplete="off" value={manualCode} onChange={(event) => setManualCode(event.target.value)} placeholder="Scan or enter tracking number" aria-label="Tracking number" /><button type="submit" disabled={loading || !manualCode.trim()}><Search size={17} /> Find</button></form></div>}
         {loading && <div className={styles.busy}>Looking up shipment…</div>}
         {message && <div className={`${styles.message} ${styles[message.tone]}`} role={message.tone === "error" ? "alert" : "status"} aria-live="assertive">{message.tone === "success" ? <CheckCircle2 size={20} /> : message.tone === "error" ? <XCircle size={20} /> : <ScanLine size={20} />}<div><strong>{message.tone === "error" ? "SCAN ERROR" : message.tone === "success" ? "SCAN COMPLETE" : "SCANNER READY"}</strong><span>{message.text}</span></div></div>}
+        {pendingOperations.length > 0 && <div className={styles.queuePanel} role="status"><div><strong>{pendingOperations.length} pending operation{pendingOperations.length === 1 ? "" : "s"}</strong><span>Not complete until the server confirms. Retry occurs on reconnect.</span></div><button type="button" className={styles.queueRetryButton} onClick={() => void replayQueuedOperations()} disabled={replayingQueue || !navigator.onLine}>{replayingQueue ? "Retrying…" : "Retry now"}</button></div>}
       </div>
       {shipment && <section className={styles.shipmentCard}><div className={styles.shipmentTop}><div><p className={styles.eyebrow}>SHIPMENT FOUND</p><h2>{shipment.shipment.tracking}</h2><p>{shipment.shipment.nombre_paqueteria || "Carrier not recorded"} · {shipment.shipment.tipo_paquete || "Package"}</p></div><span className={styles.currentBadge}>{shipment.current.label}</span></div><div className={styles.details}><div><small>Customer</small><strong>{Array.isArray(shipment.shipment.numero_cliente) ? shipment.shipment.numero_cliente[0]?.nombre : shipment.shipment.numero_cliente?.nombre || "Unassigned"}</strong></div><div><small>Account</small><strong>{Array.isArray(shipment.shipment.numero_cliente) ? shipment.shipment.numero_cliente[0]?.numero_cliente || "—" : shipment.shipment.numero_cliente?.numero_cliente || "—"}</strong></div><div><small>Port / Location</small><strong>{formatPortName(Array.isArray(shipment.shipment.numero_cliente) ? shipment.shipment.numero_cliente[0]?.puerto : shipment.shipment.numero_cliente?.puerto)}</strong></div><div><small>Current database status</small><strong>{shipment.shipment.estado || "—"}</strong></div></div><div className={styles.nextAction}>{shipment.next ? <><div><small>NEXT ALLOWED ACTION</small><h3>{shipment.next.label}</h3><p>{shipment.next.description}</p></div><button type="button" className={styles.advanceButton} onClick={() => void advance()} disabled={updating}><CheckCircle2 size={19} /> {updating ? "Updating…" : `Move to ${shipment.next.label}`}</button></> : <div className={styles.complete}><CheckCircle2 size={23} /><div><h3>Workflow complete</h3><p>This shipment is already marked picked up.</p></div></div>}</div><button type="button" className={styles.scanNextButton} onClick={scanNext}><ScanLine size={18} /> Scan next shipment</button></section>}
     </section>

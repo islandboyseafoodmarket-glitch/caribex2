@@ -2,10 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
-import { Archive, ChevronDown, Copy, Download, ExternalLink, List, LockKeyhole, MessageCircle, Plus, RefreshCw, Ship } from "lucide-react";
+import { Archive, ChevronDown, Copy, Download, ExternalLink, List, LockKeyhole, MessageCircle, Plus, Receipt, RefreshCw, Ship } from "lucide-react";
 import { supabase } from "../../lib/supabaseClient";
 import { downloadFerryManifestExcel, FERRY_PORT_STYLES, formatFerryAccountNumber, type FerryManifestData, type FerryManifestEntry } from "../../lib/ferry-manifest-export";
-import { FERRY_PORT_LABELS, FERRY_PORT_ORDER } from "../../lib/shipping-rules";
+import { FERRY_PORT_LABELS, FERRY_PORT_ORDER, type FerryPort } from "../../lib/shipping-rules";
 import { formatCustomerName } from "../../lib/customer-format";
 
 type Container = { id: string; codigo: string | null; creado_en?: string | null };
@@ -22,6 +22,10 @@ type Manifest = {
 };
 type AdminEntry = FerryManifestEntry;
 type PendingPackage = { id: string; tracking: string; status: string; customer_name: string; customer_account: string | null };
+type FerryBill = { package_id: string; invoice_number: string | null; tracking: string; total: number; paid: number; balance: number; status: string; invoice_status: string | null };
+type FerryBillCustomer = { customer_id: string; customer_name: string; account_number: string; bills: FerryBill[]; billed: number; paid: number; balance: number; unpaid_bills: number };
+type FerryBillPort = { port: FerryPort; label: string; customers: FerryBillCustomer[]; bills: number; unpaid_bills: number; billed: number; paid: number; balance: number };
+type FerryBillsData = { container: Container; ports: FerryBillPort[]; summary: { bills: number; customers: number; unpaid_bills: number; billed: number; paid: number; balance: number } };
 const CARIBEX_WHATSAPP_NUMBER = "50489467476";
 const FERRY_LOCATIONS = [
   { value: "la_ceiba_utila", label: "La Ceiba + Utila" },
@@ -36,6 +40,10 @@ function dateLabel(value: string) {
 
 function arrivalDateLabel(value: string) {
   return new Intl.DateTimeFormat("en-US", { month: "numeric", day: "numeric", year: "numeric" }).format(new Date(value));
+}
+
+function money(value: number) {
+  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(value) || 0);
 }
 
 export default function FerryManifestAdmin({ showBanner = true }: { showBanner?: boolean }) {
@@ -55,6 +63,10 @@ export default function FerryManifestAdmin({ showBanner = true }: { showBanner?:
   const [pendingPackages, setPendingPackages] = useState<PendingPackage[]>([]);
   const [pendingLoading, setPendingLoading] = useState(false);
   const [pendingError, setPendingError] = useState<string | null>(null);
+  const [billsData, setBillsData] = useState<FerryBillsData | null>(null);
+  const [billsLoading, setBillsLoading] = useState(false);
+  const [billsError, setBillsError] = useState<string | null>(null);
+  const [workspaceView, setWorkspaceView] = useState<"manifest" | "bills">("manifest");
   const [entryManifest, setEntryManifest] = useState<Manifest | null>(null);
   const [adminEntries, setAdminEntries] = useState<AdminEntry[]>([]);
   const [entryDrafts, setEntryDrafts] = useState<Record<string, { booking: string }>>({});
@@ -135,6 +147,24 @@ export default function FerryManifestAdmin({ showBanner = true }: { showBanner?:
     }
   }, [request]);
 
+  const loadContainerBills = useCallback(async (containerId: string) => {
+    if (!containerId) {
+      setBillsData(null);
+      return;
+    }
+    setBillsLoading(true);
+    setBillsError(null);
+    try {
+      const body = await request(`/api/ferry-manifest-bills?container_id=${encodeURIComponent(containerId)}`);
+      setBillsData(body as FerryBillsData);
+    } catch (err: any) {
+      setBillsData(null);
+      setBillsError(err.message || "Could not load container bills.");
+    } finally {
+      setBillsLoading(false);
+    }
+  }, [request]);
+
   useEffect(() => {
     mountedRef.current = true;
     void load();
@@ -162,6 +192,7 @@ export default function FerryManifestAdmin({ showBanner = true }: { showBanner?:
     await load();
     if (reportManifest) await loadManifestReport(reportManifest);
     if (showPackagesInContainer && selectedContainer) await loadPendingPackages(selectedContainer);
+    if (selectedContainer) await loadContainerBills(selectedContainer);
   };
 
   const createManifest = async () => {
@@ -350,6 +381,15 @@ export default function FerryManifestAdmin({ showBanner = true }: { showBanner?:
         </ol>
       </details>
 
+      <div className="ferry-manifest-view-switch" role="tablist" aria-label="Ferry manifest views">
+        <button type="button" role="tab" aria-selected={workspaceView === "manifest"} className={`ferry-manifest-view-button${workspaceView === "manifest" ? " is-active" : ""}`} onClick={() => setWorkspaceView("manifest")}>
+          <Ship size={16} /> Ferry manifest
+        </button>
+        <button type="button" role="tab" aria-selected={workspaceView === "bills"} className={`ferry-manifest-view-button${workspaceView === "bills" ? " is-active" : ""}`} onClick={() => setWorkspaceView("bills")}>
+          <Receipt size={16} /> Container bills
+        </button>
+      </div>
+
       <div className="ferry-manifest-toolbar">
         <div className="ferry-manifest-location-switch" role="group" aria-label="Ferry location">
           <span className="ferry-manifest-step-label">1. Location</span>
@@ -365,6 +405,8 @@ export default function FerryManifestAdmin({ showBanner = true }: { showBanner?:
                 setReportData(null);
                 setPendingPackages([]);
                 setPendingError(null);
+                setBillsData(null);
+                setBillsError(null);
                 setShowPackagesInContainer(false);
               }
               setSelectedLocation(location.value);
@@ -405,11 +447,14 @@ export default function FerryManifestAdmin({ showBanner = true }: { showBanner?:
               setReportManifest(null);
               setReportData(null);
               setError(null);
+              setBillsData(null);
+              setBillsError(null);
               if (showPackagesInContainer && containerId) void loadPendingPackages(containerId);
               else {
                 setPendingPackages([]);
                 setPendingError(null);
               }
+              if (containerId) void loadContainerBills(containerId);
             }}
           >
             <option value="">Select a container…</option>
@@ -441,9 +486,42 @@ export default function FerryManifestAdmin({ showBanner = true }: { showBanner?:
         </div>}
       </section>}
 
-      {!loading && !selectedManifest && !reportData && <div className="ferry-manifest-empty-state"><Ship size={28} /><p>{manifests.length ? "Select a container with an existing report or create a manifest for a new one." : "No ferry manifests yet. Select a container above to create the first manifest."}</p></div>}
-      {reportLoading && <p role="status" className="ferry-manifest-report-loading">Loading ferry report…</p>}
-      {reportData && reportManifest && <section className="ferry-manifest-report">
+      {selectedContainer && workspaceView === "bills" && <section className="ferry-manifest-bills" aria-live="polite" style={{ margin: "0 0 1rem", padding: "1rem", border: "1px solid #dbe4ed", borderRadius: "14px", background: "#fff" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "1rem", flexWrap: "wrap", marginBottom: "0.8rem" }}>
+          <div>
+            <h3 style={{ margin: 0, color: "#0f3d68" }}>Container bills</h3>
+            <p style={{ margin: "0.25rem 0 0", color: "#64748b", fontSize: "0.8rem" }}>Bills for this container, grouped by port. Roatán and unknown destinations are excluded.</p>
+          </div>
+          {billsData && <div style={{ display: "flex", gap: "0.8rem", flexWrap: "wrap", color: "#475569", fontSize: "0.78rem" }}>
+            <span><strong>{billsData.summary.bills}</strong> bills</span>
+            <span><strong>{billsData.summary.customers}</strong> customers</span>
+            <span><strong>{billsData.summary.unpaid_bills}</strong> unpaid</span>
+            <span>Balance <strong>{money(billsData.summary.balance)}</strong></span>
+          </div>}
+        </div>
+        {billsLoading ? <p style={{ margin: 0, color: "#64748b" }}>Loading container bills…</p> : billsError ? <p role="alert" style={{ margin: 0, color: "#b91c1c" }}>{billsError}</p> : !billsData?.ports.length ? <p style={{ margin: 0, color: "#64748b" }}>No billable invoices were found for this container outside Roatán.</p> : <div style={{ display: "grid", gap: "0.85rem" }}>
+          {billsData.ports.map((port) => <section key={port.port} style={{ border: "1px solid #e2e8f0", borderRadius: "10px", overflow: "hidden" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: "0.75rem", flexWrap: "wrap", padding: "0.7rem 0.8rem", background: "#eff6ff", color: "#0f3d68" }}>
+              <strong>{port.label}</strong>
+              <span style={{ fontSize: "0.78rem" }}>{port.bills} bills · {port.unpaid_bills} unpaid · Balance {money(port.balance)}</span>
+            </div>
+            {port.customers.map((customer) => <div key={`${port.port}-${customer.customer_id}`} style={{ padding: "0.7rem 0.8rem", borderTop: "1px solid #e2e8f0" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: "0.75rem", flexWrap: "wrap", marginBottom: "0.45rem" }}>
+                <strong>{formatCustomerName(customer.customer_name)} · Account {formatFerryAccountNumber(customer.account_number, port.port)}</strong>
+                <span style={{ color: "#64748b", fontSize: "0.78rem" }}>{customer.bills.length} bills · {customer.unpaid_bills} unpaid · Owes {money(customer.balance)}</span>
+              </div>
+              <div style={{ overflowX: "auto" }}><table style={{ width: "100%", minWidth: "620px", borderCollapse: "collapse", fontSize: "0.78rem" }}>
+                <thead><tr style={{ color: "#64748b", textAlign: "left" }}><th style={{ padding: "0.35rem" }}>Invoice</th><th style={{ padding: "0.35rem" }}>Tracking</th><th style={{ padding: "0.35rem" }}>Total</th><th style={{ padding: "0.35rem" }}>Paid</th><th style={{ padding: "0.35rem" }}>Balance</th><th style={{ padding: "0.35rem" }}>Status</th></tr></thead>
+                <tbody>{customer.bills.map((bill) => <tr key={bill.package_id} style={{ borderTop: "1px solid #f1f5f9" }}><td style={{ padding: "0.45rem 0.35rem", fontWeight: 700 }}>{bill.invoice_number || "—"}</td><td style={{ padding: "0.45rem 0.35rem", wordBreak: "break-all" }}>{bill.tracking}</td><td style={{ padding: "0.45rem 0.35rem" }}>{money(bill.total)}</td><td style={{ padding: "0.45rem 0.35rem" }}>{money(bill.paid)}</td><td style={{ padding: "0.45rem 0.35rem", fontWeight: 700 }}>{money(bill.balance)}</td><td style={{ padding: "0.45rem 0.35rem", color: bill.status === "Paid" ? "#166534" : bill.status === "Partially paid" ? "#92400e" : "#b91c1c", fontWeight: 700 }}>{bill.status}</td></tr>)}</tbody>
+              </table></div>
+            </div>)}
+          </section>)}
+        </div>}
+      </section>}
+
+      {workspaceView === "manifest" && !loading && !selectedManifest && !reportData && <div className="ferry-manifest-empty-state"><Ship size={28} /><p>{manifests.length ? "Select a container with an existing report or create a manifest for a new one." : "No ferry manifests yet. Select a container above to create the first manifest."}</p></div>}
+      {workspaceView === "manifest" && reportLoading && <p role="status" className="ferry-manifest-report-loading">Loading ferry report…</p>}
+      {workspaceView === "manifest" && reportData && reportManifest && <section className="ferry-manifest-report">
         <div className="ferry-manifest-report-heading">
           <div>
             <h3>Container arriving on {arrivalDateLabel(reportData.manifest.container_creado_en || reportManifest.semana_inicio)}</h3>

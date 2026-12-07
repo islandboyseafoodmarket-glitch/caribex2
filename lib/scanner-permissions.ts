@@ -99,12 +99,17 @@ export async function requireScannerActor(request: Request, supabase: SupabaseCl
   if (!sessionToken) throw new Error("Scanner session is missing. Sign in again.");
   const { data: activeSession, error: sessionError } = await supabase
     .from("scanner_active_sessions")
-    .select("session_hash")
+    .select("session_hash, revoked_at")
     .eq("user_id", authData.user.id)
     .maybeSingle();
-  if (sessionError || activeSession?.session_hash !== createHash("sha256").update(sessionToken).digest("hex")) {
+  if (sessionError || activeSession?.revoked_at || activeSession?.session_hash !== createHash("sha256").update(sessionToken).digest("hex")) {
     throw new Error("This scanner session was replaced by a newer sign-in. Please sign in again.");
   }
+  await supabase
+    .from("scanner_active_sessions")
+    .update({ last_seen_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+    .eq("user_id", authData.user.id)
+    .is("revoked_at", null);
   return {
     user: authData.user,
     role: admin ? "admin" : "staff",

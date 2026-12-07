@@ -2425,6 +2425,11 @@ main {
 .ferry-manifest-instructions { margin-bottom: .9rem; border: 1px solid #d5e0e8; border-radius: 9px; background: #fff; }
 .ferry-manifest-instructions summary { padding: .65rem .85rem; color: #0f3d68; font-size: .82rem; font-weight: 750; cursor: pointer; }
 .ferry-manifest-instructions ol { margin: 0; padding: .25rem 1.2rem .85rem 2rem; color: #475569; font-size: .81rem; line-height: 1.55; }
+.ferry-manifest-view-switch { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem; margin: .85rem 0; padding: .3rem; border: 1px solid #d8e1e8; border-radius: 11px; background: #eef3f7; }
+.ferry-manifest-view-button { display: inline-flex; align-items: center; justify-content: center; gap: .4rem; min-height: 36px; padding: .45rem .72rem; border: 1px solid transparent; border-radius: 8px; background: transparent; color: #3b5368; font: inherit; font-size: .8rem; font-weight: 750; cursor: pointer; }
+.ferry-manifest-view-button:hover { background: #e1eaf1; }
+.ferry-manifest-view-button.is-active { border-color: #bfd1df; background: #fff; color: #0f3d68; box-shadow: 0 2px 5px rgba(15, 23, 42, .09); }
+.ferry-manifest-view-button:focus-visible { outline: 3px solid rgba(37, 99, 235, .28); outline-offset: 2px; }
 .ferry-manifest-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .7rem; margin: .85rem 0; }
 .ferry-manifest-location-switch { display: flex; align-items: center; flex-wrap: wrap; gap: .3rem; min-width: 0; padding: .3rem; border: 1px solid #d8e1e8; border-radius: 11px; background: #eef3f7; }
 .ferry-manifest-step-label { padding: .35rem .45rem; color: #52677b; font-size: .76rem; font-weight: 800; white-space: nowrap; }
@@ -2439,6 +2444,7 @@ main {
 .ferry-manifest-container-field select:focus-visible { outline: 3px solid rgba(37, 99, 235, .24); outline-offset: 1px; }
 .ferry-manifest-create-row + .ferry-manifest-create-hint { margin: .45rem 0 .8rem; }
 @media (max-width: 760px) {
+  .ferry-manifest-view-button { flex: 1 1 140px; }
   .ferry-manifest-toolbar { align-items: stretch; }
   .ferry-manifest-location-switch { width: 100%; }
   .ferry-manifest-location-button { flex: 1 1 130px; }
