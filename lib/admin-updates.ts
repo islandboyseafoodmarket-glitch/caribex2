@@ -9,6 +9,22 @@ export type AdminUpdate = {
 
 export const RECENT_ADMIN_UPDATES: AdminUpdate[] = [
   {
+    date: "2026-12-07",
+    version: "Web Scanner Devices v1.0.2",
+    area: "Active Scanner Devices",
+    platform: "Admin web",
+    summary: "Widened the active scanner-device page so operator, device, platform, app version, state, heartbeat, and revoke controls remain readable together on desktop screens.",
+    reference: "pending",
+  },
+  {
+    date: "2026-12-07",
+    version: "Android 1.2.65 / code 1289",
+    area: "Scanner telemetry and offline queue",
+    platform: "Android app and Admin web",
+    summary: "Added device label, platform, app-version reporting, heartbeat visibility, and idempotent offline status-operation replay. Admin Scanner Devices reads the redacted metadata from the active-session API.",
+    reference: "9a419b2",
+  },
+  {
     date: "2026-12-06",
     version: "Web Ferry v1.0.8",
     area: "Ferry manifests",

@@ -204,7 +204,7 @@ const WEB_TAB_VERSIONS: Record<string, string> = {
   personal: "1.0.4",
   activityLogs: "1.0.4",
   updates: "1.0.1",
-  scannerDevices: "1.0.1",
+  scannerDevices: "1.0.2",
   operationsOverview: "1.0.1",
   leads: "1.0.3",
   portal: "1.0.3",
@@ -2117,7 +2117,7 @@ const App = () => {
   );
 
   return (
-    <div className={`dashboard-root ${activeTab === 'facturas' ? 'dashboard-root--invoices' : ''} ${activeTab === 'leads' ? 'dashboard-root--leads' : ''} ${activeTab === 'containers' ? 'dashboard-root--containers' : ''}`}>
+    <div className={`dashboard-root ${activeTab === 'facturas' ? 'dashboard-root--invoices' : ''} ${activeTab === 'leads' ? 'dashboard-root--leads' : ''} ${activeTab === 'containers' ? 'dashboard-root--containers' : ''} ${activeTab === 'scannerDevices' ? 'dashboard-root--scanner-devices' : ''}`}>
       <style suppressHydrationWarning>{`
         :root {
           --bg-main: #c9e1f3;
@@ -2153,6 +2153,9 @@ const App = () => {
           max-width: 1900px;
         }
         .dashboard-root--containers {
+          max-width: 1900px;
+        }
+        .dashboard-root--scanner-devices {
           max-width: 1900px;
         }
 
@@ -2532,6 +2535,17 @@ const App = () => {
           container-type: inline-size;
         }
 
+        .data-card--scanner-devices {
+          min-width: 0;
+          max-width: 100%;
+          padding: 32px;
+          container-type: inline-size;
+        }
+
+        .data-card--scanner-devices .activity-logs-table {
+          min-width: 1120px;
+        }
+
         .activity-logs-table-wrap {
           width: 100%;
           max-width: 100%;
@@ -2862,7 +2876,7 @@ const App = () => {
       </aside>
 
       {/* Card de Visualización de Datos */}
-        <div className={`data-card ${activeTab === 'facturas' ? 'data-card--invoices' : ''} ${activeTab === 'finanzas' ? 'data-card--payments' : ''} ${activeTab === 'expenses' ? 'data-card--expenses' : ''} ${activeTab === 'activityLogs' ? 'data-card--activity' : ''} ${activeTab === 'ferry' ? 'data-card--ferry' : ''}`}>
+        <div className={`data-card ${activeTab === 'facturas' ? 'data-card--invoices' : ''} ${activeTab === 'finanzas' ? 'data-card--payments' : ''} ${activeTab === 'expenses' ? 'data-card--expenses' : ''} ${activeTab === 'activityLogs' ? 'data-card--activity' : ''} ${activeTab === 'ferry' ? 'data-card--ferry' : ''} ${activeTab === 'scannerDevices' ? 'data-card--scanner-devices' : ''}`}>
         <div className="card-header-inner" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem' }}>
           <div>
             <h3>
