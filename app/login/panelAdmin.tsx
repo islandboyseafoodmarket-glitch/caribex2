@@ -262,6 +262,8 @@ const App = () => {
   const [activeTab, setActiveTab] = useState<
     'personal' | 'clientes' | 'prepaid' | 'client360' | 'pedidos' | 'track' | 'incidencias' | 'facturas' | 'finanzas' | 'expenses' | 'leads' | 'portal' | 'ferry' | 'dispatches' | 'containers' | 'labels' | 'reports' | 'activityLogs' | 'updates' | 'scannerDevices' | 'operationsOverview'
   >('pedidos');
+  const [ferryBillsPanelOpen, setFerryBillsPanelOpen] = useState(false);
+  const [ferryBillsAvailable, setFerryBillsAvailable] = useState(false);
   const [reportsSubTab, setReportsSubTab] = useState<"mobile" | "exceptions">("mobile");
   const [incidenciaFiltro, setIncidenciaFiltro] = useState('');
   const [expandedNavGroups, setExpandedNavGroups] = useState<Record<string, boolean>>({
@@ -1811,6 +1813,13 @@ const App = () => {
   }, [activeTab, cargarLeads, cargarPortalEvents]);
 
   useEffect(() => {
+    if (activeTab !== "ferry") {
+      setFerryBillsPanelOpen(false);
+      setFerryBillsAvailable(false);
+    }
+  }, [activeTab]);
+
+  useEffect(() => {
     if (activeTab !== "scannerDevices") return;
     const interval = window.setInterval(() => { void cargarScannerSessions(); }, 10000);
     return () => window.clearInterval(interval);
@@ -1977,6 +1986,7 @@ const App = () => {
     const { data: consolidated } = checkin?.consolidacion
       ? await supabase.from("paquetes_checkin").select("paquete_id").eq("parent_box_id", factura.id)
       : { data: [] as { paquete_id: string }[] };
+    const consolidatedPackageCount = new Set((consolidated || []).map((child: any) => String(child.paquete_id || "")).filter(Boolean)).size;
     invoicePrintWindowRef.current = printWindow;
     setInvoicePrintData({
       clientName: factura.clienteNombre,
@@ -1987,7 +1997,7 @@ const App = () => {
       contents: factura.contenido,
       extraCharges: String(checkin?.cargos_adicionales || "").split(",").map((item) => item.trim()).filter(Boolean),
       isConsolidationBox: Boolean(checkin?.consolidacion),
-      consolidatedPackagesCount: consolidated?.length || 0,
+      consolidatedPackagesCount: consolidatedPackageCount,
       billingSubtotal: factura.subtotal,
       billingTax: factura.tax,
       billingTotal: factura.total,
@@ -2005,8 +2015,9 @@ const App = () => {
     setActualInvoicePreview({ clientName: factura.clienteNombre, clientNumber: factura.clienteNumero, clientEmail: factura.clienteEmail, tracking: factura.tracking, carrier: factura.carrier, typeLabel: factura.tipo_paquete || "Shipment", contents: factura.contenido, billingSubtotal: factura.subtotal, billingTax: factura.tax, billingTotal: factura.total, serviceDate: factura.creado_en, invoiceStatus: factura.invoice_status });
     const { data: checkin } = await supabase.from("paquetes_checkin").select("alto, ancho, largo, cargos_adicionales, consolidacion").eq("paquete_id", factura.id).order("creado_en", { ascending: false }).limit(1).maybeSingle();
     const { data: consolidated } = checkin?.consolidacion ? await supabase.from("paquetes_checkin").select("paquete_id").eq("parent_box_id", factura.id) : { data: [] as { paquete_id: string }[] };
+    const consolidatedPackageCount = new Set((consolidated || []).map((child: any) => String(child.paquete_id || "")).filter(Boolean)).size;
     const dimensions = [checkin?.largo, checkin?.ancho, checkin?.alto].map(Number);
-    setActualInvoicePreview({ clientName: factura.clienteNombre, clientNumber: factura.clienteNumero, clientEmail: factura.clienteEmail, tracking: factura.tracking, carrier: factura.carrier, typeLabel: factura.tipo_paquete || "Shipment", boxSize: dimensions.every((value) => Number.isFinite(value) && value > 0) ? dimensions.join(" x ") : null, contents: factura.contenido, extraCharges: String(checkin?.cargos_adicionales || "").split(",").map((item) => item.trim()).filter(Boolean), isConsolidationBox: Boolean(checkin?.consolidacion), consolidatedPackagesCount: consolidated?.length || 0, billingSubtotal: factura.subtotal, billingTax: factura.tax, billingTotal: factura.total, serviceDate: factura.creado_en, invoiceStatus: factura.invoice_status, paymentMethod: factura.payment_method, paymentNotes: factura.payment_notes, paymentReference: factura.payment_reference, paymentDate: factura.payment_date, invoiceSentAt: factura.invoice_sent_at, lateFeeApplied: factura.late_fee_applied });
+    setActualInvoicePreview({ clientName: factura.clienteNombre, clientNumber: factura.clienteNumero, clientEmail: factura.clienteEmail, tracking: factura.tracking, carrier: factura.carrier, typeLabel: factura.tipo_paquete || "Shipment", boxSize: dimensions.every((value) => Number.isFinite(value) && value > 0) ? dimensions.join(" x ") : null, contents: factura.contenido, extraCharges: String(checkin?.cargos_adicionales || "").split(",").map((item) => item.trim()).filter(Boolean), isConsolidationBox: Boolean(checkin?.consolidacion), consolidatedPackagesCount: consolidatedPackageCount, billingSubtotal: factura.subtotal, billingTax: factura.tax, billingTotal: factura.total, serviceDate: factura.creado_en, invoiceStatus: factura.invoice_status, paymentMethod: factura.payment_method, paymentNotes: factura.payment_notes, paymentReference: factura.payment_reference, paymentDate: factura.payment_date, invoiceSentAt: factura.invoice_sent_at, lateFeeApplied: factura.late_fee_applied });
     setActualInvoicePreviewLoading(false);
   };
 
@@ -2949,6 +2960,7 @@ const App = () => {
                       : 'Create, share, and archive weekly ferry manifests'}
             </span>
           </div>
+          {activeTab === 'ferry' && <button type="button" className="pa-secondary-btn" disabled={!ferryBillsAvailable} onClick={() => setFerryBillsPanelOpen((open) => !open)} aria-label={ferryBillsPanelOpen ? 'Hide bills for selected container' : 'Show bills for selected container'} aria-expanded={ferryBillsPanelOpen} aria-controls="ferry-container-bills-panel" title={ferryBillsAvailable ? 'Show or hide bills for the selected container' : 'Select a container to view its bills'} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 38, height: 38, padding: 0, flexShrink: 0 }}><Receipt size={17} /></button>}
           {activeTab !== 'labels' && <span style={{ flexShrink: 0, border: '1px solid #bfdbfe', borderRadius: '999px', background: '#eff6ff', color: '#1d4ed8', padding: '0.3rem 0.65rem', fontSize: '0.74rem', fontWeight: 800, whiteSpace: 'nowrap' }}>{activeTab === 'reports' ? `Web Reports Volume ${webTabVersion(activeTab)}` : `Web ${webTabLabel(activeTab)} v${webTabVersion(activeTab)}`}</span>}
           {activeTab === 'facturas' && (
             <button type="button" className="pa-primary-btn" onClick={() => { setManualInvoiceError(null); setIsManualInvoiceOpen(true); }} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', whiteSpace: 'nowrap' }}>
@@ -3264,7 +3276,7 @@ const App = () => {
           )}
         </div>}
 
-        {activeTab === 'ferry' && <FerryManifestAdmin showBanner={false} />}
+        {activeTab === 'ferry' && <FerryManifestAdmin showBanner={false} billsPanelOpen={ferryBillsPanelOpen} onBillsPanelOpenChange={setFerryBillsPanelOpen} onSelectedContainerChange={(hasSelectedContainer) => { setFerryBillsAvailable(hasSelectedContainer); if (!hasSelectedContainer) setFerryBillsPanelOpen(false); }} />}
 
         {activeTab === 'dispatches' && <DispatchesAdmin />}
 

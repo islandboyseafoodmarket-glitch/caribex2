@@ -103,6 +103,41 @@ export function parseInvoiceChargeLine(label: string): { description: string; am
   return { description: value, amount: 0 };
 }
 
+export type ConsolidationFeeChild = {
+  cargos_adicionales?: unknown;
+};
+
+export type ConsolidationFeeSummary = {
+  description: "Consolidation fee";
+  amount: number;
+  count: number;
+};
+
+export function buildConsolidationFeeSummary(children: ConsolidationFeeChild[]): ConsolidationFeeSummary | null {
+  if (children.length === 0) return null;
+
+  let amount = 0;
+
+  for (const child of children) {
+    const charges = String(child.cargos_adicionales || "")
+      .split(",")
+      .map((charge) => charge.trim())
+      .filter(Boolean);
+    for (const charge of charges) {
+      const parsed = parseInvoiceChargeLine(charge);
+      if (parsed.description.replace(/\s+/g, " ").trim().toLowerCase() === "consolidation fee") {
+        amount += parsed.amount;
+      }
+    }
+  }
+
+  return {
+    description: "Consolidation fee",
+    amount: roundMoney(amount),
+    count: children.length,
+  };
+}
+
 export function invalidInvoiceChargeLines(labels: string[]): string[] {
   return labels
     .map((label) => String(label || "").trim())

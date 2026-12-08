@@ -140,6 +140,8 @@ const InvoicePreview: React.FC<InvoicePreviewProps> = ({
       ? `${typeLabel.trim()} — ${boxSize}`
       : typeLabel;
   const itemDetail = contents && contents.trim().length > 0 && contents.trim() !== tracking.trim() ? contents : null;
+  const hasConsolidatedChildren = Boolean(isConsolidationBox) && Number(consolidatedPackagesCount || 0) > 0;
+  const hasConsolidationFeeCharge = displayExtraCharges.some((charge) => charge.description.trim().toLowerCase() === "consolidation fee");
   const paymentDetails = [
     invoiceStatus && `Status: ${invoiceStatus}`,
     paymentMethod && `Method: ${paymentMethod}`,
@@ -335,6 +337,10 @@ const InvoicePreview: React.FC<InvoicePreviewProps> = ({
             {displayExtraCharges.map((charge, idx) => {
               const amount = getExtraAmount(charge);
               const hasAmount = typeof amount === "number" && amount !== 0;
+              const isConsolidationFee = charge.description.trim().toLowerCase() === "consolidation fee";
+              const consolidationCount = isConsolidationBox && Number(consolidatedPackagesCount || 0) > 0
+                ? Number(consolidatedPackagesCount)
+                : charge.count;
               const formattedAmount = amount < 0
                 ? `-$${Math.abs(amount).toFixed(2)}`
                 : `$${amount.toFixed(2)}`;
@@ -344,8 +350,8 @@ const InvoicePreview: React.FC<InvoicePreviewProps> = ({
                   <td style={{ padding: "8px 0" }}>
                     <div>
                       {charge.description}
-                      {charge.description.toLowerCase() === "consolidation fee" && charge.count > 1
-                        ? ` × ${charge.count}`
+                      {isConsolidationFee && consolidationCount > 0
+                        ? ` × ${consolidationCount}`
                         : ""}
                     </div>
                   </td>
@@ -359,17 +365,13 @@ const InvoicePreview: React.FC<InvoicePreviewProps> = ({
               );
             })}
 
-            {isConsolidationBox && typeof consolidatedPackagesCount === "number" && (
+            {hasConsolidatedChildren && !hasConsolidationFeeCharge && (
               <tr style={{ borderBottom: "1px solid #e5e7eb" }}>
                 <td style={{ padding: "8px 0" }}>
-                  <div>
-                    {consolidatedPackagesCount > 0
-                      ? `Consolidations: ${consolidatedPackagesCount}`
-                      : "Consolidations"}
-                  </div>
+                  <div>Consolidation fee × {consolidatedPackagesCount}</div>
                 </td>
-                <td style={{ textAlign: "right" }}>$0.00</td>
-                <td style={{ textAlign: "right" }}>$0.00</td>
+                <td style={{ textAlign: "right" }}></td>
+                <td style={{ textAlign: "right" }}></td>
               </tr>
             )}
           </tbody>

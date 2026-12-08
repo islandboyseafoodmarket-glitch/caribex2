@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
-import { Archive, ChevronDown, Copy, Download, ExternalLink, List, LockKeyhole, MessageCircle, Plus, RefreshCw, Ship } from "lucide-react";
+import { Archive, ChevronDown, Copy, Download, ExternalLink, List, LockKeyhole, MessageCircle, Plus, Receipt, RefreshCw, Ship } from "lucide-react";
 import { supabase } from "../../lib/supabaseClient";
 import { downloadFerryManifestExcel, FERRY_PORT_STYLES, formatFerryAccountNumber, type FerryManifestData, type FerryManifestEntry } from "../../lib/ferry-manifest-export";
 import { FERRY_PORT_LABELS, FERRY_PORT_ORDER, type FerryPort } from "../../lib/shipping-rules";
@@ -46,7 +46,14 @@ function money(value: number) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(value) || 0);
 }
 
-export default function FerryManifestAdmin({ showBanner = true }: { showBanner?: boolean }) {
+type FerryManifestAdminProps = {
+  showBanner?: boolean;
+  billsPanelOpen?: boolean;
+  onBillsPanelOpenChange?: (open: boolean) => void;
+  onSelectedContainerChange?: (hasSelectedContainer: boolean) => void;
+};
+
+export default function FerryManifestAdmin({ showBanner = true, billsPanelOpen: controlledBillsPanelOpen, onBillsPanelOpenChange, onSelectedContainerChange }: FerryManifestAdminProps) {
   const [containers, setContainers] = useState<Container[]>([]);
   const [manifests, setManifests] = useState<Manifest[]>([]);
   const [selectedContainer, setSelectedContainer] = useState("");
@@ -66,6 +73,9 @@ export default function FerryManifestAdmin({ showBanner = true }: { showBanner?:
   const [billsData, setBillsData] = useState<FerryBillsData | null>(null);
   const [billsLoading, setBillsLoading] = useState(false);
   const [billsError, setBillsError] = useState<string | null>(null);
+  const [localBillsPanelOpen, setLocalBillsPanelOpen] = useState(false);
+  const billsPanelOpen = controlledBillsPanelOpen ?? localBillsPanelOpen;
+  const setBillsPanelVisibility = onBillsPanelOpenChange ?? setLocalBillsPanelOpen;
   const [entryManifest, setEntryManifest] = useState<Manifest | null>(null);
   const [adminEntries, setAdminEntries] = useState<AdminEntry[]>([]);
   const [entryDrafts, setEntryDrafts] = useState<Record<string, { booking: string }>>({});
@@ -363,6 +373,7 @@ export default function FerryManifestAdmin({ showBanner = true }: { showBanner?:
           <h2>Ferry manifests</h2>
           <p>Create, manage, and share shipment manifests.</p>
         </div>
+        <button type="button" onClick={() => setBillsPanelVisibility(!billsPanelOpen)} disabled={!selectedContainer} aria-label={billsPanelOpen ? "Hide container bills" : "Show container bills"} aria-expanded={billsPanelOpen} title={selectedContainer ? "Show or hide bills for the selected container" : "Select a container to view its bills"} style={{ display: "grid", placeItems: "center", flex: "0 0 auto", width: 38, height: 38, border: "1px solid #cbd5e1", borderRadius: 9, background: billsPanelOpen ? "#eff6ff" : "#fff", color: "#0f3d68", cursor: selectedContainer ? "pointer" : "not-allowed", opacity: selectedContainer ? 1 : 0.5 }}><Receipt size={17} /></button>
       </header>}
 
       <div className="ferry-manifest-email-note">Customer confirmation emails include the submitted booking number. Dispatches shows the same manifest entries as soon as they are added, including rows still awaiting a booking number, and reports whether that booking-number email was sent. No email is sent for a row marked <strong>NO</strong>.</div>
@@ -397,6 +408,8 @@ export default function FerryManifestAdmin({ showBanner = true }: { showBanner?:
                 setPendingError(null);
                 setBillsData(null);
                 setBillsError(null);
+                setBillsPanelVisibility(false);
+                onSelectedContainerChange?.(false);
                 setShowPackagesInContainer(false);
               }
               setSelectedLocation(location.value);
@@ -434,6 +447,8 @@ export default function FerryManifestAdmin({ showBanner = true }: { showBanner?:
             onChange={(event) => {
               const containerId = event.target.value;
               setSelectedContainer(containerId);
+              onSelectedContainerChange?.(Boolean(containerId));
+              setBillsPanelVisibility(false);
               setReportManifest(null);
               setReportData(null);
               setError(null);
@@ -476,7 +491,7 @@ export default function FerryManifestAdmin({ showBanner = true }: { showBanner?:
         </div>}
       </section>}
 
-      {selectedContainer && <section className="ferry-manifest-bills" aria-live="polite" style={{ margin: "0 0 1rem", padding: "1rem", border: "1px solid #dbe4ed", borderRadius: "14px", background: "#fff" }}>
+      {selectedContainer && billsPanelOpen && <section id="ferry-container-bills-panel" className="ferry-manifest-bills" aria-live="polite" style={{ margin: "0 0 1rem", padding: "1rem", border: "1px solid #dbe4ed", borderRadius: "14px", background: "#fff" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "1rem", flexWrap: "wrap", marginBottom: "0.8rem" }}>
           <div>
             <h3 style={{ margin: 0, color: "#0f3d68" }}>Container bills</h3>

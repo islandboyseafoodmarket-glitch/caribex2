@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { calculateWorkflowBilling } from "@/lib/workflow-billing";
-import { parseInvoiceChargeLine } from "@/lib/invoice-pricing";
+import { buildConsolidationFeeSummary, parseInvoiceChargeLine } from "@/lib/invoice-pricing";
 import { formatCustomerName } from "@/lib/customer-format";
 
 const RESEND_API_KEY = process.env.RESEND_API_KEY;
@@ -89,8 +89,6 @@ export async function POST(request: Request) {
       tax,
       total,
       extraCharges,
-      isConsolidationBox,
-      consolidatedPackagesCount,
       serviceDate,
       customerInvoiceNote,
     } = body as {
@@ -105,8 +103,6 @@ export async function POST(request: Request) {
       tax: number;
       total: number;
       extraCharges?: string[];
-      isConsolidationBox?: boolean;
-      consolidatedPackagesCount?: number | null;
       serviceDate?: string | null;
       customerInvoiceNote?: string | null;
     };
@@ -125,7 +121,7 @@ export async function POST(request: Request) {
       );
     }
 
-    type InvoiceItem = { id?: string; tracking: string; typeLabel: string; contents?: string | null; dimensions?: string | null; isManualInvoice?: boolean; subtotal: number; tax: number; total: number };
+    type InvoiceItem = { id?: string; tracking: string; typeLabel: string; contents?: string | null; dimensions?: string | null; isManualInvoice?: boolean; hideTracking?: boolean; subtotal: number; tax: number; total: number };
     let invoiceItems: InvoiceItem[] = [{
       tracking,
       typeLabel,
@@ -140,10 +136,12 @@ export async function POST(request: Request) {
     let groupedShipmentIds: string[] = [];
     let persistedExtraCharges: string[] = [];
     let parentBoxIds = new Set<string>();
+    let currentShipmentIsChild = false;
+    let groupedCurrentShipmentChildFee = false;
 
     // Invoices are grouped by customer and operational container. This keeps
     // one customer from receiving a separate email for every item in the same
-    // shipment/container while preserving each item's tracking and charge.
+    // shipment/container while preserving billed totals and grouping child fees.
     const { data: currentShipment } = await authClient
       .from("paquetes_registro")
       .select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, numero_cliente_id, estado, billing_subtotal, billing_tax, billing_total, invoice_status")
@@ -168,9 +166,10 @@ export async function POST(request: Request) {
           .select("parent_box_id, alto, ancho, largo, cargos_adicionales")
           .eq("paquete_id", currentShipment.id)
           .order("creado_en", { ascending: false })
-          .limit(1)
-          .maybeSingle(),
+        .limit(1)
+        .maybeSingle(),
       ]);
+      currentShipmentIsChild = Boolean(currentCheckin?.parent_box_id);
       persistedExtraCharges = String(currentCheckin?.cargos_adicionales || "")
         .split(",")
         .map((value) => value.trim())
@@ -210,14 +209,18 @@ export async function POST(request: Request) {
           .maybeSingle();
         containerId = parentLink?.contenedor_id || null;
       }
+      let packageIds = [String(currentCheckin?.parent_box_id || currentShipment.id)];
       if (containerId) {
         const [{ data: container }, { data: links }] = await Promise.all([
           authClient.from("contenedores").select("creado_en").eq("id", containerId).limit(1).maybeSingle(),
           authClient.from("contenedor_paquetes").select("paquete_id").eq("contenedor_id", containerId).limit(5000),
         ]);
         resolvedServiceDate = resolvedServiceDate || container?.creado_en || null;
-        const packageIds = (links || []).map((link) => link.paquete_id).filter(Boolean);
-        if (packageIds.length) {
+        packageIds = (links || []).map((link) => String(link.paquete_id || "")).filter(Boolean);
+        const parentPackageId = String(currentCheckin?.parent_box_id || "");
+        if (parentPackageId && !packageIds.includes(parentPackageId)) packageIds.push(parentPackageId);
+      }
+      if (packageIds.length) {
           const { data: directRows } = await authClient
             .from("paquetes_registro")
             .select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, numero_cliente_id, estado, billing_subtotal, billing_tax, billing_total")
@@ -230,7 +233,8 @@ export async function POST(request: Request) {
           const { data: childLinks } = directIds.length
             ? await authClient.from("paquetes_checkin").select("paquete_id, parent_box_id").in("parent_box_id", directIds).limit(5000)
             : { data: [] };
-          const childIds = Array.from(new Set((childLinks || []).map((link) => link.paquete_id).filter((id) => !directIds.includes(id))));
+          const consolidatedChildIds = new Set((childLinks || []).map((link) => String(link.paquete_id || "")).filter(Boolean));
+          const childIds = Array.from(consolidatedChildIds).filter((id) => !directIds.includes(id));
           const { data: childRows } = childIds.length
             ? await authClient
                 .from("paquetes_registro")
@@ -263,7 +267,7 @@ export async function POST(request: Request) {
               if (!latestCheckin.has(checkin.paquete_id)) latestCheckin.set(checkin.paquete_id, checkin);
             }
             const billingUpdates: Promise<unknown>[] = [];
-            invoiceItems = rows.map((row) => {
+            const resolvedRows = rows.map((row) => {
               const isCurrent = row.id === currentShipment.id;
               const checkin = latestCheckin.get(row.id) || null;
               const storedTotal = Number(row.billing_total);
@@ -280,20 +284,45 @@ export async function POST(request: Request) {
                 );
               }
               return {
-                id: row.id,
-                tracking: row.tracking,
-                typeLabel: childIds.includes(row.id) ? `Consolidated ${row.tipo_paquete || "Package"}` : row.tipo_paquete || "Shipment",
-                contents: row.contenido || null,
-                dimensions: formatBoxMeasurements(row.tipo_paquete, checkin),
-                isManualInvoice: /manual\s+invoice/i.test(String(row.nombre_paqueteria || "")),
-                subtotal: calculated?.subtotal ?? (Number(isCurrent && !Number(row.billing_subtotal) ? subtotal : row.billing_subtotal) || 0),
-                tax: calculated?.tax ?? (Number(isCurrent && !Number(row.billing_tax) ? tax : row.billing_tax) || 0),
-                total: calculated?.total ?? (Number(isCurrent && !Number(row.billing_total) ? total : row.billing_total) || 0),
+                isConsolidatedChild: consolidatedChildIds.has(String(row.id)),
+                checkin,
+                item: {
+                  id: row.id,
+                  tracking: row.tracking,
+                  typeLabel: row.tipo_paquete || "Shipment",
+                  contents: row.contenido || null,
+                  dimensions: formatBoxMeasurements(row.tipo_paquete, checkin),
+                  isManualInvoice: /manual\s+invoice/i.test(String(row.nombre_paqueteria || "")),
+                  subtotal: calculated?.subtotal ?? (Number(isCurrent && !Number(row.billing_subtotal) ? subtotal : row.billing_subtotal) || 0),
+                  tax: calculated?.tax ?? (Number(isCurrent && !Number(row.billing_tax) ? tax : row.billing_tax) || 0),
+                  total: calculated?.total ?? (Number(isCurrent && !Number(row.billing_total) ? total : row.billing_total) || 0),
+                },
               };
             });
             await Promise.all(billingUpdates);
+            const consolidatedChildren = resolvedRows.filter((row) => row.isConsolidatedChild);
+            const consolidationFee = buildConsolidationFeeSummary(consolidatedChildren.map(({ checkin }) => ({
+              cargos_adicionales: checkin?.cargos_adicionales,
+            })));
+            groupedCurrentShipmentChildFee = Boolean(
+              currentShipmentIsChild && consolidatedChildren.some((row) => String(row.item.id) === String(currentShipment.id)),
+            );
+            invoiceItems = [
+              ...resolvedRows.filter((row) => !row.isConsolidatedChild).map((row) => row.item),
+              ...(consolidatedChildren.length ? [{
+                id: `consolidation-fee-${currentShipment.id}`,
+                tracking: "",
+                typeLabel: `${consolidationFee?.description || "Consolidation fee"}${consolidationFee?.count ? ` × ${consolidationFee.count}` : ""}`,
+                contents: null,
+                dimensions: null,
+                isManualInvoice: false,
+                hideTracking: true,
+                subtotal: consolidatedChildren.reduce((sum, row) => sum + row.item.subtotal, 0),
+                tax: consolidatedChildren.reduce((sum, row) => sum + row.item.tax, 0),
+                total: consolidatedChildren.reduce((sum, row) => sum + row.item.total, 0),
+              }] : []),
+            ];
           }
-        }
       }
     }
     // Keep the parent BOX (and its tracking) ahead of consolidated children.
@@ -332,7 +361,8 @@ export async function POST(request: Request) {
     const extrasList = (currentShipment
       ? persistedExtraCharges
       : Array.isArray(extraCharges) ? extraCharges : []
-    ).filter((value): value is string => typeof value === "string" && value.trim().length > 0);
+    ).filter((value): value is string => typeof value === "string" && value.trim().length > 0)
+      .filter((value) => !(groupedCurrentShipmentChildFee && parseInvoiceChargeLine(value).description.trim().toLowerCase() === "consolidation fee"));
     const displayExtraCharges = getDisplayExtraCharges(extrasList);
 
     const hasHandling = extrasList.some((label) => {
@@ -444,7 +474,7 @@ export async function POST(request: Request) {
                     ${invoiceItems.map((item) => item.isManualInvoice && extrasList.length > 0
                       ? `<tr style="border-bottom:1px solid #e5e7eb;"><td style="padding:8px 0;"><div>Manual invoice</div><div style="font-size:11px; color:#6b7280;">Tracking: ${escapeHtml(item.tracking)}</div></td><td align="right"></td><td align="right"></td></tr>`
                       : `<tr style="border-bottom:1px solid #e5e7eb;">
-                      <td style="padding:8px 0;"><div>${escapeHtml(item.typeLabel)}${item.dimensions ? ` — ${escapeHtml(item.dimensions)}` : ""}</div>${item.contents && item.contents.trim().length > 0 ? `<div style="font-size:12px; color:#6b7280; font-style:italic;">${escapeHtml(item.contents)}</div>` : ""}<div style="font-size:11px; color:#6b7280;">Tracking: ${escapeHtml(item.tracking)}</div></td>
+                      <td style="padding:8px 0;"><div>${escapeHtml(item.typeLabel)}${item.dimensions ? ` — ${escapeHtml(item.dimensions)}` : ""}</div>${item.contents && item.contents.trim().length > 0 ? `<div style="font-size:12px; color:#6b7280; font-style:italic;">${escapeHtml(item.contents)}</div>` : ""}${item.hideTracking ? "" : `<div style="font-size:11px; color:#6b7280;">Tracking: ${escapeHtml(item.tracking)}</div>`}</td>
                       <td align="right">$${item.subtotal.toFixed(2)}</td>
                       <td align="right">$${item.subtotal.toFixed(2)}</td>
                     </tr>`).join("")}
@@ -457,15 +487,6 @@ export async function POST(request: Request) {
                         )}</td><td align="right">$${amount.toFixed(2)}</td></tr>`;
                       })
                       .join("")}
-                    ${
-                      isConsolidationBox && typeof consolidatedPackagesCount === "number"
-                        ? `<tr style="border-bottom:1px solid #e5e7eb;"><td style="padding:8px 0;"><div>Consolidation box$${
-                            consolidatedPackagesCount > 0
-                              ? ` with ${consolidatedPackagesCount} packages`
-                              : ""
-                          }</div></td><td align="right">$0.00</td><td align="right">$0.00</td></tr>`
-                        : ""
-                    }
                   </tbody>
                 </table>
 

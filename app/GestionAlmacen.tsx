@@ -2350,15 +2350,14 @@ export default function GestionAlmacen() {
           const parentKey = row.parent_box_id ? String(row.parent_box_id) : "";
           const childId = row.paquete_id ? String(row.paquete_id) : "";
 
-          if (parentKey) {
-            consolidationCounts[parentKey] = (consolidationCounts[parentKey] || 0) + 1;
-          }
-
           if (parentKey && childId) {
             if (!childrenIdsByParentId[parentKey]) {
               childrenIdsByParentId[parentKey] = [];
             }
-            childrenIdsByParentId[parentKey].push(childId);
+            if (!childrenIdsByParentId[parentKey].includes(childId)) {
+              childrenIdsByParentId[parentKey].push(childId);
+              consolidationCounts[parentKey] = (consolidationCounts[parentKey] || 0) + 1;
+            }
 
             if (!parentBoxIdByChildId[childId]) {
               parentBoxIdByChildId[childId] = parentKey;
@@ -3306,26 +3305,31 @@ export default function GestionAlmacen() {
       return;
     }
 
-    // Validaciones de consolidación para paquetes hijos
-    if (checkInConsolidation) {
-      const missingDimensions = [
+    // Every box must have positive dimensions before Check-In is saved.
+    if (selectedPackage.type === "BOX") {
+      const invalidMeasurements = [
         { label: isEs ? "alto" : "height", value: checkInHeight },
         { label: isEs ? "ancho" : "width", value: checkInWidth },
         { label: isEs ? "largo" : "length", value: checkInLength },
-        { label: isEs ? "peso real" : "real weight", value: checkInRealWeight },
-      ].filter(({ value }) => !value.trim());
+      ].filter(({ value }) => {
+        const measurement = Number(value);
+        return !value.trim() || !Number.isFinite(measurement) || measurement <= 0;
+      });
 
-      if (missingDimensions.length > 0) {
-        const labels = missingDimensions.map((field) => field.label).join(", ");
+      if (invalidMeasurements.length > 0) {
+        const labels = invalidMeasurements.map((field) => field.label).join(", ");
         setMessageModal({
           title: isEs ? "Aviso" : "Notice",
           message: isEs
-            ? `Completa los campos de ${labels} antes de consolidar.`
-            : `Fill the following fields before consolidating: ${labels}.`,
+            ? `Ingresa medidas mayores que cero para ${labels} antes de guardar el Check In.`
+            : `Enter positive values for ${labels} before saving Check-In.`,
         });
         return;
       }
+    }
 
+    // Validations for consolidated child packages.
+    if (checkInConsolidation) {
       for (const pkg of consolidatedPackages) {
         const data = childCheckInData[pkg.tracking];
         if (!data) {
@@ -3342,8 +3346,10 @@ export default function GestionAlmacen() {
           { label: CHILD_FIELD_LABELS.height[isEs ? "es" : "en"], value: data.height },
           { label: CHILD_FIELD_LABELS.width[isEs ? "es" : "en"], value: data.width },
           { label: CHILD_FIELD_LABELS.length[isEs ? "es" : "en"], value: data.length },
-          { label: CHILD_FIELD_LABELS.weight[isEs ? "es" : "en"], value: data.weight },
-        ].filter(({ value }) => !value.trim());
+        ].filter(({ value }) => {
+          const measurement = Number(value);
+          return !value.trim() || !Number.isFinite(measurement) || measurement <= 0;
+        });
 
         if (missing.length > 0) {
           const labels = missing.map((field) => field.label).join(", ");
@@ -4541,7 +4547,7 @@ const handlePackageCreated = (pkg: Package) => {
                 contents={invoicePackage.dims}
                 extraCharges={invoiceExtraCharges}
                 isConsolidationBox={invoiceIsConsolidationBox}
-                consolidatedPackagesCount={invoicePackage.consolidationCount ?? undefined}
+                consolidatedPackagesCount={invoicePackage.consolidatedChildrenTrackings?.length ?? invoicePackage.consolidationCount ?? 0}
                 billingSubtotal={invoicePackage.billing_subtotal ?? null}
                 billingTax={invoicePackage.billing_tax ?? null}
                 billingTotal={invoicePackage.billing_total ?? null}
