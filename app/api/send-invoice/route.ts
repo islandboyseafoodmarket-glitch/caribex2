@@ -146,7 +146,7 @@ export async function POST(request: Request) {
     // shipment/container while preserving each item's tracking and charge.
     const { data: currentShipment } = await authClient
       .from("paquetes_registro")
-      .select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, numero_cliente_id, estado, billing_subtotal, billing_tax, billing_total, invoice_status")
+      .select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, numero_cliente_id, estado, billing_subtotal, billing_tax, billing_total, invoice_status, invoice_number, creado_en")
       .eq("tracking", tracking)
       .neq("estado", "Archivado")
       .order("creado_en", { ascending: false })
@@ -308,6 +308,16 @@ export async function POST(request: Request) {
     const invoiceSubtotal = invoiceItems.reduce((sum, item) => sum + item.subtotal, 0);
     const invoiceTax = invoiceItems.reduce((sum, item) => sum + item.tax, 0);
     const invoiceTotal = invoiceItems.reduce((sum, item) => sum + item.total, 0);
+    const invoiceSentAt = new Date().toISOString();
+    let invoiceNumber = currentShipment?.invoice_number || null;
+    if (!invoiceNumber && currentShipment && typeof clientNumber === "number") {
+      const { data: allocatedInvoiceNumber, error: allocationError } = await authClient.rpc("allocate_invoice_number", {
+        p_account_number: clientNumber,
+        p_invoice_date: invoiceSentAt,
+      });
+      if (allocationError || !allocatedInvoiceNumber) throw allocationError || new Error("Could not allocate invoice number");
+      invoiceNumber = String(allocatedInvoiceNumber);
+    }
 
     const safeClientName = escapeHtml(formatCustomerName(clientName, "-"));
     const normalizedCustomerNote = String(customerInvoiceNote || "").trim().replace(/\s+/g, " ").toLowerCase();
@@ -378,7 +388,7 @@ export async function POST(request: Request) {
         <td align="center">
           <table role="presentation" cellpadding="0" cellspacing="0" width="600" style="max-width:600px; width:100%; background-color:#020617; color:#f9fafb; border-radius:12px 12px 0 0; padding:16px 24px; font-size:13px; text-transform:uppercase; letter-spacing:0.08em;">
             <tr>
-              <td>Invoice</td>
+              <td>Invoice ${invoiceNumber ? escapeHtml(invoiceNumber) : ""}</td>
               <td align="right">Date of Service ${safeServiceDate}</td>
             </tr>
           </table>
@@ -420,6 +430,8 @@ export async function POST(request: Request) {
                     </td>
                     <td valign="top" style="padding-right:16px;">
                       <div style="font-weight:600; margin-bottom:6px;">Invoice details</div>
+                      <div>Invoice number</div>
+                      <div>${invoiceNumber ? escapeHtml(invoiceNumber) : "-"}</div>
                       <div>Subtotal</div>
                       <div>$${invoiceSubtotal.toFixed(2)}</div>
                     </td>
@@ -540,7 +552,7 @@ export async function POST(request: Request) {
     if (sentShipmentIds.length) {
       const { error: timestampError } = await authClient
         .from("paquetes_registro")
-        .update({ invoice_sent_at: new Date().toISOString() })
+        .update({ invoice_number: invoiceNumber, invoice_sent_at: invoiceSentAt })
         .in("id", sentShipmentIds)
         .is("invoice_sent_at", null);
       if (timestampError) throw timestampError;

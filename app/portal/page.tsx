@@ -33,6 +33,7 @@ type PortalShipment = {
 type PortalInvoice = {
   id: string;
   tracking: string | null;
+  invoice_number?: string | null;
   nombre_paqueteria?: string | null;
   tipo_paquete?: string | null;
   contenido?: string | null;
@@ -486,9 +487,9 @@ export default function CustomerPortalPage() {
   const invoiceRow = (invoice: PortalInvoice) => (
     <div className="portal-row portal-invoice-row" key={invoice.id}>
       <div className="portal-row-main">
-        <strong>{invoice.tracking || t.invoiceNumber}</strong>
+        <strong>{invoice.invoice_number || invoice.tracking || t.invoiceNumber}</strong>
         <span>{invoice.nombre_paqueteria || t.carrierPending} · {invoice.tipo_paquete || t.shipment}</span>
-        <small>{t.invoiceStatus}: {invoiceStatusLabel(invoice)}</small>
+        <small>{invoice.tracking ? `${invoice.tracking} · ` : ""}{t.invoiceStatus}: {invoiceStatusLabel(invoice)}</small>
       </div>
       <div className="portal-invoice-total"><strong>{formatMoney(invoice.billing_total)}</strong><span>{t.subtotal} {formatMoney(invoice.billing_subtotal)} · {t.tax} {formatMoney(invoice.billing_tax)}</span></div>
     </div>

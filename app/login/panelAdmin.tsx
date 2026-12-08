@@ -358,6 +358,7 @@ const App = () => {
   type Factura = {
     id: string;
     tracking: string;
+    invoice_number: string | null;
     clienteNumero: number | null;
     clienteNombre: string | null;
     clienteEmail: string | null;
@@ -707,14 +708,25 @@ const App = () => {
   const manualLabelRefreshSequenceRef = useRef(0);
   const manualLabelsSavingRef = useRef(false);
 
+  const getAdminAccessToken = useCallback(async () => {
+    // Supabase restores the browser session asynchronously after a hard
+    // navigation. Give that restore a brief window before showing an auth
+    // error in an Admin tab.
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (token) return token;
+      await new Promise((resolve) => window.setTimeout(resolve, 150));
+    }
+    throw new Error("Admin authentication is required");
+  }, []);
+
   const cargarScannerSessions = useCallback(async () => {
     if (scannerSessionsRefreshInFlightRef.current) return;
     scannerSessionsRefreshInFlightRef.current = true;
     setScannerSessionsLoading(true);
     try {
-      const { data: sessionData } = await supabase.auth.getSession();
-      const token = sessionData.session?.access_token;
-      if (!token) throw new Error("Admin authentication is required");
+      const token = await getAdminAccessToken();
       const response = await fetch("/api/admin/scanner-sessions", { headers: { Authorization: `Bearer ${token}` } });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload?.error || "Unable to load scanner devices");
@@ -725,7 +737,7 @@ const App = () => {
       setScannerSessionsLoading(false);
       scannerSessionsRefreshInFlightRef.current = false;
     }
-  }, []);
+  }, [getAdminAccessToken]);
 
   const revokeScannerSession = async (session: ScannerSession) => {
     if (!window.confirm(`Revoke the active scanner session for ${session.operator}?`)) return;
@@ -745,9 +757,7 @@ const App = () => {
   const cargarOperationsOverview = useCallback(async () => {
     setOperationsOverviewLoading(true);
     try {
-      const { data: sessionData } = await supabase.auth.getSession();
-      const token = sessionData.session?.access_token;
-      if (!token) throw new Error("Admin authentication is required");
+      const token = await getAdminAccessToken();
       const response = await fetch("/api/admin/operations-overview", { headers: { Authorization: `Bearer ${token}` } });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload?.error || "Unable to load operations overview");
@@ -757,7 +767,7 @@ const App = () => {
     } finally {
       setOperationsOverviewLoading(false);
     }
-  }, []);
+  }, [getAdminAccessToken]);
 
   useEffect(() => {
     if (activeTab !== "labels") return;
@@ -1636,7 +1646,7 @@ const App = () => {
     const { data, error } = await supabase
       .from("paquetes_registro")
       .select(
-        "id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, notas_imagenes, issue_status, billing_subtotal, billing_tax, billing_total, approval_status, invoice_status, payment_method, payment_notes, payment_reference, payment_date, invoice_sent_at, customer_invoice_note, cubic_feet, prepaid_review_required, prepaid_review_status, creado_en, numero_cliente:numero_cliente_id (id, numero_cliente, nombre, email, puerto)",
+        "id, tracking, invoice_number, nombre_paqueteria, tipo_paquete, contenido, notas, notas_imagenes, issue_status, billing_subtotal, billing_tax, billing_total, approval_status, invoice_status, payment_method, payment_notes, payment_reference, payment_date, invoice_sent_at, customer_invoice_note, cubic_feet, prepaid_review_required, prepaid_review_status, creado_en, numero_cliente:numero_cliente_id (id, numero_cliente, nombre, email, puerto)",
       )
       .or("estado.ilike.%descargado%,estado.ilike.%entregado%")
       .order("creado_en", { ascending: false });
@@ -1672,6 +1682,7 @@ const App = () => {
       const mapped = (data as any[]).map((row) => ({
         id: row.id as string,
         tracking: (row.tracking as string) || "-",
+        invoice_number: (row.invoice_number as string | null) ?? null,
         clienteNumero: row.numero_cliente?.numero_cliente ?? null,
         clienteNombre: row.numero_cliente?.nombre ?? null,
         clienteEmail: row.numero_cliente?.email ?? null,
@@ -2040,11 +2051,11 @@ const App = () => {
 
   const openActualInvoice = async (factura: Factura) => {
     setActualInvoicePreviewLoading(true);
-    setActualInvoicePreview({ clientName: factura.clienteNombre, clientNumber: factura.clienteNumero, clientEmail: factura.clienteEmail, tracking: factura.tracking, carrier: factura.carrier, typeLabel: factura.tipo_paquete || "Shipment", contents: factura.contenido, billingSubtotal: factura.subtotal, billingTax: factura.tax, billingTotal: factura.total, serviceDate: factura.creado_en, invoiceStatus: factura.invoice_status });
+    setActualInvoicePreview({ clientName: factura.clienteNombre, clientNumber: factura.clienteNumero, invoiceNumber: factura.invoice_number, clientEmail: factura.clienteEmail, tracking: factura.tracking, carrier: factura.carrier, typeLabel: factura.tipo_paquete || "Shipment", contents: factura.contenido, billingSubtotal: factura.subtotal, billingTax: factura.tax, billingTotal: factura.total, serviceDate: factura.creado_en, invoiceStatus: factura.invoice_status });
     const { data: checkin } = await supabase.from("paquetes_checkin").select("alto, ancho, largo, cargos_adicionales, consolidacion").eq("paquete_id", factura.id).order("creado_en", { ascending: false }).limit(1).maybeSingle();
     const { data: consolidated } = checkin?.consolidacion ? await supabase.from("paquetes_checkin").select("paquete_id").eq("parent_box_id", factura.id) : { data: [] as { paquete_id: string }[] };
     const dimensions = [checkin?.largo, checkin?.ancho, checkin?.alto].map(Number);
-    setActualInvoicePreview({ clientName: factura.clienteNombre, clientNumber: factura.clienteNumero, clientEmail: factura.clienteEmail, tracking: factura.tracking, carrier: factura.carrier, typeLabel: factura.tipo_paquete || "Shipment", boxSize: dimensions.every((value) => Number.isFinite(value) && value > 0) ? dimensions.join(" x ") : null, contents: factura.contenido, extraCharges: String(checkin?.cargos_adicionales || "").split(",").map((item) => item.trim()).filter(Boolean), isConsolidationBox: Boolean(checkin?.consolidacion), consolidatedPackagesCount: consolidated?.length || 0, billingSubtotal: factura.subtotal, billingTax: factura.tax, billingTotal: factura.total, serviceDate: factura.creado_en, invoiceStatus: factura.invoice_status, paymentMethod: factura.payment_method, paymentNotes: factura.payment_notes, paymentReference: factura.payment_reference, paymentDate: factura.payment_date, invoiceSentAt: factura.invoice_sent_at, lateFeeApplied: factura.late_fee_applied });
+    setActualInvoicePreview({ clientName: factura.clienteNombre, clientNumber: factura.clienteNumero, invoiceNumber: factura.invoice_number, clientEmail: factura.clienteEmail, tracking: factura.tracking, carrier: factura.carrier, typeLabel: factura.tipo_paquete || "Shipment", boxSize: dimensions.every((value) => Number.isFinite(value) && value > 0) ? dimensions.join(" x ") : null, contents: factura.contenido, extraCharges: String(checkin?.cargos_adicionales || "").split(",").map((item) => item.trim()).filter(Boolean), isConsolidationBox: Boolean(checkin?.consolidacion), consolidatedPackagesCount: consolidated?.length || 0, billingSubtotal: factura.subtotal, billingTax: factura.tax, billingTotal: factura.total, serviceDate: factura.creado_en, invoiceStatus: factura.invoice_status, paymentMethod: factura.payment_method, paymentNotes: factura.payment_notes, paymentReference: factura.payment_reference, paymentDate: factura.payment_date, invoiceSentAt: factura.invoice_sent_at, lateFeeApplied: factura.late_fee_applied });
     setActualInvoicePreviewLoading(false);
   };
 
@@ -3588,6 +3599,9 @@ const App = () => {
                       <button type="button" className="ga-client360-tracking" onClick={() => void abrirDetallePedido(f.id)} title="Open invoice details">
                         #{f.tracking}
                       </button>
+                      <span style={{ display: 'block', marginTop: '0.25rem', color: '#7c3aed', fontSize: '0.78rem', fontWeight: 700 }}>
+                        {f.invoice_number || 'Invoice number pending'}
+                      </span>
                     </span>
                     <span
                       style={{

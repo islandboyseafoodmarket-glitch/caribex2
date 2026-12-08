@@ -44,7 +44,7 @@ export async function GET(request: Request) {
     const [{ data: packages, error: packageError }, { data: invoices, error: invoiceError }, { data: ferry, error: ferryError }, { data: announcement, error: announcementError }] = await Promise.all([
       // Staff-only notes and prepaid review fields are intentionally omitted from standard accounts.
       supabase.from("paquetes_registro").select(packageFields).eq("numero_cliente_id", customer.id).order("registro", { ascending: false }),
-      supabase.from("paquetes_registro").select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, billing_subtotal, billing_tax, billing_total, approval_status, invoice_status, payment_method, payment_date, registro, creado_en").eq("numero_cliente_id", customer.id).not("billing_total", "is", null).order("registro", { ascending: false }),
+      supabase.from("paquetes_registro").select("id, tracking, invoice_number, nombre_paqueteria, tipo_paquete, contenido, billing_subtotal, billing_tax, billing_total, approval_status, invoice_status, payment_method, payment_date, registro, creado_en").eq("numero_cliente_id", customer.id).not("billing_total", "is", null).order("registro", { ascending: false }),
       supabase.from("ferry_manifest_entries").select("id, paquete_id, puerto, numero_reserva, nombre_receptor, enviado_en, despachado_en, manifiesto_id").eq("numero_cliente_id", customer.id).order("enviado_en", { ascending: false }),
       supabase.from("portal_announcements").select("id, title_en, body_en, title_es, body_es, is_active, version").eq("id", "customer-portal").maybeSingle(),
     ]);

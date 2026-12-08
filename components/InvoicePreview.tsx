@@ -7,6 +7,7 @@ import { formatCustomerName } from "../lib/customer-name";
 export type InvoicePreviewProps = {
   clientName?: string | null;
   clientNumber?: number | null;
+  invoiceNumber?: string | null;
   clientEmail?: string | null;
   port?: string | null;
   containerLabels?: string[];
@@ -88,6 +89,7 @@ function getDisplayExtraCharges(labels: string[]): DisplayExtraCharge[] {
 const InvoicePreview: React.FC<InvoicePreviewProps> = ({
   clientName,
   clientNumber,
+  invoiceNumber,
   clientEmail,
   port,
   containerLabels,
@@ -245,6 +247,7 @@ const InvoicePreview: React.FC<InvoicePreviewProps> = ({
         }}
       >
         Invoice for {safeClientName} {safeClientNumber !== "-" ? `(${safeClientNumber})` : ""}
+        {invoiceNumber ? <span style={{ display: "block", marginTop: 6, color: "#7c3aed", fontSize: 14 }}>{invoiceNumber}</span> : null}
       </h1>
 
       <section
@@ -267,6 +270,8 @@ const InvoicePreview: React.FC<InvoicePreviewProps> = ({
 
         <div>
           <div style={{ fontWeight: 600, marginBottom: 6 }}>Invoice details</div>
+          <div>Invoice number</div>
+          <div>{invoiceNumber || "-"}</div>
           <div>Subtotal</div>
           <div>${subtotal.toFixed(2)}</div>
         </div>
