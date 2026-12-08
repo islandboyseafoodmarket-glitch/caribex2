@@ -33,6 +33,7 @@ import { SHIPMENTS_TAB_VERSION } from "../../lib/shipments-version";
 import { RECENT_ADMIN_UPDATES } from "../../lib/admin-updates";
 import ShipmentDetailsModal from "../../components/ShipmentDetailsModal";
 import { adminAccountTypeLabel, adminPackageTypeLabel, adminShipmentStatusLabel } from "../../lib/admin-ui-labels";
+import { fetchShipmentActivityLogs, isMeaningfulShipmentActivity as shouldShowShipmentActivity, shipmentActivityChangeLines as auditChangeLines } from "../../lib/shipment-activity";
 
 /**
  * DASHBOARD OPERATIVO - VERSIÓN VISUAL PURA
@@ -130,71 +131,20 @@ const auditActionLabel = (action: unknown) => {
     package_issue_photo_uploaded: "Package Issue Photo Uploaded",
     mobile_support_report: "Mobile Support Report",
     send_invoice: "Invoice Sent",
+    invoice_discount_applied: "Invoice Discount Applied",
+    invoice_discount_removed: "Invoice Discount Removed",
+    invoice_catalog_item_added: "Invoice Item Added",
+    invoice_sales_tax_toggled: "Invoice Handling Fee Updated",
     manual_invoice_created: "Manual Invoice Created",
   };
   return labels[value] || value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
-};
-
-const auditChangeLines = (log: any) => {
-  const details = log?.details || {};
-  const current = details.new && typeof details.new === "object" ? details.new : {};
-  const previous = details.old && typeof details.old === "object" ? details.old : {};
-  const fromStatus = details.from_status ?? previous.estado;
-  const toStatus = details.to_status ?? current.estado;
-  const lines: string[] = [];
-  if (details.report_message) lines.push(`Report: ${String(details.report_message)}`);
-  if (details.app_version) lines.push(`App version: ${String(details.app_version)}`);
-  if (fromStatus !== undefined && toStatus !== undefined && String(fromStatus) !== String(toStatus)) {
-    lines.push(`Stage: ${adminShipmentStatusLabel(fromStatus, "Empty")} → ${adminShipmentStatusLabel(toStatus, "Empty")}`);
-  }
-  const fields: Record<string, string> = {
-    tracking: "Tracking",
-    tipo_paquete: "Package Type",
-    nombre_paqueteria: "Carrier",
-    contenido: "Contents",
-    notas: "Notes",
-    registro: "Received By",
-    numero_cliente_id: "Customer",
-    contenedor_id: "Container",
-    billing_subtotal: "Subtotal",
-    billing_tax: "Tax",
-    billing_total: "Total",
-    approval_status: "Invoice Approval",
-    invoice_status: "Invoice Status",
-    payment_method: "Payment Method",
-    payment_date: "Payment Date",
-    payment_reference: "Payment Reference",
-    problema: "Problem Flag",
-    problema_notas: "Problem Note",
-    cargos_adicionales: "Charges",
-  };
-  for (const [field, label] of Object.entries(fields)) {
-    if (JSON.stringify(current[field] ?? null) !== JSON.stringify(previous[field] ?? null) && (current[field] !== undefined || previous[field] !== undefined)) {
-      lines.push(`${label}: ${String(previous[field] ?? "Empty")} → ${String(current[field] ?? "Empty")}`);
-    }
-  }
-  if (details.invoice_reason) lines.push(`Invoice: ${String(details.invoice_reason)}`);
-  if (details.container_code) lines.push(`Container: ${String(details.container_code)}`);
-  if (details.partial_pickup_reason) lines.push(`Partial pickup reason: ${String(details.partial_pickup_reason)}`);
-  if (Array.isArray(details.unscanned_tracking_numbers)) {
-    lines.push(`Unscanned tracking: ${details.unscanned_tracking_numbers.length ? details.unscanned_tracking_numbers.join(", ") : "None"}`);
-  }
-  if (details.changed_fields?.length) lines.push(`Updated fields: ${details.changed_fields.join(", ")}`);
-  return lines;
 };
 
 const isVisibleStaffActionLog = (log: any) => {
   const entityType = String(log?.entity_type || "").toLowerCase();
   const isShipmentLog = Boolean(log?.tracking) || /shipment|package|paquete/.test(entityType);
   if (!isShipmentLog) return true;
-  const action = String(log?.action || "").toLowerCase();
-  const changes = auditChangeLines(log);
-  const operation = String(log?.details?.operation || "").toUpperCase();
-  if (String(log?.details?.source || "").toLowerCase() === "database_trigger" && (operation === "INSERT" || action === "insert")) return false;
-  if (action === "receiving_package_created") return false;
-  if (log?.details?.source === "database_trigger" && changes.length === 0) return false;
-  if (changes.length > 0) return true;
-  return action.includes("workflow") || action.includes("status") || action.includes("problem") || action.includes("issue") || action.includes("note");
+  return shouldShowShipmentActivity(log);
 };
 
 const shipmentStage = (status: string | null | undefined) => {
@@ -1034,7 +984,7 @@ const App = () => {
     setPedidoDetalleLoading(true);
 
     try {
-      const [{ data, error }, { data: checkins, error: checkinError }, { data: links, error: linkError }, { data: logs, error: logError }, { data: latestScan, error: latestScanError }, { data: pickupSignatures, error: signatureError }, { data: ferryEntries, error: ferryError }] = await Promise.all([
+      const [{ data, error }, { data: checkins, error: checkinError }, { data: links, error: linkError }, logs, { data: latestScan, error: latestScanError }, { data: pickupSignatures, error: signatureError }, { data: ferryEntries, error: ferryError }] = await Promise.all([
         supabase
           .from("paquetes_registro")
           .select("*, numero_cliente:numero_cliente_id (*)")
@@ -1048,13 +998,7 @@ const App = () => {
           .from("contenedor_paquetes")
           .select("contenedor_id, contenedores:contenedor_id (id, codigo, creado_en)")
           .eq("paquete_id", id),
-        supabase
-          .from("staff_action_logs")
-          .select("id, actor_name, actor_email, actor_role, action, success, error_message, details, created_at")
-          .eq("entity_id", id)
-          .neq("action", "package_scanned")
-          .order("created_at", { ascending: true })
-          .limit(500),
+        fetchShipmentActivityLogs(supabase, id, true),
         supabase
           .from("staff_action_logs")
           .select("created_at")
@@ -1080,7 +1024,6 @@ const App = () => {
       if (error) throw error;
       if (checkinError) throw checkinError;
       if (linkError) throw linkError;
-      if (logError) throw logError;
       if (latestScanError) throw latestScanError;
       if (ferryError) throw ferryError;
       if (signatureError) console.warn("Pickup signature history is unavailable for this shipment.", signatureError.message);

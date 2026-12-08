@@ -5,6 +5,7 @@ import { Download, Minus, Plus } from "lucide-react";
 import { supabase } from "../../lib/supabaseClient";
 import { isReferralSource, REFERRAL_SOURCE_LABELS } from "../../lib/referral-source";
 import { adminPackageTypeLabel, adminShipmentStatusLabel } from "../../lib/admin-ui-labels";
+import { fetchShipmentActivityLogs, isMeaningfulShipmentActivity as shouldShowShipmentActivity, shipmentActivityChangeLines } from "../../lib/shipment-activity";
 
 type ReportRow = {
   id: string;
@@ -61,60 +62,8 @@ const auditActionLabel = (action: unknown) => {
   return labels[value] || value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 };
 
-const auditChanges = (log: any) => {
-  const details = log?.details || {};
-  const current = details.new && typeof details.new === "object" ? details.new : {};
-  const previous = details.old && typeof details.old === "object" ? details.old : {};
-  const fromStatus = details.from_status ?? previous.estado;
-  const toStatus = details.to_status ?? current.estado;
-  const lines: string[] = [];
-  if (fromStatus !== undefined && toStatus !== undefined && String(fromStatus) !== String(toStatus)) {
-    lines.push(`Stage: ${reportStatusLabel(fromStatus || "Empty")} → ${reportStatusLabel(toStatus || "Empty")}`);
-  }
-  if (details.report_message) lines.push(`Report: ${String(details.report_message)}`);
-  if (details.signature_id) lines.push(`Pickup Signature: Saved for ${Number(details.shipment_count || 1)} scanned shipment${Number(details.shipment_count || 1) === 1 ? "" : "s"}`);
-  const fields: Record<string, string> = {
-    tracking: "Tracking",
-    tipo_paquete: "Package Type",
-    nombre_paqueteria: "Carrier",
-    contenido: "Contents",
-    notas: "Notes",
-    registro: "Received By",
-    numero_cliente_id: "Customer",
-    contenedor_id: "Container",
-    billing_subtotal: "Subtotal",
-    billing_tax: "Handling fee",
-    billing_total: "Total",
-    approval_status: "Invoice Approval",
-    invoice_status: "Invoice Status",
-    payment_method: "Payment Method",
-    payment_date: "Payment Date",
-    payment_reference: "Payment Reference",
-    problema: "Problem Flag",
-    problema_notas: "Problem Note",
-    cargos_adicionales: "Charges",
-  };
-  for (const [field, label] of Object.entries(fields)) {
-    if (JSON.stringify(current[field] ?? null) !== JSON.stringify(previous[field] ?? null) && (current[field] !== undefined || previous[field] !== undefined)) {
-      lines.push(`${label}: ${String(previous[field] ?? "Empty")} → ${String(current[field] ?? "Empty")}`);
-    }
-  }
-  if (details.invoice_reason) lines.push(`Invoice: ${String(details.invoice_reason)}`);
-  if (details.container_code) lines.push(`Container: ${String(details.container_code)}`);
-  if (details.changed_fields?.length) lines.push(`Updated fields: ${details.changed_fields.join(", ")}`);
-  return lines;
-};
-
-const isMeaningfulShipmentActivity = (log: any) => {
-  const action = String(log?.action || "").toLowerCase();
-  const changes = auditChanges(log);
-  const operation = String(log?.details?.operation || "").toUpperCase();
-  if (String(log?.details?.source || "").toLowerCase() === "database_trigger" && (operation === "INSERT" || action === "insert")) return false;
-  if (action === "receiving_package_created") return false;
-  if (log?.details?.source === "database_trigger" && changes.length === 0) return false;
-  if (changes.length > 0) return true;
-  return action.includes("workflow") || action.includes("status") || action.includes("problem") || action.includes("issue") || action.includes("note");
-};
+const auditChanges = (log: any) => shipmentActivityChangeLines(log);
+const isMeaningfulShipmentActivity = (log: any) => shouldShowShipmentActivity(log);
 
 const auditActorLabel = (log: any) => {
   const name = log?.actor_name || log?.actor_email || "Unknown staff";
@@ -252,13 +201,13 @@ export default function ReportsAdmin() {
   const openTrackingDetail = async (row: ReportRow) => {
     setDetail({ loading: true, error: "", row, shipment: null, checkins: [], logs: [], pickupSignatures: [] });
     try {
-      const [{ data: shipment, error: shipmentError }, { data: checkins, error: checkinError }, { data: logs, error: logsError }, { data: pickupSignatures, error: signatureError }] = await Promise.all([
+      const [{ data: shipment, error: shipmentError }, { data: checkins, error: checkinError }, logs, { data: pickupSignatures, error: signatureError }] = await Promise.all([
         supabase.from("paquetes_registro").select("*").eq("id", row.id).maybeSingle(),
         supabase.from("paquetes_checkin").select("*").eq("paquete_id", row.id).order("creado_en", { ascending: false }),
-        supabase.from("staff_action_logs").select("id, actor_name, actor_email, actor_role, action, success, error_message, details, created_at").eq("entity_id", row.id).order("created_at", { ascending: false }).limit(50),
+        fetchShipmentActivityLogs(supabase, row.id, false),
         supabase.from("pickup_signatures").select("id, numero_cliente_id, shipment_ids, trackings, signature_paths, signed_at, captured_by, captured_by_role").contains("shipment_ids", [row.id]).order("signed_at", { ascending: false }).limit(20),
       ]);
-      if (shipmentError || checkinError || logsError) throw shipmentError || checkinError || logsError;
+      if (shipmentError || checkinError) throw shipmentError || checkinError;
       if (!shipment) throw new Error("Shipment details could not be found.");
       if (signatureError) console.warn("Pickup signature history is unavailable until its migration is applied.", signatureError.message);
       setDetail({ loading: false, error: "", row, shipment, checkins: checkins || [], logs: logs || [], pickupSignatures: pickupSignatures || [] });

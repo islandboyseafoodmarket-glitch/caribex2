@@ -629,7 +629,7 @@ export default function GestionAlmacen() {
 
     try {
       const [{ data, error }, { data: checkins, error: checkinError }, { data: links, error: linkError }, { data: logs, error: logError }, { data: latestScan, error: latestScanError }, { data: pickupSignatures, error: signatureError }, { data: ferryEntries, error: ferryError }] = await Promise.all([
-        supabase.from("paquetes_registro").select("*").eq("id", pkg.id).maybeSingle(),
+        supabase.from("paquetes_registro").select("*, numero_cliente:numero_cliente_id (id, numero_cliente, nombre, puerto)").eq("id", pkg.id).maybeSingle(),
         supabase.from("paquetes_checkin").select("*").eq("paquete_id", pkg.id),
         supabase.from("contenedor_paquetes").select("contenedor_id, contenedores:contenedor_id (id, codigo, creado_en)").eq("paquete_id", pkg.id),
         supabase.from("staff_action_logs").select("id, actor_name, actor_email, actor_role, action, success, error_message, details, created_at").eq("entity_id", pkg.id).neq("action", "package_scanned").order("created_at", { ascending: true }).limit(500),
@@ -677,6 +677,7 @@ export default function GestionAlmacen() {
         const enriched = {
           ...data,
           ...pkg,
+          numero_cliente: data.numero_cliente || pkg.numero_cliente || null,
           detalleCheckin: latestCheckin,
           contenedores: (links || []).map((link: any) => link.contenedores).filter(Boolean),
           consolidates: (children || []).map((child: any) => child.paquetes_registro).filter(Boolean),
