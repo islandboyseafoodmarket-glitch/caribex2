@@ -125,5 +125,5 @@ export async function requireScannerPermission(request: Request, supabase: Supab
 }
 
 export function scannerPermissionErrorStatus(message: string): number {
-  return /authentication|token|session|required/i.test(message) ? 401 : /access denied/i.test(message) ? 403 : 500;
+  return /authentication|token|session/i.test(message) ? 401 : /access denied/i.test(message) ? 403 : 500;
 }
