@@ -10,6 +10,22 @@ export type AdminUpdate = {
 export const RECENT_ADMIN_UPDATES: AdminUpdate[] = [
   {
     date: "2026-12-09",
+    version: "Android 1.2.74 / code 1298",
+    area: "Package Details, Ferry Dispatch, and scanner notices",
+    platform: "Android app and Admin web",
+    summary: "Released the signed Android scanner build with a separate non-overlapping Set Aside notice, scroll-safe Package Details actions, no duplicate Shipment Found dialogs, and one visible pending-operation notice at a time. Customer Lookup permission errors remain in-app while real session expiration safeguards remain active.",
+    reference: "0ee7b7f",
+  },
+  {
+    date: "2026-12-09",
+    version: "Android 1.2.73 / code 1297",
+    area: "Customer Lookup and Client Pickup scanning",
+    platform: "Android app and Admin web",
+    summary: "Released the signed Android scanner build with permission-denied responses kept inside the app, genuine session-expiration safeguards preserved, and Scan plus Manual Entry available in Client Pickup before a customer is selected. A valid scan can identify the customer and load all pending pickup shipments.",
+    reference: "0ee7b7f",
+  },
+  {
+    date: "2026-12-09",
     version: "Android 1.2.72 / code 1296",
     area: "Scanner queue synchronization and release verification",
     platform: "Android app and Admin web",

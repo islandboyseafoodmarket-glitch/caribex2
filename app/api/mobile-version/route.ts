@@ -4,6 +4,11 @@ import releaseHistory from "./release-history.json";
 export const dynamic = "force-dynamic";
 
 const releaseNotes = [
+  "Package Details now has an opaque background, a separate top Set Aside notice, and internal scrolling so ferry status and action buttons are not clipped or covered.",
+  "The normal Shipment Found dialog is suppressed while Container Unloading or Update Package is open, and Back clears the stale lookup instead of reopening a second dialog.",
+  "Global and modal notices are de-duplicated so a pending-operation message appears only once.",
+  "Customer Lookup permission-denied responses stay in the app instead of incorrectly signing the operator out; genuine expired or replaced scanner sessions still require sign-in.",
+  "Client Pickup now exposes Scan and Manual Entry before a customer is selected, so scanning a valid package can identify the customer and load all pending pickup shipments.",
   "Scanner queue mutations are serialized so simultaneous scans and retries cannot overwrite each other in local storage.",
   "Pending scanner operations are cleared on sign-out and authentication failures are never replayed under another operator account.",
   "Queue replay reconciles operations that already completed on the server and preserves unresolved network work for retry.",
@@ -17,13 +22,16 @@ export async function GET() {
   return NextResponse.json(
     {
       app: "Caribex Warehouse Management",
-      version: "1.2.72",
-      version_code: 1296,
-      apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/LXyMubVcCfgspQZs.apk",
-      filename: "Caribex-Warehouse-Management-1.2.72-1296-release.apk",
-      apk_sha256: "44637ca0239829b9adb41b6573129645529a3a24175d0dd3a9d0e0084dfe9095",
+      version: "1.2.74",
+      version_code: 1298,
+      apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/IWnqkyMkyQrTydfN.apk",
+      filename: "Caribex-Warehouse-Management-1.2.74-1298-release.apk",
+      apk_sha256: "4f26990f112db6b55978df481d0486d60220f68163151dc054929ff70ce55237",
       release_notes: releaseNotes,
       release_history: [
+        { version: "1.2.74", version_code: 1298, apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/IWnqkyMkyQrTydfN.apk", apk_sha256: "4f26990f112db6b55978df481d0486d60220f68163151dc054929ff70ce55237", release_notes: releaseNotes },
+        { version: "1.2.73", version_code: 1297, apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/kTcSwgoYjIDeXfER.apk", apk_sha256: "3eb444187b8a53c724098f0af91772d6458e0270f8420f51a7e37c72793481f8", release_notes: releaseNotes },
+        { version: "1.2.73", version_code: 1297, apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/kTcSwgoYjIDeXfER.apk", apk_sha256: "3eb444187b8a53c724098f0af91772d6458e0270f8420f51a7e37c72793481f8", release_notes: releaseNotes },
         { version: "1.2.72", version_code: 1296, apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/LXyMubVcCfgspQZs.apk", apk_sha256: "44637ca0239829b9adb41b6573129645529a3a24175d0dd3a9d0e0084dfe9095", release_notes: releaseNotes },
         { version: "1.2.64", version_code: 1287, release_notes: releaseNotes },
         { version: "1.2.63", version_code: 1286, apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/NXDBfEioddagGfZD.apk", apk_sha256: "24c0fb264117f559621d2d4a308c9870ec4ca824de245ee2341079ca53a21727", release_notes: ["Previous Android release with the Receiving-dialog keyboard fix before the unified customer selector change."] },
