@@ -35,6 +35,14 @@ type PickupSignature = {
   captured_by_role?: string | null;
 };
 
+type FerryEntry = {
+  id: string | number;
+  puerto?: string | null;
+  numero_reserva?: string | null;
+  enviado_en?: string | null;
+  despachado_en?: string | null;
+};
+
 export type ShipmentDetailData = Record<string, any> & {
   id: string;
   tracking?: string | null;
@@ -49,6 +57,7 @@ export type ShipmentDetailData = Record<string, any> & {
   consolidates?: Array<Record<string, any>>;
   activity?: ShipmentActivity[];
   pickupSignatures?: PickupSignature[];
+  ferryEntries?: FerryEntry[];
   ferryDispatchStatus?: string | null;
   notas_imagenes?: string[] | string | null;
 };
@@ -130,6 +139,7 @@ export default function ShipmentDetailsModal({
   const activity = Array.isArray(shipment.activity) ? shipment.activity : [];
   const visibleActivity = activity.filter(isMeaningfulActivity);
   const signatures = Array.isArray(shipment.pickupSignatures) ? shipment.pickupSignatures : [];
+  const ferryEntries = Array.isArray(shipment.ferryEntries) ? shipment.ferryEntries : [];
   const children = Array.isArray(shipment.consolidates) ? shipment.consolidates : [];
   const containers = Array.isArray(shipment.contenedores) ? shipment.contenedores : [];
   const rawStatus = String(shipment.estado || (isEs ? "Desconocido" : "Unknown"));
@@ -196,6 +206,7 @@ export default function ShipmentDetailsModal({
         ].map(([label, value]) => <div key={label} style={{ display: "grid", gridTemplateColumns: "125px minmax(0,1fr)", gap: "0.5rem", padding: "0.34rem 0", alignItems: "baseline" }}><span style={{ color: "#64748b", fontSize: "0.82rem" }}>{label}</span><span style={{ fontWeight: 600, overflowWrap: "anywhere" }}>{value || "—"}</span></div>)}
       </div>
       {onOpenInvoice && <div style={{ borderTop: "1px solid #e2e8f0", paddingTop: "0.65rem" }}><button type="button" onClick={() => onOpenInvoice(shipment)} style={{ border: 0, background: "transparent", padding: 0, color: "#2563eb", textDecoration: "underline", font: "inherit", cursor: "pointer" }}>Open invoice summary</button></div>}
+      {ferryEntries.length > 0 && <section style={{ borderTop: "1px solid #e2e8f0", paddingTop: "0.75rem", marginTop: "0.75rem" }}><h4 style={{ margin: 0 }}>Ferry booking numbers ({ferryEntries.length})</h4><div style={{ display: "flex", flexDirection: "column", gap: "0.35rem", marginTop: "0.55rem" }}>{ferryEntries.map((entry) => <div key={entry.id} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto", gap: "0.75rem", padding: "0.45rem 0.6rem", borderRadius: "0.45rem", background: "#f8fafc" }}><span><strong>{entry.numero_reserva?.trim() || "Awaiting booking number"}</strong><span style={{ display: "block", color: "#64748b", fontSize: "0.78rem" }}>{entry.puerto || "Port not recorded"}</span></span><span style={{ color: "#64748b", fontSize: "0.78rem", textAlign: "right" }}>{displayDate(entry.despachado_en || entry.enviado_en, isEs)}</span></div>)}</div></section>}
       <section style={{ borderTop: "1px solid #e2e8f0", paddingTop: "0.75rem", marginTop: "0.25rem" }}>
         <h4 style={{ margin: 0, fontSize: "1rem" }}>{isEs ? "Detalles de Check In" : "Check-In details"}</h4>
         <p style={{ margin: "0.65rem 0 0" }}><strong>{isEs ? "Consolidación" : "Consolidation"}:</strong> {children.length ? children.map((child) => child.tracking).filter(Boolean).join(", ") : shipment.parent_box_id ? `In box ${shipment.consolidatedIntoBoxTracking || shipment.parent_box_id}` : "None"}</p>

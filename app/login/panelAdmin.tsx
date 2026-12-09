@@ -347,6 +347,11 @@ const App = () => {
   const [leadStageFilter, setLeadStageFilter] = useState<'ALL' | Lead['status']>('ALL');
   type PortalEvent = { id: string; customer_name: string | null; account_number: number | null; email: string; event_type: string; success: boolean; reason: string | null; created_at: string };
   const [portalEvents, setPortalEvents] = useState<PortalEvent[]>([]);
+  const latestPortalLogins = useMemo(() => Object.fromEntries(portalEvents.filter((event) => event.success).reduce((entries: Array<[string, string]>, event) => {
+    const email = event.email.trim().toLowerCase();
+    if (email && !entries.some(([key]) => key === email)) entries.push([email, event.created_at]);
+    return entries;
+  }, [])), [portalEvents]);
   type PortalAnnouncement = { id: string; title_en: string; body_en: string; title_es: string; body_es: string; is_active: boolean; version: number; updated_at: string; };
   const [portalAnnouncement, setPortalAnnouncement] = useState<PortalAnnouncement | null>(null);
   const [portalAnnouncementForm, setPortalAnnouncementForm] = useState({ title_en: '', body_en: '', title_es: '', body_es: '', is_active: true });
@@ -1085,6 +1090,7 @@ const App = () => {
           activity: logs || [],
           lastScannedAt: latestScan?.created_at || null,
           pickupSignatures: signaturesForShipment,
+          ferryEntries: ferryEntries || [],
           ferryDispatch,
           ferryDispatchStatus: ferryDispatch
             ? ferryBookingNumber
@@ -3117,7 +3123,7 @@ const App = () => {
         {adminNotice && <div style={{ margin: '0.75rem 0', padding: '0.75rem 1rem', borderRadius: '0.75rem', background: '#dcfce7', border: '1px solid #86efac', color: '#166534', display: 'flex', justifyContent: 'space-between' }}><span>{adminNotice}</span><button type="button" onClick={() => setAdminNotice(null)} style={{ border: 0, background: 'transparent', color: 'inherit', cursor: 'pointer', fontWeight: 700 }}>Dismiss</button></div>}
         {customerLoadError && <div role="alert" style={{ margin: '0.75rem 0', padding: '0.75rem 1rem', borderRadius: '0.75rem', background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b' }}>Customers could not be loaded: {customerLoadError}</div>}
 
-        {activeTab === 'client360' && <Client360Admin clientes={clientes} pedidos={pedidos} facturas={facturas} paymentBalances={paymentBalances} onOpenShipmentDetails={abrirDetallePedido} />}
+        {activeTab === 'client360' && <Client360Admin clientes={clientes} pedidos={pedidos} facturas={facturas} paymentBalances={paymentBalances} latestPortalLogins={latestPortalLogins} onOpenShipmentDetails={abrirDetallePedido} />}
 
         {activeTab === 'leads' && (() => {
           const stageCounts = { ALL: leads.length, NEW: leads.filter((lead) => lead.status === 'NEW').length, CONTACTED: leads.filter((lead) => lead.status === 'CONTACTED').length, CLOSED: leads.filter((lead) => lead.status === 'CLOSED').length, SPAM: leads.filter((lead) => lead.status === 'SPAM').length };

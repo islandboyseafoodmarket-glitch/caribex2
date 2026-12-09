@@ -685,6 +685,7 @@ export default function GestionAlmacen() {
           activity: logs || [],
           lastScannedAt: latestScan?.created_at || null,
           pickupSignatures: signaturesForShipment,
+          ferryEntries: ferryEntries || [],
           ferryDispatch,
           ferryDispatchStatus: ferryDispatch
             ? ferryBookingNumber
