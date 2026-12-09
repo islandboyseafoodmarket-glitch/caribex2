@@ -4,29 +4,27 @@ import releaseHistory from "./release-history.json";
 export const dynamic = "force-dynamic";
 
 const releaseNotes = [
-  "Staff permissions are now configurable per workflow stage and operational tool: Receiving, Check In, Container Unloading, Client Pickup, Customer Lookup, and Send to Ferry.",
-  "Staff can add approved operational fees but cannot edit billing data, prices, totals, discounts, credits, customer assignments, or delete/archive shipments through the Android workflow.",
-  "The Receiving dialog uses native pan handling instead of Android height resizing, keeping the full manual-entry form usable when the keyboard opens.",
-  "Select customer or account now becomes the active typing field in the same row, with matching customer suggestions shown directly underneath while typing.",
-  "The permission checks are enforced by the server as well as the Android UI, including scanner-session validation and legacy shipment-workflow compatibility.",
-  "Container Unloading now shows the ferry set-aside banner and opens the To ferry screen with the scanned tracking number preloaded; repeat scans show Sent to Ferry and booking status in Shipment Details.",
-  "Scan Again from unloading clears the prior shipment and opens the camera for the next package, while Update Package and other manual-entry dialogs remain keyboard-scrollable.",
-  "The Android build is 1.2.65 / code 1289 with a durable offline queue for network and server failures; queued operations show Pending, not complete and replay with idempotent operation IDs.",
-  "Scanner authentication now sends redacted device metadata and app version, heartbeat activity is visible in Admin Scanner Devices, and device sessions can be monitored or revoked.",
-  "Android TypeScript checks, regression tests, and the signed production Gradle build completed successfully. Physical-device acceptance testing remains required.",
-];
+  "Scanner queue mutations are serialized so simultaneous scans and retries cannot overwrite each other in local storage.",
+  "Pending scanner operations are cleared on sign-out and authentication failures are never replayed under another operator account.",
+  "Queue replay reconciles operations that already completed on the server and preserves unresolved network work for retry.",
+  "Receiving, Check In, Container Unloading, Client Pickup, Customer Lookup, and Send to Ferry keep their existing server-side permission checks.",
+  "The Android build uses native pan handling so the keyboard remains available without shrinking the workflow pages and dialogs.",
+  "Scanner device metadata, app version, and heartbeat information continue to appear in Admin Scanner Devices.",
+  "Android TypeScript checks and the full regression suite passed before the signed release build.",
+]
 
 export async function GET() {
   return NextResponse.json(
     {
       app: "Caribex Warehouse Management",
-      version: "1.2.65",
-      version_code: 1289,
-      apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/TobeAowyWkflxNir.apk",
-      filename: "Caribex-Warehouse-Management-1.2.65-1289-release.apk",
-      apk_sha256: "302a989457c7caa90e0b7f185bdd2f8c36d168abd27d65ecf2f759d7dd22c4a5",
+      version: "1.2.72",
+      version_code: 1296,
+      apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/LXyMubVcCfgspQZs.apk",
+      filename: "Caribex-Warehouse-Management-1.2.72-1296-release.apk",
+      apk_sha256: "44637ca0239829b9adb41b6573129645529a3a24175d0dd3a9d0e0084dfe9095",
       release_notes: releaseNotes,
       release_history: [
+        { version: "1.2.72", version_code: 1296, apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/LXyMubVcCfgspQZs.apk", apk_sha256: "44637ca0239829b9adb41b6573129645529a3a24175d0dd3a9d0e0084dfe9095", release_notes: releaseNotes },
         { version: "1.2.64", version_code: 1287, release_notes: releaseNotes },
         { version: "1.2.63", version_code: 1286, apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/NXDBfEioddagGfZD.apk", apk_sha256: "24c0fb264117f559621d2d4a308c9870ec4ca824de245ee2341079ca53a21727", release_notes: ["Previous Android release with the Receiving-dialog keyboard fix before the unified customer selector change."] },
         { version: "1.2.60", version_code: 1281, release_notes: ["Previous production release before the unified Receiving customer selector and final keyboard handling changes."] },

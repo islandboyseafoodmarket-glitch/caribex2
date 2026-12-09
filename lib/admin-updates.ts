@@ -9,6 +9,14 @@ export type AdminUpdate = {
 
 export const RECENT_ADMIN_UPDATES: AdminUpdate[] = [
   {
+    date: "2026-12-09",
+    version: "Android 1.2.72 / code 1296",
+    area: "Scanner queue synchronization and release verification",
+    platform: "Android app and Admin web",
+    summary: "Released the signed Android scanner build with serialized offline-queue mutations, account-scoped pending work cleared on sign-out, authentication-safe replay behavior, and verified updater metadata. Source checks and regression tests passed before the release build.",
+    reference: "1f5a1e3",
+  },
+  {
     date: "2026-12-07",
     version: "Web Admin v1.0.4 · Shipments v1.0.9 · Reports v1.2.6 · Ferry v1.0.10",
     area: "Shipment activity and Admin labels",
