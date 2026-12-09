@@ -627,6 +627,9 @@ const App = () => {
   type OperationsOverview = { generated_at: string; workflow: { received: number; check_in: number; in_transit: number; unloaded: number; picked_up: number }; exceptions: number; containers: number; ferry_manifests: number; ferry_dispatch_entries: number };
   const [operationsOverview, setOperationsOverview] = useState<OperationsOverview | null>(null);
   const [operationsOverviewLoading, setOperationsOverviewLoading] = useState(false);
+  const [operationsOverviewError, setOperationsOverviewError] = useState<string | null>(null);
+  const operationsOverviewRequestRef = useRef(0);
+  const operationsOverviewInFlightRef = useRef(false);
 
   const [nuevoCliente, setNuevoCliente] = useState({ ...NUEVO_CLIENTE_INITIAL });
   const [clienteEditandoId, setClienteEditandoId] = useState<string | null>(null);
@@ -710,19 +713,60 @@ const App = () => {
   };
 
   const cargarOperationsOverview = useCallback(async () => {
+    if (operationsOverviewInFlightRef.current) return;
+    operationsOverviewInFlightRef.current = true;
+    const requestId = ++operationsOverviewRequestRef.current;
     setOperationsOverviewLoading(true);
+    setOperationsOverviewError(null);
     try {
       const token = await getAdminAccessToken();
-      const response = await fetch("/api/admin/operations-overview", { headers: { Authorization: `Bearer ${token}` } });
+      const response = await fetch("/api/admin/operations-overview", { cache: "no-store", headers: { Authorization: `Bearer ${token}`, "Cache-Control": "no-cache", Pragma: "no-cache" } });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload?.error || "Unable to load operations overview");
-      setOperationsOverview(payload as OperationsOverview);
+      if (requestId === operationsOverviewRequestRef.current) setOperationsOverview(payload as OperationsOverview);
     } catch (error) {
-      setAdminNotice(error instanceof Error ? error.message : "Unable to load operations overview");
+      const message = error instanceof Error ? error.message : "Unable to load operations overview";
+      if (requestId === operationsOverviewRequestRef.current) {
+        setOperationsOverviewError(message);
+        setAdminNotice(message);
+      }
     } finally {
-      setOperationsOverviewLoading(false);
+      operationsOverviewInFlightRef.current = false;
+      if (requestId === operationsOverviewRequestRef.current) setOperationsOverviewLoading(false);
     }
   }, [getAdminAccessToken]);
+
+  useEffect(() => {
+    if (activeTab !== "operationsOverview") return;
+    void cargarOperationsOverview();
+    const interval = window.setInterval(() => void cargarOperationsOverview(), 10000);
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === "visible") void cargarOperationsOverview();
+    };
+    window.addEventListener("focus", refreshWhenVisible);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("focus", refreshWhenVisible);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+    };
+  }, [activeTab, cargarOperationsOverview]);
+
+  useEffect(() => {
+    if (activeTab !== "operationsOverview") return;
+    const refreshOverviewFromLiveData = () => void cargarOperationsOverview();
+    const overviewSubscription = supabase
+      .channel("realtime-operations-overview")
+      .on("postgres_changes", { event: "*", schema: "public", table: "paquetes_registro" }, refreshOverviewFromLiveData)
+      .on("postgres_changes", { event: "*", schema: "public", table: "paquetes_checkin" }, refreshOverviewFromLiveData)
+      .on("postgres_changes", { event: "*", schema: "public", table: "contenedores" }, refreshOverviewFromLiveData)
+      .on("postgres_changes", { event: "*", schema: "public", table: "ferry_manifests" }, refreshOverviewFromLiveData)
+      .on("postgres_changes", { event: "*", schema: "public", table: "ferry_manifest_entries" }, refreshOverviewFromLiveData)
+      .subscribe();
+    return () => {
+      supabase.removeChannel(overviewSubscription);
+    };
+  }, [activeTab, cargarOperationsOverview]);
 
   useEffect(() => {
     if (activeTab !== "labels") return;
@@ -3231,6 +3275,7 @@ const App = () => {
             <p style={{ margin: 0, color: '#475569' }}>Read-only server counts. This snapshot does not modify shipments, containers, invoices, or ferry records.</p>
             <button type="button" className="pa-primary-btn" onClick={() => void cargarOperationsOverview()} disabled={operationsOverviewLoading}>{operationsOverviewLoading ? 'Refreshing…' : 'Refresh overview'}</button>
           </div>
+          {operationsOverviewError && <p role="alert" style={{ margin: '0 0 1rem', padding: '0.75rem 1rem', border: '1px solid #fecaca', borderRadius: '0.6rem', color: '#991b1b', background: '#fef2f2' }}>Could not refresh the overview: {operationsOverviewError}. The last successful snapshot remains displayed.</p>}
           {!operationsOverview ? <p style={{ padding: '1.5rem', color: '#64748b' }}>{operationsOverviewLoading ? 'Loading operational metrics…' : 'No operations snapshot is available.'}</p> : <>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.75rem', marginBottom: '1.25rem' }}>
               {[
