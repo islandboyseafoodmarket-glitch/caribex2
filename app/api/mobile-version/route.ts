@@ -4,6 +4,8 @@ import releaseHistory from "./release-history.json";
 export const dynamic = "force-dynamic";
 
 const releaseNotes = [
+  "Startup queue reconciliation now clears completed unloads before the pending banner appears, so a lost response cannot leave a completed unload looking unfinished.",
+  "Connected server responses are no longer mislabeled as offline work. Only genuine network failures are queued for retry, and completed operations are reconciled against authoritative server state.",
   "Package Details now has an opaque background, a separate top Set Aside notice, and internal scrolling so ferry status and action buttons are not clipped or covered.",
   "The normal Shipment Found dialog is suppressed while Container Unloading or Update Package is open, and Back clears the stale lookup instead of reopening a second dialog.",
   "Global and modal notices are de-duplicated so a pending-operation message appears only once.",
@@ -22,15 +24,15 @@ export async function GET() {
   return NextResponse.json(
     {
       app: "Caribex Warehouse Management",
-      version: "1.2.74",
-      version_code: 1298,
-      apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/IWnqkyMkyQrTydfN.apk",
-      filename: "Caribex-Warehouse-Management-1.2.74-1298-release.apk",
-      apk_sha256: "4f26990f112db6b55978df481d0486d60220f68163151dc054929ff70ce55237",
+      version: "1.2.75",
+      version_code: 1299,
+      apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/RudwIbUgIMypyfaX.apk",
+      filename: "Caribex-Warehouse-Management-1.2.75-1299-release.apk",
+      apk_sha256: "5bbf0d703922e627fe38925825dc3ab681033e264e8da7332c994216a2717ab0",
       release_notes: releaseNotes,
       release_history: [
+        { version: "1.2.75", version_code: 1299, apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/RudwIbUgIMypyfaX.apk", apk_sha256: "5bbf0d703922e627fe38925825dc3ab681033e264e8da7332c994216a2717ab0", release_notes: releaseNotes },
         { version: "1.2.74", version_code: 1298, apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/IWnqkyMkyQrTydfN.apk", apk_sha256: "4f26990f112db6b55978df481d0486d60220f68163151dc054929ff70ce55237", release_notes: releaseNotes },
-        { version: "1.2.73", version_code: 1297, apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/kTcSwgoYjIDeXfER.apk", apk_sha256: "3eb444187b8a53c724098f0af91772d6458e0270f8420f51a7e37c72793481f8", release_notes: releaseNotes },
         { version: "1.2.73", version_code: 1297, apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/kTcSwgoYjIDeXfER.apk", apk_sha256: "3eb444187b8a53c724098f0af91772d6458e0270f8420f51a7e37c72793481f8", release_notes: releaseNotes },
         { version: "1.2.72", version_code: 1296, apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/LXyMubVcCfgspQZs.apk", apk_sha256: "44637ca0239829b9adb41b6573129645529a3a24175d0dd3a9d0e0084dfe9095", release_notes: releaseNotes },
         { version: "1.2.64", version_code: 1287, release_notes: releaseNotes },
