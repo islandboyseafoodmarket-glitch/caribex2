@@ -238,7 +238,8 @@ export async function POST(request: Request) {
     // Generated staff/admin labels are Caribex shipments, even when an older
     // mobile client submits an empty or unknown carrier value.
     const carrier = isCaribexManualTracking(tracking) ? "Caribex" : requestedCarrier;
-    const type = value("type") === "BOX" ? "BOX" : value("type") === "PACKAGE" ? "PACKAGE" : "";
+    const requestedType = value("type").trim().toUpperCase();
+    const type = requestedType === "BOX" ? "BOX" : requestedType === "PACKAGE" ? "PACKAGE" : "";
     const dimensions = {
       alto: value("alto") === "" ? null : Number(value("alto")),
       ancho: value("ancho") === "" ? null : Number(value("ancho")),
