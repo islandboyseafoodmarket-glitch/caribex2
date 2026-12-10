@@ -34,7 +34,7 @@ import { SHIPMENTS_TAB_VERSION } from "../../lib/shipments-version";
 import { RECENT_ADMIN_UPDATES } from "../../lib/admin-updates";
 import ShipmentDetailsModal from "../../components/ShipmentDetailsModal";
 import { adminAccountTypeLabel, adminPackageTypeLabel, adminShipmentStatusLabel } from "../../lib/admin-ui-labels";
-import { fetchShipmentActivityLogs, isMeaningfulShipmentActivity as shouldShowShipmentActivity, shipmentActivityChangeLines as auditChangeLines } from "../../lib/shipment-activity";
+import { fetchShipmentActivityLogs, shipmentActivityChangeLines as auditChangeLines } from "../../lib/shipment-activity";
 
 /**
  * DASHBOARD OPERATIVO - VERSIÓN VISUAL PURA
@@ -143,17 +143,50 @@ const auditActionLabel = (action: unknown) => {
 };
 
 const isVisibleStaffActionLog = (log: any) => {
-  const entityType = String(log?.entity_type || "").toLowerCase();
-  const isShipmentLog = Boolean(log?.tracking) || /shipment|package|paquete/.test(entityType);
-  if (!isShipmentLog) return true;
-  // The Admin Staff Activity tab is an operational activity feed, so scan
-  // events must remain visible there. Shipment-detail history still filters
-  // scan-only noise through isMeaningfulShipmentActivity.
+  // Keep the Staff Activity tab complete by category. Shipment-detail history
+  // still filters scan-only noise through isMeaningfulShipmentActivity.
   if (String(log?.action || "").toLowerCase() === "package_scanned") {
     const source = String(log?.details?.source || "").toLowerCase();
     return source === "scanner_workflow_app" || source === "scanner_app";
   }
-  return shouldShowShipmentActivity(log);
+  return true;
+};
+
+type StaffActivityCategory = "ALL" | "SCANNER" | "ADMIN" | "SYSTEM";
+
+const staffActivityCategory = (log: any): StaffActivityCategory => {
+  const source = String(log?.details?.source || "").toLowerCase();
+  const action = String(log?.action || "").toLowerCase();
+  if (source === "scanner_workflow_app" || source === "scanner_app" || action.includes("workflow") || action === "package_scanned") return "SCANNER";
+  if (source === "database_trigger" || source === "system" || action.startsWith("system_") || action === "heartbeat") return "SYSTEM";
+  return "ADMIN";
+};
+
+const groupedStaffActivityLogs = (logs: any[]) => {
+  const grouped: any[] = [];
+  const cascadeGroups = new Map<string, any>();
+  for (const log of logs) {
+    const source = String(log?.details?.source || "").toLowerCase();
+    const operation = String(log?.details?.operation || "").toUpperCase();
+    const action = String(log?.action || "").toLowerCase();
+    if (source === "database_trigger" && operation === "DELETE" && action === "delete") {
+      const timestamp = new Date(log.created_at).getTime();
+      const bucket = Number.isFinite(timestamp) ? Math.floor(timestamp / 3000) : log.created_at;
+      const key = `${log.actor_id || log.actor_name || "unknown"}|${bucket}`;
+      const existing = cascadeGroups.get(key);
+      if (existing) {
+        existing.groupedCount += 1;
+        existing.groupedEntityTypes.add(log.entity_type || "record");
+        continue;
+      }
+      const groupedLog = { ...log, groupedCount: 1, groupedEntityTypes: new Set([log.entity_type || "record"]) };
+      cascadeGroups.set(key, groupedLog);
+      grouped.push(groupedLog);
+      continue;
+    }
+    grouped.push(log);
+  }
+  return grouped;
 };
 
 const shipmentStage = (status: string | null | undefined) => {
@@ -165,7 +198,7 @@ const shipmentStage = (status: string | null | undefined) => {
   return "RECEIVED";
 };
 
-const WEB_ADMIN_VERSION = "1.0.4";
+const WEB_ADMIN_VERSION = "1.0.5";
 const WEB_TAB_VERSIONS: Record<string, string> = {
   pedidos: SHIPMENTS_TAB_VERSION,
   activityLogs: WEB_ADMIN_VERSION,
@@ -398,6 +431,7 @@ const App = () => {
   const [staffActionLogs, setStaffActionLogs] = useState<StaffActionLog[]>([]);
   const [staffLogSearch, setStaffLogSearch] = useState('');
   const [staffLogAction, setStaffLogAction] = useState('ALL');
+  const [staffLogCategory, setStaffLogCategory] = useState<StaffActivityCategory>('ALL');
   const [staffLogsLoading, setStaffLogsLoading] = useState(false);
   const cargarStaffActionLogs = useCallback(async (filters?: { action?: string }) => {
     setStaffLogsLoading(true);
@@ -419,6 +453,11 @@ const App = () => {
       setStaffLogsLoading(false);
     }
   }, [staffLogAction, staffLogSearch]);
+  const visibleStaffActionLogs = useMemo(() => groupedStaffActivityLogs(
+    staffActionLogs
+      .filter(isVisibleStaffActionLog)
+      .filter((log) => staffLogCategory === 'ALL' || staffActivityCategory(log) === staffLogCategory),
+  ), [staffActionLogs, staffLogCategory]);
   const [adminNotice, setAdminNotice] = useState<string | null>(null);
   const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
   const [newAdminPassword, setNewAdminPassword] = useState("");
@@ -3263,6 +3302,12 @@ const App = () => {
         {activeTab === 'activityLogs' && <div style={{ width: '100%' }}>
           <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap', marginBottom: '1rem' }}>
             <input value={staffLogSearch} onChange={(event) => setStaffLogSearch(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void cargarStaffActionLogs(); }} placeholder="Search staff, tracking, customer, table" style={{ minWidth: 280, flex: 1, padding: '0.65rem 0.8rem', border: '1px solid #cbd5e1', borderRadius: '0.6rem' }} />
+            <select aria-label="Staff activity category" value={staffLogCategory} onChange={(event) => setStaffLogCategory(event.target.value as StaffActivityCategory)} style={{ padding: '0.65rem 0.8rem', border: '1px solid #cbd5e1', borderRadius: '0.6rem' }}>
+              <option value="ALL">All activity</option>
+              <option value="SCANNER">Scanner Workflow Activity</option>
+              <option value="ADMIN">Administrative Changes</option>
+              <option value="SYSTEM">Database / System Events</option>
+            </select>
             <select value={staffLogAction} onChange={(event) => { const action = event.target.value; setStaffLogAction(action); void cargarStaffActionLogs({ action }); }} style={{ padding: '0.65rem 0.8rem', border: '1px solid #cbd5e1', borderRadius: '0.6rem' }}>
               <option value="ALL">All actions</option>
               <option value="insert">Created</option>
@@ -3273,18 +3318,19 @@ const App = () => {
             </select>
             <button type="button" className="pa-primary-btn" onClick={() => void cargarStaffActionLogs()} disabled={staffLogsLoading}>{staffLogsLoading ? 'Loading…' : 'Refresh logs'}</button>
           </div>
-          {staffActionLogs.filter(isVisibleStaffActionLog).length === 0 ? <p style={{ padding: '1.5rem', color: '#64748b' }}>{staffLogsLoading ? 'Loading staff activity…' : 'No relevant staff activity has been recorded yet.'}</p> : (
+          <p style={{ margin: '-0.35rem 0 1rem', color: '#64748b', fontSize: '0.82rem' }}>Scanner Workflow Activity contains stage scans from the Android workflow. Administrative Changes contains actions taken by staff or Admin. Database / System Events contains trigger and system records; cascade records are grouped into one readable event.</p>
+          {visibleStaffActionLogs.length === 0 ? <p style={{ padding: '1.5rem', color: '#64748b' }}>{staffLogsLoading ? 'Loading staff activity…' : 'No relevant staff activity has been recorded yet.'}</p> : (
             <div className="activity-logs-table-wrap" tabIndex={0} role="region" aria-label="Staff activity log table; scroll horizontally to view all columns on wider screens">
               <table className="admin-table activity-logs-table">
                 <thead><tr><th>Date</th><th>Staff Member</th><th>Action</th><th>Area</th><th>Shipment / Customer</th><th>Result</th><th>What Changed</th></tr></thead>
-                <tbody>{staffActionLogs.filter(isVisibleStaffActionLog).map((log) => {
+                <tbody>{visibleStaffActionLogs.map((log) => {
                   const changes = auditChangeLines(log);
                   const actor = log.actor_name || log.actor_email || 'Unknown Staff';
                   const role = log.actor_role ? String(log.actor_role).replace(/^./, (letter) => letter.toUpperCase()) : 'Unknown Role';
                   return <tr key={log.id}>
                     <td data-label="Date">{formatStaffDateTime(log.created_at)}</td>
                     <td data-label="Staff Member"><strong>{actor}</strong><br /><small>{role}</small>{log.actor_email && <><br /><small>{log.actor_email}</small></>}</td>
-                    <td data-label="Action">{auditActionLabel(log.action)}</td>
+                    <td data-label="Action">{auditActionLabel(log.action)}{log.groupedCount > 1 && <><br /><small style={{ color: '#7c2d12', fontWeight: 700 }}>Grouped cascade: {log.groupedCount} records</small></>}</td>
                     <td data-label="Area">{log.entity_type}</td>
                     <td data-label="Shipment / Customer">
                       {log.tracking && <strong>{log.tracking}</strong>}
@@ -3292,7 +3338,7 @@ const App = () => {
                       {!log.tracking && !log.customer_name ? log.entity_id || '-' : null}
                     </td>
                     <td data-label="Result"><span style={{ color: log.success ? '#166534' : '#b91c1c', fontWeight: 700 }}>{log.success ? 'Success' : 'Failed'}</span>{log.error_message && <><br /><small>{log.error_message}</small></>}</td>
-                    <td data-label="What Changed">{changes.length ? changes.map((change) => <div key={change} style={{ whiteSpace: 'pre-wrap' }}>{change}</div>) : <span style={{ color: '#64748b' }}>No tracked field changes</span>}</td>
+                    <td data-label="What Changed">{log.groupedCount > 1 ? <span style={{ color: '#7c2d12' }}>One customer action cascaded across {Array.from(log.groupedEntityTypes || []).join(', ')}. Individual trigger rows are grouped here to avoid duplicate-looking entries.</span> : changes.length ? changes.map((change) => <div key={change} style={{ whiteSpace: 'pre-wrap' }}>{change}</div>) : <span style={{ color: '#64748b' }}>No tracked field changes</span>}</td>
                   </tr>;
                 })}</tbody>
               </table>

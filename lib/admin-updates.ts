@@ -10,6 +10,14 @@ export type AdminUpdate = {
 export const RECENT_ADMIN_UPDATES: AdminUpdate[] = [
   {
     date: "2026-12-10",
+    version: "Web Admin Activity v1.0.5",
+    area: "Staff Activity categories and audit clarity",
+    platform: "Admin web",
+    summary: "Separated Staff Activity into Scanner Workflow Activity, Administrative Changes, and Database / System Events. Database-trigger cascade rows from one customer action are grouped into one readable event instead of appearing as duplicate-looking entries.",
+    reference: "staff-activity-categories",
+  },
+  {
+    date: "2026-12-10",
     version: "Android 1.2.76 / code 1300",
     area: "Scanner sound feedback and Staff Activity accuracy",
     platform: "Android app and Admin web",
