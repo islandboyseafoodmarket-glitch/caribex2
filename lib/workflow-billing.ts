@@ -3,7 +3,7 @@ import {
   HANDLING_FEE_RATE,
   parseInvoiceChargeLine,
   roundMoney,
-} from "./invoice-pricing";
+} from "./invoice-pricing.ts";
 
 export type WorkflowBillingInput = {
   tipo_paquete?: unknown;

@@ -175,7 +175,6 @@ export async function POST(request: Request) {
         .split(",")
         .map((value) => value.trim())
         .filter(Boolean);
-      const currentStoredTotal = Number(currentShipment.billing_total);
       // Customer-facing invoice content comes from package contents. Never
       // allow the internal notas/staff-notes field to be rendered here.
       invoiceItems[0] = {
@@ -184,15 +183,19 @@ export async function POST(request: Request) {
         dimensions: formatBoxMeasurements(currentShipment.tipo_paquete, currentCheckin),
         isManualInvoice: /manual\s+invoice/i.test(String(currentShipment.nombre_paqueteria || "")),
       };
-      if (!Number.isFinite(currentStoredTotal) || currentStoredTotal <= 0) {
-        const currentBilling = calculateWorkflowBilling({ ...currentShipment, ...currentCheckin });
-        if (currentBilling) {
-          invoiceItems[0] = {
-            ...invoiceItems[0],
-            subtotal: currentBilling.subtotal,
-            tax: currentBilling.tax,
-            total: currentBilling.total,
-          };
+      const currentBilling = calculateWorkflowBilling({ ...currentShipment, ...currentCheckin });
+      if (currentBilling) {
+        invoiceItems[0] = {
+          ...invoiceItems[0],
+          subtotal: currentBilling.subtotal,
+          tax: currentBilling.tax,
+          total: currentBilling.total,
+        };
+        if (
+          Number(currentShipment.billing_subtotal) !== currentBilling.subtotal ||
+          Number(currentShipment.billing_tax) !== currentBilling.tax ||
+          Number(currentShipment.billing_total) !== currentBilling.total
+        ) {
           await authClient.from("paquetes_registro").update({
             billing_subtotal: currentBilling.subtotal,
             billing_tax: currentBilling.tax,
@@ -266,10 +269,7 @@ export async function POST(request: Request) {
             invoiceItems = rows.map((row) => {
               const isCurrent = row.id === currentShipment.id;
               const checkin = latestCheckin.get(row.id) || null;
-              const storedTotal = Number(row.billing_total);
-              const calculated = (!Number.isFinite(storedTotal) || storedTotal <= 0)
-                ? calculateWorkflowBilling({ ...row, ...checkin })
-                : null;
+              const calculated = calculateWorkflowBilling({ ...row, ...checkin });
               if (calculated) {
                 billingUpdates.push(
                   Promise.resolve(authClient.from("paquetes_registro").update({

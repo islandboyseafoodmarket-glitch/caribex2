@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { centralAmericaDateParts } from "../../../lib/staff-date-format";
 import { invoiceApprovalStatus } from "@/lib/invoice-approval";
+import { invoiceEmailDecision } from "@/lib/invoice-email";
 import { calculateWorkflowBilling, isBox } from "@/lib/workflow-billing";
 import { DATABASE_STATUS, normalizeFerryPort, statusMatches } from "@/lib/shipping-rules";
 import { isInvoiceOnlyShipment } from "@/lib/shipment-eligibility";
@@ -335,7 +336,7 @@ export async function POST(request: Request) {
     const requestedKey = String(body?.next_key || "").trim();
     if (!shipmentId || !requestedKey) return NextResponse.json({ error: "Shipment and next status are required" }, { status: 400 });
 
-    const { data: shipment, error: lookupError } = await supabase.from("paquetes_registro").select("id, tracking, nombre_paqueteria, contenido, notas, notas_imagenes, estado, issue_status, tipo_paquete, billing_subtotal, billing_tax, billing_total, invoice_status, approval_status, fecha_descargado, hora_descargado, fecha_entregado, hora_entregado, numero_cliente_id, numero_cliente:numero_cliente_id (id, numero_cliente, nombre, email, telefono, puerto)").eq("id", shipmentId).maybeSingle();
+    const { data: shipment, error: lookupError } = await supabase.from("paquetes_registro").select("id, tracking, nombre_paqueteria, contenido, notas, notas_imagenes, estado, issue_status, tipo_paquete, billing_subtotal, billing_tax, billing_total, invoice_status, approval_status, fecha_descargado, hora_descargado, fecha_entregado, hora_entregado, numero_cliente_id, numero_cliente:numero_cliente_id (id, numero_cliente, nombre, email, telefono, puerto, tipo_cuenta)").eq("id", shipmentId).maybeSingle();
     if (lookupError) throw lookupError;
     if (!shipment) return NextResponse.json({ error: "Shipment not found" }, { status: 404 });
 
@@ -478,24 +479,27 @@ export async function POST(request: Request) {
       let subtotal = Number(shipment.billing_subtotal);
       let tax = Number(shipment.billing_tax);
       let total = Number(shipment.billing_total);
-      if (!Number.isFinite(total) || total <= 0) {
-        const checkin = await getLatestCheckin(supabase, shipment.id);
-        const billing = calculateWorkflowBilling({ ...shipment, ...checkin });
-        if (billing) {
-          subtotal = billing.subtotal;
-          tax = billing.tax;
-          total = billing.total;
-          const { error: billingError } = await supabase.from("paquetes_registro").update({ billing_subtotal: subtotal, billing_tax: tax, billing_total: total }).eq("id", shipment.id);
-          if (billingError) throw billingError;
-        }
+      const checkin = await getLatestCheckin(supabase, shipment.id);
+      const billing = calculateWorkflowBilling({ ...shipment, ...checkin });
+      if (billing && (subtotal !== billing.subtotal || tax !== billing.tax || total !== billing.total)) {
+        subtotal = billing.subtotal;
+        tax = billing.tax;
+        total = billing.total;
+        const { error: billingError } = await supabase.from("paquetes_registro").update({ billing_subtotal: subtotal, billing_tax: tax, billing_total: total }).eq("id", shipment.id);
+        if (billingError) throw billingError;
       }
       await supabase.from("paquetes_registro").update({ approval_status: approvalStatus }).eq("id", shipment.id);
       const invoiceReadiness = await getContainerInvoiceReadiness(supabase, shipment);
-      if (!invoiceReadiness.ready) invoice = { sent: false, reason: `Invoice held until all items for this customer in the container are unloaded. Pending: ${invoiceReadiness.pending.join(", ")}` };
-      else if (shipment.invoice_status === "SENT") invoice = { sent: false, reason: "Invoice was already sent." };
-      else if (approvalStatus !== "APPROVED") invoice = { sent: false, reason: "Invoice requires review because the shipment has an internal note or photo." };
-      else if (!customer?.email) invoice = { sent: false, reason: "Customer has no email address." };
-      else if (!Number.isFinite(total) || total <= 0) invoice = { sent: false, reason: "Shipment has no valid billing total." };
+      const emailDecision = invoiceEmailDecision({
+        accountType: customer?.tipo_cuenta,
+        invoiceReady: invoiceReadiness.ready,
+        pendingShipments: invoiceReadiness.pending,
+        invoiceStatus: shipment.invoice_status,
+        approvalStatus,
+        customerEmail: customer?.email,
+        total,
+      });
+      if (!emailDecision.send) invoice = { sent: false, reason: emailDecision.reason };
       else {
         const invoiceResponse = await fetch(new URL("/api/send-invoice", request.url), {
           method: "POST",

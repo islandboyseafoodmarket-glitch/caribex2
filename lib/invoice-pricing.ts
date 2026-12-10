@@ -4,7 +4,7 @@ export const HANDLING_FEE_RATE = 0.15;
 /** @deprecated Use HANDLING_FEE_RATE. Retained for existing integrations. */
 export const SALES_TAX_RATE = HANDLING_FEE_RATE;
 export const INVOICE_DISCOUNT_RATE = 0.10;
-export const CUBIC_FOOT_RATE = 18.5;
+export const CUBIC_FOOT_RATE = 18;
 export const CONSOLIDATION_UNIT_PRICE = 2.5;
 
 export const INVOICE_DISCOUNTS = {
