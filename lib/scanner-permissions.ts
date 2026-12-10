@@ -85,7 +85,7 @@ function bearerToken(request: Request): string | null {
   return value.startsWith("Bearer ") ? value.slice(7).trim() || null : null;
 }
 
-export async function requireScannerActor(request: Request, supabase: SupabaseClient): Promise<AuthenticatedScannerActor> {
+export async function requireScannerActor(request: Request, supabase: SupabaseClient, options: { requireScannerSession?: boolean } = {}): Promise<AuthenticatedScannerActor> {
   const token = bearerToken(request);
   if (!token) throw new Error("Authentication is required");
   const { data: authData, error: authError } = await supabase.auth.getUser(token);
@@ -95,21 +95,23 @@ export async function requireScannerActor(request: Request, supabase: SupabaseCl
     supabase.from("personal").select("id, permissions").eq("id", authData.user.id).maybeSingle(),
   ]);
   if (!admin && !staff) throw new Error("Staff access is required");
-  const sessionToken = request.headers.get("x-scanner-session")?.trim();
-  if (!sessionToken) throw new Error("Scanner session is missing. Sign in again.");
-  const { data: activeSession, error: sessionError } = await supabase
-    .from("scanner_active_sessions")
-    .select("session_hash, revoked_at")
-    .eq("user_id", authData.user.id)
-    .maybeSingle();
-  if (sessionError || activeSession?.revoked_at || activeSession?.session_hash !== createHash("sha256").update(sessionToken).digest("hex")) {
-    throw new Error("This scanner session was replaced by a newer sign-in. Please sign in again.");
+  if (options.requireScannerSession !== false) {
+    const sessionToken = request.headers.get("x-scanner-session")?.trim();
+    if (!sessionToken) throw new Error("Scanner session is missing. Sign in again.");
+    const { data: activeSession, error: sessionError } = await supabase
+      .from("scanner_active_sessions")
+      .select("session_hash, revoked_at")
+      .eq("user_id", authData.user.id)
+      .maybeSingle();
+    if (sessionError || activeSession?.revoked_at || activeSession?.session_hash !== createHash("sha256").update(sessionToken).digest("hex")) {
+      throw new Error("This scanner session was replaced by a newer sign-in. Please sign in again.");
+    }
+    await supabase
+      .from("scanner_active_sessions")
+      .update({ last_seen_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+      .eq("user_id", authData.user.id)
+      .is("revoked_at", null);
   }
-  await supabase
-    .from("scanner_active_sessions")
-    .update({ last_seen_at: new Date().toISOString(), updated_at: new Date().toISOString() })
-    .eq("user_id", authData.user.id)
-    .is("revoked_at", null);
   return {
     user: authData.user,
     role: admin ? "admin" : "staff",
@@ -118,8 +120,8 @@ export async function requireScannerActor(request: Request, supabase: SupabaseCl
   };
 }
 
-export async function requireScannerPermission(request: Request, supabase: SupabaseClient, permission: ScannerPermissionKey) {
-  const actor = await requireScannerActor(request, supabase);
+export async function requireScannerPermission(request: Request, supabase: SupabaseClient, permission: ScannerPermissionKey, options: { requireScannerSession?: boolean } = {}) {
+  const actor = await requireScannerActor(request, supabase, options);
   if (!actor.permissions[permission]) throw new Error(`Access denied: ${permission.replaceAll("_", " ")} permission is required`);
   return actor;
 }
