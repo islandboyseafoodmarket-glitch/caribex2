@@ -1,0 +1,180 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { ContactRound, FileText, Mail, MapPin, MessageCircle, PackageOpen, Phone, Search, UserRound, WalletCards } from "lucide-react";
+import { formatPortName } from "../../lib/port-format";
+import { formatStaffDateTime } from "../../lib/staff-date-format";
+import type { PaymentBalance } from "./PaymentsAdmin";
+
+type Customer = {
+  id: string;
+  nombre: string;
+  numero_cliente: number;
+  email: string | null;
+  telefono: string | null;
+  puerto: string | null;
+  tipo_cuenta: string | null;
+  creado_en: string | null;
+  auth_user_id?: string | null;
+};
+
+type Shipment = {
+  id: string;
+  tracking: string;
+  clienteNumero: number | null;
+  clienteNombre: string | null;
+  estado: string | null;
+  carrier?: string | null;
+  tipo_paquete?: string | null;
+  contenido?: string | null;
+  numero_cliente_id?: string | null;
+  hora_fecha?: string | null;
+  problema?: boolean | null;
+  problema_notas?: string | null;
+  containerLabels?: string[];
+};
+
+type Invoice = {
+  id: string;
+  tracking: string;
+  invoice_number: string | null;
+  clienteNumero: number | null;
+  clienteNombre: string | null;
+  clienteEmail: string | null;
+  carrier: string | null;
+  total: number | null;
+  invoice_status: string | null;
+  approval_status: string | null;
+  creado_en: string | null;
+  invoice_sent_at?: string | null;
+};
+
+type CrmTab = "invoices" | "packages" | "payments" | "contact" | "notes" | "message";
+type Queue = "ONE" | "UNPAID" | "FOLLOW_UP";
+
+function dateLabel(value: string | null | undefined) {
+  if (!value) return "-";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "-" : formatStaffDateTime(date);
+}
+
+function money(value: number) {
+  return `$${value.toFixed(2)}`;
+}
+
+function statusLabel(value: string | null | undefined) {
+  return String(value || "Pending").replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+export default function CrmAdmin({
+  clientes,
+  pedidos,
+  facturas,
+  paymentBalances = {},
+  onOpenShipmentDetails,
+}: {
+  clientes: Customer[];
+  pedidos: Shipment[];
+  facturas: Invoice[];
+  paymentBalances?: Record<string, PaymentBalance>;
+  onOpenShipmentDetails?: (id: string) => void;
+}) {
+  const [customerSearch, setCustomerSearch] = useState("");
+  const [invoiceSearch, setInvoiceSearch] = useState("");
+  const [queue, setQueue] = useState<Queue>("ONE");
+  const [selectedId, setSelectedId] = useState("");
+  const [tab, setTab] = useState<CrmTab>("invoices");
+
+  const invoiceBalance = (invoice: Invoice) => {
+    const ledger = paymentBalances[invoice.id];
+    const total = Number(invoice.total || 0);
+    if (ledger) return { paid: Number(ledger.paid || 0), balance: Math.max(0, Number(ledger.balance || 0)), total };
+    const paid = String(invoice.invoice_status || "").toLowerCase() === "paid" ? total : 0;
+    return { paid, balance: Math.max(0, total - paid), total };
+  };
+
+  const invoicesByCustomer = useMemo(() => {
+    const map = new Map<string, Invoice[]>();
+    for (const invoice of facturas) {
+      const customer = clientes.find((item) => item.numero_cliente === invoice.clienteNumero || item.nombre === invoice.clienteNombre);
+      if (!customer) continue;
+      map.set(customer.id, [...(map.get(customer.id) || []), invoice]);
+    }
+    return map;
+  }, [clientes, facturas]);
+
+  const packagesByCustomer = useMemo(() => {
+    const map = new Map<string, Shipment[]>();
+    for (const shipment of pedidos) {
+      if (!shipment.numero_cliente_id) continue;
+      map.set(shipment.numero_cliente_id, [...(map.get(shipment.numero_cliente_id) || []), shipment]);
+    }
+    return map;
+  }, [pedidos]);
+
+  const filteredCustomers = useMemo(() => {
+    const customerTerm = customerSearch.trim().toLowerCase();
+    const invoiceTerm = invoiceSearch.trim().toLowerCase();
+    return clientes.filter((customer) => {
+      const invoices = invoicesByCustomer.get(customer.id) || [];
+      const packages = packagesByCustomer.get(customer.id) || [];
+      const customerMatch = !customerTerm || [customer.nombre, customer.email, customer.telefono, customer.puerto, String(customer.numero_cliente)]
+        .filter(Boolean).some((value) => String(value).toLowerCase().includes(customerTerm)) || packages.some((item) => item.tracking.toLowerCase().includes(customerTerm));
+      const invoiceMatch = !invoiceTerm || invoices.some((invoice) => String(invoice.invoice_number || "").toLowerCase().includes(invoiceTerm));
+      const unpaid = invoices.some((invoice) => invoiceBalance(invoice).balance > 0);
+      const followUp = unpaid || packages.some((item) => item.problema || String(item.estado || "").toLowerCase().includes("descargado"));
+      const queueMatch = queue === "ONE" || (queue === "UNPAID" && unpaid) || (queue === "FOLLOW_UP" && followUp);
+      return customerMatch && invoiceMatch && queueMatch;
+    });
+  }, [clientes, customerSearch, invoiceSearch, invoicesByCustomer, packagesByCustomer, queue, paymentBalances]);
+
+  const selected = clientes.find((customer) => customer.id === selectedId) || filteredCustomers[0] || null;
+  const selectedInvoices = selected ? invoicesByCustomer.get(selected.id) || [] : [];
+  const selectedPackages = selected ? packagesByCustomer.get(selected.id) || [] : [];
+  const totals = selectedInvoices.reduce((summary, invoice) => {
+    const balance = invoiceBalance(invoice);
+    return { invoiced: summary.invoiced + balance.total, paid: summary.paid + balance.paid, owed: summary.owed + balance.balance };
+  }, { invoiced: 0, paid: 0, owed: 0 });
+  const unpaidCount = selectedInvoices.filter((invoice) => invoiceBalance(invoice).balance > 0).length;
+  const waitingPickup = selectedPackages.filter((item) => /descargado|unloaded|ready/i.test(String(item.estado || ""))).length;
+
+  const selectCustomer = (id: string) => {
+    setSelectedId(id);
+    setTab("invoices");
+  };
+
+  return <section className="caribex-crm" aria-label="Customer relationship management">
+    <div className="caribex-crm-queuebar">
+      <button type="button" className={queue === "ONE" ? "is-active" : ""} onClick={() => setQueue("ONE")}>One customer</button>
+      <button type="button" className={queue === "UNPAID" ? "is-active" : ""} onClick={() => setQueue("UNPAID")}>Unpaid invoices <span>{facturas.filter((invoice) => invoiceBalance(invoice).balance > 0).length}</span></button>
+      <button type="button" className={queue === "FOLLOW_UP" ? "is-active" : ""} onClick={() => setQueue("FOLLOW_UP")}>Follow-ups <span>{clientes.filter((customer) => (invoicesByCustomer.get(customer.id) || []).some((invoice) => invoiceBalance(invoice).balance > 0)).length}</span></button>
+    </div>
+
+    <div className="caribex-crm-searchbar">
+      <label className="caribex-crm-invoice-search"><FileText size={17} /><span>Invoice number</span><input value={invoiceSearch} onChange={(event) => setInvoiceSearch(event.target.value)} placeholder="Search invoice number" /></label>
+      <label className="caribex-crm-customer-search"><Search size={17} /><span>Name or client ID</span><input value={customerSearch} onChange={(event) => setCustomerSearch(event.target.value)} placeholder="Search customer, account, tracking, phone, or email" /></label>
+      <small>Also finds by tracking number, phone, or email.</small>
+    </div>
+
+    <div className="caribex-crm-layout">
+      <aside className="caribex-crm-list">
+        <div className="caribex-crm-list-heading"><ContactRound size={16} /> Customers ({filteredCustomers.length})</div>
+        {filteredCustomers.map((customer) => <button type="button" key={customer.id} className={`caribex-crm-list-item ${selected?.id === customer.id ? "is-active" : ""}`} onClick={() => selectCustomer(customer.id)}><span className="caribex-crm-avatar"><UserRound size={16} /></span><span><strong>{customer.nombre}</strong><small>#{customer.numero_cliente} · {formatPortName(customer.puerto, "Location not recorded")}</small></span></button>)}
+        {filteredCustomers.length === 0 && <p className="caribex-crm-empty">No customers match these filters.</p>}
+      </aside>
+
+      {!selected ? <div className="caribex-crm-empty caribex-crm-empty-main"><ContactRound size={30} /><p>Select a customer to view the CRM profile.</p></div> : <main className="caribex-crm-main">
+        <div className="caribex-crm-profile"><div className="caribex-crm-profile-icon"><UserRound size={28} /></div><div><h3>{selected.nombre} <span>#{selected.numero_cliente}</span></h3><p><MapPin size={14} /> {formatPortName(selected.puerto, "Location not recorded")}</p><p><Mail size={14} /> {selected.email || "No email"} · <Phone size={14} /> {selected.telefono || "No phone"}</p></div><div className="caribex-crm-actions"><button type="button" className="pa-secondary-btn" onClick={() => setTab("notes")}>Add note</button>{selected.email && <a className="pa-secondary-btn" href={`mailto:${selected.email}`}>Email</a>}{selected.telefono && <a className="pa-secondary-btn" href={`https://wa.me/${selected.telefono.replace(/\D/g, "")}`} target="_blank" rel="noreferrer">WhatsApp</a>}</div></div>
+        <div className="caribex-crm-metrics"><div><small>Owes now</small><strong className={totals.owed > 0 ? "is-alert" : ""}>{money(totals.owed)}</strong><span>{unpaidCount} unpaid invoice{unpaidCount === 1 ? "" : "s"}</span></div><div><small>Packages</small><strong>{selectedPackages.length}</strong><span>{waitingPickup} waiting for pickup</span></div><div><small>Invoices</small><strong>{selectedInvoices.length}</strong><span>Invoiced {money(totals.invoiced)}</span></div><div><small>Paid</small><strong>{money(totals.paid)}</strong><span>Verified ledger total</span></div></div>
+        <div className="caribex-crm-tabs" role="tablist" aria-label="Customer CRM sections">{([ ["invoices", "Invoices", FileText], ["packages", "Packages", PackageOpen], ["payments", "Payments", WalletCards], ["contact", "Contact details", ContactRound], ["notes", "Notes", FileText], ["message", "Send a message", MessageCircle] ] as const).map(([key, label, Icon]) => <button type="button" role="tab" aria-selected={tab === key} className={tab === key ? "is-active" : ""} key={key} onClick={() => setTab(key)}><Icon size={15} /> {label}{key === "invoices" && unpaidCount > 0 ? ` (${unpaidCount} unpaid)` : ""}</button>)}</div>
+
+        {tab === "invoices" && <div className="caribex-crm-panel"><div className="caribex-crm-panel-heading"><div><h4>Invoices for {selected.nombre}</h4><p>Invoice number is the primary reference, as in the existing billing workflow.</p></div><span>{selectedInvoices.length} total</span></div><div className="caribex-crm-table-wrap"><table className="caribex-crm-table"><thead><tr><th>Invoice number</th><th>Container / shipment</th><th>Total</th><th>Paid</th><th>Owed</th><th>Emailed</th><th>Approval</th></tr></thead><tbody>{selectedInvoices.map((invoice) => { const balance = invoiceBalance(invoice); return <tr key={invoice.id}><td><button type="button" className="caribex-crm-link" onClick={() => onOpenShipmentDetails?.(invoice.id)}>{invoice.invoice_number || `Shipment ${invoice.tracking}`}</button></td><td>{invoice.tracking}</td><td>{money(balance.total)}</td><td>{money(balance.paid)}</td><td className={balance.balance > 0 ? "is-alert" : ""}>{money(balance.balance)}</td><td>{invoice.invoice_sent_at ? dateLabel(invoice.invoice_sent_at) : "No"}</td><td><span className={`caribex-crm-status ${String(invoice.approval_status || "").toUpperCase() === "APPROVED" ? "is-approved" : ""}`}>{statusLabel(invoice.approval_status)}</span></td></tr>; })}</tbody></table></div>{selectedInvoices.length === 0 && <p className="caribex-crm-empty">No invoices are associated with this customer.</p>}</div>}
+        {tab === "packages" && <div className="caribex-crm-panel"><div className="caribex-crm-panel-heading"><div><h4>Packages</h4><p>Open the existing shipment-detail view for operational actions.</p></div><span>{selectedPackages.length} total</span></div><div className="caribex-crm-table-wrap"><table className="caribex-crm-table"><thead><tr><th>Tracking</th><th>Status</th><th>Carrier</th><th>Type</th><th>Recorded</th><th>Issue</th></tr></thead><tbody>{selectedPackages.map((shipment) => <tr key={shipment.id}><td><button type="button" className="caribex-crm-link" onClick={() => onOpenShipmentDetails?.(shipment.id)}>{shipment.tracking}</button></td><td>{shipment.estado || "-"}</td><td>{shipment.carrier || "-"}</td><td>{shipment.tipo_paquete || "-"}</td><td>{dateLabel(shipment.hora_fecha)}</td><td>{shipment.problema ? <span className="caribex-crm-status is-alert">Review needed</span> : "-"}</td></tr>)}</tbody></table></div>{selectedPackages.length === 0 && <p className="caribex-crm-empty">No packages are associated with this customer.</p>}</div>}
+        {tab === "payments" && <div className="caribex-crm-panel"><div className="caribex-crm-panel-heading"><div><h4>Payments</h4><p>Verified payment totals from the existing ledger.</p></div><span>{money(totals.paid)} paid</span></div><div className="caribex-crm-payment-summary"><div><small>Invoiced</small><strong>{money(totals.invoiced)}</strong></div><div><small>Paid</small><strong>{money(totals.paid)}</strong></div><div><small>Outstanding</small><strong className={totals.owed > 0 ? "is-alert" : ""}>{money(totals.owed)}</strong></div></div><p className="caribex-crm-readonly-note">Payment recording remains in the protected Payments workflow. This CRM view does not change payment or invoice records.</p></div>}
+        {tab === "contact" && <div className="caribex-crm-panel"><div className="caribex-crm-panel-heading"><div><h4>Contact details</h4><p>Read-only in Phase 1; customer editing remains in the existing Admin workflow.</p></div></div><dl className="caribex-crm-contact-grid"><div><dt>Customer</dt><dd>{selected.nombre}</dd></div><div><dt>Account number</dt><dd>#{selected.numero_cliente}</dd></div><div><dt>Email</dt><dd>{selected.email || "Not provided"}</dd></div><div><dt>Phone</dt><dd>{selected.telefono || "Not provided"}</dd></div><div><dt>Location</dt><dd>{formatPortName(selected.puerto, "Not recorded")}</dd></div><div><dt>Account type</dt><dd>{selected.tipo_cuenta || "Personal"}</dd></div><div><dt>Portal access</dt><dd>{selected.auth_user_id ? "Provisioned" : "Not provisioned"}</dd></div><div><dt>Customer since</dt><dd>{dateLabel(selected.creado_en)}</dd></div></dl></div>}
+        {tab === "notes" && <div className="caribex-crm-panel"><div className="caribex-crm-panel-heading"><div><h4>Notes</h4><p>CRM notes will be added in Phase 2 with a separate audit-safe table.</p></div></div><div className="caribex-crm-placeholder"><FileText size={24} /><strong>No CRM notes yet</strong><span>This first phase intentionally does not write notes into shipment or billing records.</span></div></div>}
+        {tab === "message" && <div className="caribex-crm-panel"><div className="caribex-crm-panel-heading"><div><h4>Send a message</h4><p>Message templates and delivery history will be added after the read-only CRM layout is approved.</p></div></div><div className="caribex-crm-placeholder"><MessageCircle size={24} /><strong>Messaging is not enabled yet</strong><span>{selected.email ? `The customer email is ${selected.email}.` : "This customer has no email address on file."} No message has been sent.</span></div></div>}
+      </main>}
+    </div>
+  </section>;
+}
