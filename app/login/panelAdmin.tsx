@@ -137,6 +137,7 @@ const auditActionLabel = (action: unknown) => {
     invoice_catalog_item_added: "Invoice Item Added",
     invoice_sales_tax_toggled: "Invoice Handling Fee Updated",
     manual_invoice_created: "Manual Invoice Created",
+    package_scanned: "Package Scanned",
   };
   return labels[value] || value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 };
@@ -145,6 +146,10 @@ const isVisibleStaffActionLog = (log: any) => {
   const entityType = String(log?.entity_type || "").toLowerCase();
   const isShipmentLog = Boolean(log?.tracking) || /shipment|package|paquete/.test(entityType);
   if (!isShipmentLog) return true;
+  // The Admin Staff Activity tab is an operational activity feed, so scan
+  // events must remain visible there. Shipment-detail history still filters
+  // scan-only noise through isMeaningfulShipmentActivity.
+  if (String(log?.action || "").toLowerCase() === "package_scanned") return true;
   return shouldShowShipmentActivity(log);
 };
 
@@ -498,7 +503,7 @@ const App = () => {
       const searchTerm = normalizeSearch(invoiceSearch);
       const matchesSearch =
         !searchTerm ||
-        [f.clienteNombre, f.clienteNumero, f.clienteEmail, f.tracking].some((value) => normalizeSearch(value).includes(searchTerm));
+        [f.invoice_number, f.clienteNombre, f.clienteNumero, f.clienteEmail, f.tracking].some((value) => normalizeSearch(value).includes(searchTerm));
       const matchesContainer = invoiceContainerFilter === "ALL" || f.containerIds.includes(invoiceContainerFilter);
 
       if (activeInvoiceTab === 'sinAprobar') {
@@ -1859,6 +1864,19 @@ const App = () => {
     const interval = window.setInterval(() => { void cargarScannerSessions(); }, 10000);
     return () => window.clearInterval(interval);
   }, [activeTab, cargarScannerSessions]);
+
+  useEffect(() => {
+    if (activeTab !== "activityLogs") return;
+    const refresh = () => { if (document.visibilityState === "visible") void cargarStaffActionLogs(); };
+    const interval = window.setInterval(refresh, 10000);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [activeTab, cargarStaffActionLogs]);
 
   useEffect(() => {
     const interval = setInterval(() => {
