@@ -10,6 +10,14 @@ export type AdminUpdate = {
 export const RECENT_ADMIN_UPDATES: AdminUpdate[] = [
   {
     date: "2026-12-10",
+    version: "Android 1.2.76 / code 1300",
+    area: "Scanner sound feedback and Staff Activity accuracy",
+    platform: "Android app and Admin web",
+    summary: "Released the signed forward Android build with scanner error playback explicitly forced to full volume and unmuted when Scan sounds is enabled. Staff Activity now shows Package Scanned entries only when the source is a Receiving or other scanner workflow stage; the release also preserves the 1.2.75 forward rollback and code 1288 rollback chain.",
+    reference: "release-1.2.76",
+  },
+  {
+    date: "2026-12-10",
     version: "Android 1.2.75 / code 1299",
     area: "Scanner queue reconciliation and connected workflow results",
     platform: "Android app and Admin web",
