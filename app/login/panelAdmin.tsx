@@ -149,7 +149,10 @@ const isVisibleStaffActionLog = (log: any) => {
   // The Admin Staff Activity tab is an operational activity feed, so scan
   // events must remain visible there. Shipment-detail history still filters
   // scan-only noise through isMeaningfulShipmentActivity.
-  if (String(log?.action || "").toLowerCase() === "package_scanned") return true;
+  if (String(log?.action || "").toLowerCase() === "package_scanned") {
+    const source = String(log?.details?.source || "").toLowerCase();
+    return source === "scanner_workflow_app" || source === "scanner_app";
+  }
   return shouldShowShipmentActivity(log);
 };
 
