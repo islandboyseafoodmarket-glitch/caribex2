@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { parseInvoiceChargeLine, invalidInvoiceChargeLines, HANDLING_FEE_RATE, roundMoney } from "@/lib/invoice-pricing";
+import { parseInvoiceChargeLine, invalidInvoiceChargeLines, roundMoney } from "@/lib/invoice-pricing";
+import { getInvoicePricingSettings } from "@/lib/invoice-settings-server";
 
 function adminClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -40,6 +41,8 @@ export async function POST(request: Request) {
     }).filter((line): line is string => Boolean(line));
     if (customItems.length !== customChargeLines.length) return NextResponse.json({ error: "Each custom item needs a description, quantity, and positive unit price" }, { status: 400 });
     const allChargeLines = [...chargeLines, ...customChargeLines];
+    const fragileChargeLine = allChargeLines.find((line) => /fragile shipment|fragile.*cubic|cargo por envio fragil/i.test(line));
+    if (fragileChargeLine) return NextResponse.json({ error: "Fragile shipment charges can only be selected and calculated during Check In." }, { status: 400 });
     const invalidChargeLines = invalidInvoiceChargeLines(allChargeLines);
     if (invalidChargeLines.length) return NextResponse.json({ error: `Each selected charge needs a positive amount: ${invalidChargeLines.join(", ")}` }, { status: 400 });
     const invoiceNote = String(body?.description ?? "").trim();
@@ -51,8 +54,9 @@ export async function POST(request: Request) {
     if (customerId && !customer) return NextResponse.json({ error: "Customer not found" }, { status: 404 });
     const finalSubtotal = roundMoney(allChargeLines.reduce((sum, line) => sum + parseInvoiceChargeLine(line).amount, 0));
     if (finalSubtotal <= 0) return NextResponse.json({ error: "The selected items do not have a billable amount" }, { status: 400 });
+    const pricing = await getInvoicePricingSettings(supabase);
     const taxEnabled = staff.role === "admin" && typeof body?.tax_enabled === "boolean" ? body.tax_enabled : true;
-    const finalTax = taxEnabled ? roundMoney(finalSubtotal * HANDLING_FEE_RATE) : 0;
+    const finalTax = taxEnabled ? roundMoney(finalSubtotal * pricing.handlingFeeRate) : 0;
     const finalTotal = roundMoney(finalSubtotal + finalTax);
     const { data: allocatedInvoiceNumber, error: allocationError } = await supabase.rpc("allocate_invoice_number", {
       p_account_number: customer!.numero_cliente,

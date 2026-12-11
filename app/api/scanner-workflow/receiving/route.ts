@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { CHECK_IN_STAGE_QUERY, RECEIVING_STAGE_QUERY } from "@/lib/shipping-rules";
 import { calculateWorkflowBilling } from "@/lib/workflow-billing";
+import { getInvoicePricingSettings } from "@/lib/invoice-settings-server";
 import { formatCustomerName } from "@/lib/customer-format";
 import { requireScannerPermission, requireScannerActor, scannerPermissionErrorStatus } from "@/lib/scanner-permissions";
 
@@ -246,7 +247,6 @@ export async function POST(request: Request) {
       largo: value("largo") === "" ? null : Number(value("largo")),
       peso: value("peso") === "" ? null : Number(value("peso")),
     };
-    const billing = calculateWorkflowBilling({ tipo_paquete: type, ...dimensions, cargos_adicionales: value("cargos_adicionales") });
     const cubicFeet = dimensions.alto && dimensions.ancho && dimensions.largo
       ? Number(((dimensions.alto * dimensions.ancho * dimensions.largo) / 1728).toFixed(2))
       : type === "PACKAGE" ? 1 : null;
@@ -309,8 +309,17 @@ export async function POST(request: Request) {
     }
     const customerId = value("customer_id").trim() || null;
     const { data: allowanceCustomer } = customerId
-      ? await supabase.from("numero_cliente").select("id, nombre, email, tipo_cuenta, prepaid_allowance_cubic_feet, prepaid_used_cubic_feet, prepaid_notice_level").eq("id", customerId).maybeSingle()
+      ? await supabase.from("numero_cliente").select("id, nombre, email, tipo_cuenta, prepaid_rate_per_cubic_foot, prepaid_allowance_cubic_feet, prepaid_used_cubic_feet, prepaid_notice_level").eq("id", customerId).maybeSingle()
       : { data: null };
+    const pricing = await getInvoicePricingSettings(supabase);
+    const billing = calculateWorkflowBilling({
+      tipo_paquete: type,
+      tipo_cuenta: allowanceCustomer?.tipo_cuenta,
+      prepaid_rate_per_cubic_foot: allowanceCustomer?.prepaid_rate_per_cubic_foot,
+      pricing,
+      ...dimensions,
+      cargos_adicionales: value("cargos_adicionales"),
+    });
     const allowance = Number(allowanceCustomer?.prepaid_allowance_cubic_feet || 0);
     const used = Number(allowanceCustomer?.prepaid_used_cubic_feet || 0);
     const projected = cubicFeet == null ? used : used + cubicFeet;
@@ -400,7 +409,17 @@ export async function PATCH(request: Request) {
       peso: body?.peso === "" || body?.peso == null ? null : Number(body.peso),
       cargos_adicionales: String(body?.cargos_adicionales || "").trim() || null,
     } : null;
-    const billing = checkinUpdate ? calculateWorkflowBilling({ tipo_paquete: update.tipo_paquete, ...checkinUpdate }) : null;
+    const { data: billingCustomer } = checkinUpdate && customerId
+      ? await supabase.from("numero_cliente").select("tipo_cuenta, prepaid_rate_per_cubic_foot").eq("id", customerId).maybeSingle()
+      : { data: null };
+    const pricing = checkinUpdate ? await getInvoicePricingSettings(supabase) : null;
+    const billing = checkinUpdate ? calculateWorkflowBilling({
+      tipo_paquete: update.tipo_paquete,
+      tipo_cuenta: billingCustomer?.tipo_cuenta,
+      prepaid_rate_per_cubic_foot: billingCustomer?.prepaid_rate_per_cubic_foot,
+      pricing: pricing || undefined,
+      ...checkinUpdate,
+    }) : null;
     const billingFields = billing ? { billing_subtotal: billing.subtotal, billing_tax: billing.tax, billing_total: billing.total } : {};
     if (checkinUpdate) {
       (Object.keys(checkinUpdate) as Array<keyof typeof checkinUpdate>).forEach((field) => {

@@ -6,12 +6,22 @@ import {
   roundMoney,
 } from "./invoice-pricing";
 
+export type WorkflowBillingPricing = {
+  handlingFeeRate?: number;
+  businessCubicFootRate?: number;
+  prepaidCubicFootRate?: number;
+  fragileCubicFootRate?: number;
+};
+
 export type WorkflowBillingInput = {
   tipo_paquete?: unknown;
   alto?: unknown;
   ancho?: unknown;
   largo?: unknown;
   cargos_adicionales?: unknown;
+  tipo_cuenta?: unknown;
+  prepaid_rate_per_cubic_foot?: unknown;
+  pricing?: WorkflowBillingPricing;
 };
 
 export type WorkflowBillingResult = {
@@ -27,24 +37,29 @@ function normalized(value: unknown) {
   return String(value || "").trim().toUpperCase();
 }
 
-function extrasAndHandling(raw: unknown, base: number) {
+function extrasAndHandling(raw: unknown) {
   const extras = String(raw || "")
     .split(",")
     .map((value) => value.trim())
     .filter(Boolean);
   let extrasAmount = 0;
-  let handlingCharge = 0;
+  let handlingSelected = false;
 
   for (const extra of extras) {
     const parsed = parseInvoiceChargeLine(extra);
     if (parsed.description === "Handling fees" && parsed.amount === 0) {
-      handlingCharge += base * HANDLING_FEE_RATE;
+      handlingSelected = true;
       continue;
     }
     extrasAmount += parsed.amount;
   }
 
-  return { extrasAmount, handlingCharge };
+  return { extrasAmount, handlingSelected };
+}
+
+function positiveNumber(value: unknown, fallback: number) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }
 
 export function calculateWorkflowBilling(input: WorkflowBillingInput): WorkflowBillingResult | null {
@@ -57,7 +72,17 @@ export function calculateWorkflowBilling(input: WorkflowBillingInput): WorkflowB
   let volumeFt3 = 0;
   const rawExtras = String(input.cargos_adicionales || "");
   const isFragile = rawExtras.includes("Fragile shipment");
-  const volumeRate = isFragile ? 25 : CUBIC_FOOT_RATE;
+  const accountType = String(input.tipo_cuenta || "").toLowerCase();
+  const pricing = input.pricing || {};
+  const standardRate = positiveNumber(pricing.businessCubicFootRate, CUBIC_FOOT_RATE);
+  const prepaidRate = positiveNumber(pricing.prepaidCubicFootRate, standardRate);
+  const fragileRate = positiveNumber(pricing.fragileCubicFootRate, 25);
+  const isPrepaid = accountType.includes("prepaid") || accountType.includes("prepago");
+  const isBusiness = accountType.includes("business") || accountType.includes("negocio") || accountType.includes("empresa");
+  const accountRate = isPrepaid
+    ? positiveNumber(input.prepaid_rate_per_cubic_foot, prepaidRate)
+    : isBusiness ? standardRate : CUBIC_FOOT_RATE;
+  const volumeRate = isFragile ? fragileRate : accountRate;
   if (isPackage) {
     const height = Number(input.alto);
     const width = Number(input.ancho);
@@ -66,7 +91,7 @@ export function calculateWorkflowBilling(input: WorkflowBillingInput): WorkflowB
       volumeFt3 = (length * width * height) / 1728;
       base = Math.max(MINIMUM_PACKAGE_CHARGE, volumeFt3 * volumeRate);
     } else {
-      base = isFragile ? 25 : MINIMUM_PACKAGE_CHARGE;
+      base = isFragile ? fragileRate : MINIMUM_PACKAGE_CHARGE;
     }
   } else {
     const height = Number(input.alto);
@@ -78,9 +103,11 @@ export function calculateWorkflowBilling(input: WorkflowBillingInput): WorkflowB
     base = Math.max(MINIMUM_PACKAGE_CHARGE, volumeFt3 * volumeRate);
   }
 
-  const { extrasAmount, handlingCharge } = extrasAndHandling(input.cargos_adicionales, base);
-  const subtotal = roundMoney(base + extrasAmount + handlingCharge);
-  const tax = roundMoney(subtotal * HANDLING_FEE_RATE);
+  const { extrasAmount, handlingSelected } = extrasAndHandling(input.cargos_adicionales);
+  const subtotal = roundMoney(base + extrasAmount);
+  const handlingRate = positiveNumber(pricing.handlingFeeRate, HANDLING_FEE_RATE);
+  const handlingCharge = handlingSelected ? roundMoney(base * handlingRate) : 0;
+  const tax = handlingCharge;
   const total = roundMoney(subtotal + tax);
   return { subtotal, tax, total, base, handlingCharge: roundMoney(handlingCharge), volumeFt3 };
 }

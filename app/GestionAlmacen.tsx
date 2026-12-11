@@ -70,11 +70,12 @@ import ConsolidacionPlayground from "./seleccion-etapas/consolidacion";
 
 import { supabase } from "../lib/supabaseClient";
 import { BILLABLE_INVOICE_ITEMS, HANDLING_FEE_RATE, roundMoney } from "../lib/invoice-pricing";
+import type { WorkflowBillingPricing } from "../lib/workflow-billing";
 
 const EXTRA_CHARGE_OPTIONS = [
   "Storage fees (daily)",
   "Handling fees",
-  "Fragile shipment ($25 per cubic foot)",
+  "Fragile shipment (per cubic foot)",
   "Documentation fees",
   "Insurance premium (2% of insurable value)",
   "Forklift charge ($100)",
@@ -91,8 +92,8 @@ const getExtraChargeLabel = (option: string, isEs: boolean): string => {
       return "Almacenaje (diario)";
     case "Handling fees":
       return "Manejo de carga";
-    case "Fragile shipment ($25 per cubic foot)":
-      return "Cargo por envío frágil ($25 por pie cúbico)";
+    case "Fragile shipment (per cubic foot)":
+      return "Cargo por envío frágil (por pie cúbico)";
     case "Documentation fees":
       return "Gastos de documentación";
     case "Insurance premium (2% of insurable value)":
@@ -605,8 +606,14 @@ export default function GestionAlmacen() {
   }, [checkInConsolidation]);
 
   const [clients, setClients] = useState<
-    { id: string; nombre: string; numero_cliente: number; email: string | null; telefono: string | null; puerto: string | null; tipo_cuenta: string | null; creado_en: string | null; auth_user_id?: string | null }[]
+    { id: string; nombre: string; numero_cliente: number; email: string | null; telefono: string | null; puerto: string | null; tipo_cuenta: string | null; prepaid_rate_per_cubic_foot?: number | null; creado_en: string | null; auth_user_id?: string | null }[]
   >([]);
+  const [workflowPricing, setWorkflowPricing] = useState<WorkflowBillingPricing>({
+    handlingFeeRate: HANDLING_FEE_RATE,
+    businessCubicFootRate: 18,
+    prepaidCubicFootRate: 18,
+    fragileCubicFootRate: 25,
+  });
   const [staffCustomerSummary, setStaffCustomerSummary] = useState<StaffCustomerSummary | null>(null);
   const [staffInvoiceSummary, setStaffInvoiceSummary] = useState<InvoiceViewData | null>(null);
 
@@ -1000,7 +1007,7 @@ export default function GestionAlmacen() {
       typeof invoicePackage.billing_tax === "number" &&
       !Number.isNaN(invoicePackage.billing_tax)
         ? invoicePackage.billing_tax
-        : subtotal * 0.15;
+        : roundMoney(subtotal * Number(workflowPricing.handlingFeeRate || HANDLING_FEE_RATE));
     const total =
       typeof invoicePackage.billing_total === "number" &&
       !Number.isNaN(invoicePackage.billing_total)
@@ -1082,7 +1089,7 @@ export default function GestionAlmacen() {
     const selectShipment = (tracking: string) => supabase
       .from("paquetes_registro")
       .select(
-        "id, tracking, nombre_paqueteria, contenido, estado, notas, problema_notas, notas_imagenes, tipo_paquete, billing_subtotal, billing_tax, billing_total, approval_status, invoice_status, numero_cliente:numero_cliente_id (numero_cliente, nombre, email)",
+        "id, tracking, nombre_paqueteria, contenido, estado, notas, problema_notas, notas_imagenes, tipo_paquete, billing_subtotal, billing_tax, billing_total, approval_status, invoice_status, numero_cliente:numero_cliente_id (numero_cliente, nombre, email, tipo_cuenta, prepaid_rate_per_cubic_foot)",
       )
       .ilike("tracking", tracking);
 
@@ -1158,9 +1165,10 @@ export default function GestionAlmacen() {
     // 4) Subtotal
     //    - subtotal = base + extras + manejo
     // 5) Cargo de manejo general 15%
-    //    - billing_tax   = subtotal * 0.15
+    //    - billing_tax   = the configured handling charge when selected in Check In
     //    - billing_total = subtotal + billing_tax
     let safeSubtotal: number | null = null;
+    let calculatedBilling: ReturnType<typeof calculateWorkflowBilling> = null;
     const existingSubtotal = row.billing_subtotal as number | null | undefined;
 
     if (typeof existingSubtotal === "number" && !Number.isNaN(existingSubtotal)) {
@@ -1176,103 +1184,32 @@ export default function GestionAlmacen() {
         ? normalizedType.includes("BOX") || normalizedType.includes("CAJA")
         : false;
 
-      // Helper local para calcular extras y manejo de carga a partir de cargos_adicionales
-      const computeExtrasAndHandling = (extrasRaw: string | null | undefined, baseAmount: number) => {
-        if (!baseAmount || Number.isNaN(baseAmount) || baseAmount <= 0) {
-          return { extrasAmount: 0, handlingCharge: 0 };
-        }
-
-        const extras = extrasRaw
-          ? extrasRaw
-              .split(",")
-              .map((s) => s.trim())
-              .filter((s) => s.length > 0)
-          : [];
-
-        let extrasAmount = 0;
-        let handlingCharge = 0;
-
-        if (extras.includes("Consolidation fee ($2.5)")) {
-          extrasAmount += 2.5;
-        }
-        if (extras.includes("Forklift charge ($100)")) {
-          extrasAmount += 100;
-        }
-        if (extras.includes("Miscellaneous fee ($10)")) {
-          extrasAmount += 10;
-        }
-        // Manejo de carga: 15% de la BASE si está marcado "Handling fees"
-        if (extras.includes("Handling fees")) {
-          handlingCharge = baseAmount * 0.15;
-        }
-
-        return { extrasAmount, handlingCharge };
-      };
-
-      if (isPackage) {
-        try {
-          const { data: checkData } = await supabase
-            .from("paquetes_checkin")
-            .select("cargos_adicionales")
-            .eq("paquete_id", row.id)
-            .order("creado_en", { ascending: false })
-            .limit(1)
-            .maybeSingle();
-
-          const extrasRaw = checkData
-            ? ((checkData as any).cargos_adicionales as string | null)
-            : null;
-          const baseAmount = extrasRaw?.includes("Fragile shipment") ? 25 : 15;
-
-          const { extrasAmount, handlingCharge } = computeExtrasAndHandling(
-            extrasRaw,
-            baseAmount,
-          );
-
-          const subtotal = baseAmount + extrasAmount + handlingCharge;
-          safeSubtotal = subtotal;
-        } catch {
-          // Si falla el cálculo automático, se deja safeSubtotal en null.
-        }
-      } else if (isBox) {
-        try {
-          const { data: checkData } = await supabase
-            .from("paquetes_checkin")
-            .select("alto, ancho, largo, cargos_adicionales")
-            .eq("paquete_id", row.id)
-            .order("creado_en", { ascending: false })
-            .limit(1)
-            .maybeSingle();
-
-          if (checkData) {
-            const h = Number((checkData as any).alto ?? 0) || 0;
-            const w = Number((checkData as any).ancho ?? 0) || 0;
-            const l = Number((checkData as any).largo ?? 0) || 0;
-
-            const volumeFt3 = (l * w * h) / 1728;
-            if (volumeFt3 > 0) {
-              const baseAmount = Math.max(15, volumeFt3 * (String((checkData as any).cargos_adicionales || "").includes("Fragile shipment") ? 25 : 18));
-              const extrasRaw = (checkData as any).cargos_adicionales as
-                | string
-                | null
-                | undefined;
-
-              const { extrasAmount, handlingCharge } = computeExtrasAndHandling(
-                extrasRaw,
-                baseAmount,
-              );
-
-              const subtotal = baseAmount + extrasAmount + handlingCharge;
-              safeSubtotal = subtotal;
-            }
-          }
-        } catch {
-          // Si falla el cálculo automático, se deja safeSubtotal en null.
-        }
+      try {
+        const { data: checkData } = await supabase
+          .from("paquetes_checkin")
+          .select("alto, ancho, largo, cargos_adicionales")
+          .eq("paquete_id", row.id)
+          .order("creado_en", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        const customer = Array.isArray(row.numero_cliente) ? row.numero_cliente[0] : row.numero_cliente;
+        const billing = calculateWorkflowBilling({
+          tipo_paquete: row.tipo_paquete,
+          tipo_cuenta: customer?.tipo_cuenta,
+          prepaid_rate_per_cubic_foot: customer?.prepaid_rate_per_cubic_foot,
+          pricing: workflowPricing,
+          ...checkData,
+        });
+        calculatedBilling = billing;
+        safeSubtotal = billing?.subtotal ?? null;
+      } catch {
+        // Si falla el cálculo automático, se deja safeSubtotal en null.
       }
     }
 
-    const computedTax = safeSubtotal != null ? safeSubtotal * 0.15 : null;
+    const computedTax = safeSubtotal != null
+      ? calculatedBilling?.tax ?? (Number.isFinite(Number(row.billing_tax)) ? Number(row.billing_tax) : roundMoney(safeSubtotal * Number(workflowPricing.handlingFeeRate || HANDLING_FEE_RATE)))
+      : null;
     const computedTotal =
       safeSubtotal != null && computedTax != null
         ? safeSubtotal + computedTax
@@ -1443,118 +1380,32 @@ export default function GestionAlmacen() {
         // Respetar subtotales ya guardados para no cambiar facturas previas.
         safeSubtotal = existingSubtotal;
       } else {
-        const rawType = (row as any).tipo_paquete as string | null | undefined;
-        const normalizedType = rawType ? String(rawType).toUpperCase() : null;
-
-        const isPackage = normalizedType
-          ? normalizedType.includes("PACKAGE") || normalizedType.includes("PAQUETE")
-          : false;
-        const isBox = normalizedType
-          ? normalizedType.includes("BOX") || normalizedType.includes("CAJA")
-          : false;
-
-        // Helper local para calcular extras y manejo de carga a partir de cargos_adicionales
-        const computeExtrasAndHandling = (
-          extrasRaw: string | null | undefined,
-          baseAmount: number,
-        ) => {
-          if (!baseAmount || Number.isNaN(baseAmount) || baseAmount <= 0) {
-            return { extrasAmount: 0, handlingCharge: 0 };
-          }
-
-          const extras = extrasRaw
-            ? extrasRaw
-                .split(",")
-                .map((s) => s.trim())
-                .filter((s) => s.length > 0)
-            : [];
-
-          let extrasAmount = 0;
-          let handlingCharge = 0;
-
-          if (extras.includes("Consolidation fee ($2.5)")) {
-            extrasAmount += 2.5;
-          }
-          if (extras.includes("Forklift charge ($100)")) {
-            extrasAmount += 100;
-          }
-          if (extras.includes("Miscellaneous fee ($10)")) {
-            extrasAmount += 10;
-          }
-          if (extras.includes("Handling fees")) {
-            handlingCharge = baseAmount * 0.15;
-          }
-
-          return { extrasAmount, handlingCharge };
-        };
-
-        if (isPackage) {
-          try {
-            const { data: checkData } = await supabase
-              .from("paquetes_checkin")
-              .select("cargos_adicionales")
-              .eq("paquete_id", row.id)
-              .order("creado_en", { ascending: false })
-              .limit(1)
-              .maybeSingle();
-
-            const baseAmount = 15;
-            const extrasRaw = checkData
-              ? ((checkData as any).cargos_adicionales as string | null)
-              : null;
-
-            const { extrasAmount, handlingCharge } = computeExtrasAndHandling(
-              extrasRaw,
-              baseAmount,
-            );
-
-            const subtotal = baseAmount + extrasAmount + handlingCharge;
-            safeSubtotal = subtotal;
-          } catch {
-            // Si falla el cálculo automático, se deja safeSubtotal en null.
-          }
-        } else if (isBox) {
-          try {
-            const { data: checkData } = await supabase
-              .from("paquetes_checkin")
-              .select("alto, ancho, largo, cargos_adicionales")
-              .eq("paquete_id", row.id)
-              .order("creado_en", { ascending: false })
-              .limit(1)
-              .maybeSingle();
-
-            if (checkData) {
-              const h = Number((checkData as any).alto ?? 0) || 0;
-              const w = Number((checkData as any).ancho ?? 0) || 0;
-              const l = Number((checkData as any).largo ?? 0) || 0;
-
-              const volumeFt3 = (l * w * h) / 1728;
-              if (volumeFt3 > 0) {
-                const baseAmount = Math.max(15, volumeFt3 * (String((checkData as any).cargos_adicionales || "").includes("Fragile shipment") ? 25 : 18));
-                const extrasRaw = (checkData as any).cargos_adicionales as
-                  | string
-                  | null
-                  | undefined;
-
-                const { extrasAmount, handlingCharge } = computeExtrasAndHandling(
-                  extrasRaw,
-                  baseAmount,
-                );
-
-                const subtotal = baseAmount + extrasAmount + handlingCharge;
-                safeSubtotal = subtotal;
-              }
-            }
-          } catch {
-            // Si falla el cálculo automático, se deja safeSubtotal en null.
-          }
+        try {
+          const { data: checkData } = await supabase
+            .from("paquetes_checkin")
+            .select("alto, ancho, largo, cargos_adicionales")
+            .eq("paquete_id", row.id)
+            .order("creado_en", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+          const customer = clients.find((item) => String(item.id) === String((row as any).numeroClienteId || (row as any).numero_cliente_id));
+          const billing = calculateWorkflowBilling({
+            tipo_paquete: row.type,
+            tipo_cuenta: customer?.tipo_cuenta,
+            prepaid_rate_per_cubic_foot: (customer as any)?.prepaid_rate_per_cubic_foot,
+            pricing: workflowPricing,
+            ...checkData,
+          });
+          safeSubtotal = billing?.subtotal ?? null;
+        } catch {
+          // Si falla el cálculo automático, se deja safeSubtotal en null.
         }
       }
 
       if (safeSubtotal == null) continue;
 
       const taxEnabled = row.billing_tax == null ? true : Number(row.billing_tax) > 0;
-      const tax = taxEnabled ? roundMoney(safeSubtotal * HANDLING_FEE_RATE) : 0;
+      const tax = taxEnabled ? roundMoney(safeSubtotal * Number(workflowPricing.handlingFeeRate || HANDLING_FEE_RATE)) : 0;
       const total = roundMoney(safeSubtotal + tax);
 
       updates.push({
@@ -2311,7 +2162,7 @@ export default function GestionAlmacen() {
     const cargarClientes = async () => {
       const { data, error } = await supabase
         .from("numero_cliente")
-        .select("id, nombre, numero_cliente, email, telefono, puerto, tipo_cuenta, creado_en, auth_user_id")
+        .select("id, nombre, numero_cliente, email, telefono, puerto, tipo_cuenta, prepaid_rate_per_cubic_foot, creado_en, auth_user_id")
         .order("numero_cliente", { ascending: false });
 
       if (!error && data) {
@@ -2320,6 +2171,22 @@ export default function GestionAlmacen() {
     };
 
     cargarClientes();
+  }, []);
+
+  useEffect(() => {
+    const loadWorkflowPricing = async () => {
+      try {
+        const { data: sessionData } = await supabase.auth.getSession();
+        const response = await fetch("/api/invoice-pricing", {
+          headers: { Authorization: `Bearer ${sessionData.session?.access_token || ""}` },
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (response.ok && payload.settings) setWorkflowPricing(payload.settings);
+      } catch {
+        // Keep the safe defaults if the settings endpoint is unavailable.
+      }
+    };
+    void loadWorkflowPricing();
   }, []);
 
   // Cargar usuario autenticado y su nombre desde la tabla "personal"

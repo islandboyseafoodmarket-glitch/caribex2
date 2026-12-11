@@ -5,7 +5,7 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabaseClient";
 import { BrowserMultiFormatReader } from "@zxing/browser";
-import { Pencil, Trash2, Unlock, LogOut, Image as ImageIcon, Check, Send, DollarSign, ChevronDown, Package, ScanLine, AlertTriangle, QrCode, BarChart3, UserPlus, Bell, Receipt, Ship, Container, UserCog, Plus, Truck, CheckCircle2, Eye, EyeOff, Smartphone, History, ContactRound } from "lucide-react";
+import { Pencil, Trash2, Unlock, LogOut, Image as ImageIcon, Check, Send, DollarSign, ChevronDown, Package, ScanLine, AlertTriangle, QrCode, BarChart3, UserPlus, Bell, Receipt, Ship, Container, UserCog, Plus, Truck, CheckCircle2, Eye, EyeOff, Smartphone, History, ContactRound, Settings } from "lucide-react";
 import FerryManifestAdmin from "./FerryManifestAdmin";
 import DispatchesAdmin from "./DispatchesAdmin";
 import Client360Admin from "./Client360Admin";
@@ -24,7 +24,7 @@ import ExpensesAdmin from "./ExpensesAdmin";
 import { formatStaffDateTime } from "../../lib/staff-date-format";
 import InvoicePreview, { type InvoicePreviewProps } from "../../components/InvoicePreview";
 import InvoiceViewModal, { type InvoiceViewData } from "../../components/InvoiceViewModal";
-import { BILLABLE_INVOICE_ITEMS, INVOICE_DISCOUNTS, SALES_TAX_RATE, formatCatalogCharge, roundMoney } from "../../lib/invoice-pricing";
+import { BILLABLE_INVOICE_ITEMS, INVOICE_ADDITIONAL_CHARGE_OPTIONS, INVOICE_DISCOUNTS, SALES_TAX_RATE, formatCatalogCharge, roundMoney } from "../../lib/invoice-pricing";
 import { INVOICE_FILTER_COLORS, tabColorStyle } from "../../lib/shipment-colors";
 import { FERRY_PORT_LABELS, FERRY_PORT_ORDER } from "../../lib/shipping-rules";
 import { isInvoiceOnlyShipment } from "../../lib/shipment-eligibility";
@@ -91,26 +91,8 @@ const DEFAULT_STAFF_PERMISSIONS: StaffPermissions = {
   ferry_manifests: false,
 };
 
-const ADMIN_INVOICE_ADJUSTMENT_OPTIONS = [
-  "Discount",
-  "Customer credit",
-  "Storage fees (daily)",
-  "Handling fees",
-  "Fragile shipment ($25 per cubic foot)",
-  "Documentation fees",
-  "Insurance premium (2% of insurable value)",
-  "Forklift charge ($100)",
-  "Miscellaneous fee ($10)",
-  "Consolidation fee ($2.5)",
-  "Honduran imposed duty",
-];
-const MANUAL_INVOICE_CHARGE_OPTIONS = [
-  "Handling fees",
-  "Fragile shipment ($25 per cubic foot)",
-  "Forklift charge ($100)",
-  "Miscellaneous fee ($10)",
-  "Consolidation fee ($2.5)",
-] as const;
+const ADMIN_INVOICE_ADJUSTMENT_OPTIONS = ["Discount", "Customer credit"] as const;
+const MANUAL_INVOICE_CHARGE_OPTIONS = INVOICE_ADDITIONAL_CHARGE_OPTIONS;
 const PORTAL_EVENT_LABELS: Record<string, string> = {
   account_created: "Customer account created",
   portal_access_provisioned: "Portal access provisioned",
@@ -245,6 +227,7 @@ const WEB_TAB_LABELS: Record<string, string> = {
   operationsOverview: "Operations Overview",
   leads: "Leads",
   portal: "Portal Alerts",
+  invoiceSettings: "Invoice Settings",
 };
 
 const webTabVersion = (tab: string) => WEB_TAB_VERSIONS[tab] || WEB_ADMIN_VERSION;
@@ -274,7 +257,7 @@ const TRACK_STAGE_STYLES: Record<string, { color: string; background: string; bo
 const App = () => {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<
-    'personal' | 'clientes' | 'prepaid' | 'client360' | 'crm' | 'pedidos' | 'track' | 'incidencias' | 'facturas' | 'finanzas' | 'expenses' | 'leads' | 'portal' | 'ferry' | 'dispatches' | 'containers' | 'labels' | 'reports' | 'activityLogs' | 'updates' | 'scannerDevices' | 'operationsOverview'
+    'personal' | 'clientes' | 'prepaid' | 'client360' | 'crm' | 'pedidos' | 'track' | 'incidencias' | 'facturas' | 'finanzas' | 'expenses' | 'leads' | 'portal' | 'ferry' | 'dispatches' | 'containers' | 'labels' | 'reports' | 'activityLogs' | 'updates' | 'scannerDevices' | 'operationsOverview' | 'invoiceSettings'
   >('pedidos');
   const [reportsSubTab, setReportsSubTab] = useState<"mobile" | "exceptions">("mobile");
   const [incidenciaFiltro, setIncidenciaFiltro] = useState('');
@@ -492,6 +475,36 @@ const App = () => {
     }
   }, []);
 
+  const cargarInvoicePricingSettings = useCallback(async () => {
+    const { data: sessionData } = await supabase.auth.getSession();
+    const token = sessionData.session?.access_token;
+    if (!token) return;
+    const response = await fetch("/api/admin/invoice-pricing-settings", { headers: { Authorization: `Bearer ${token}` } });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || "Unable to load invoice pricing settings");
+    if (payload.settings) setInvoicePricingSettings(payload.settings as InvoicePricingSettings);
+  }, []);
+
+  const saveInvoicePricingSettings = async () => {
+    setInvoicePricingSettingsSaving(true);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const response = await fetch("/api/admin/invoice-pricing-settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${sessionData.session?.access_token || ""}` },
+        body: JSON.stringify(invoicePricingSettings),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || "Unable to save invoice pricing settings");
+      if (payload.settings) setInvoicePricingSettings(payload.settings as InvoicePricingSettings);
+      setAdminNotice("Invoice pricing settings saved. They apply to future and recalculated invoices.");
+    } catch (error) {
+      setAdminNotice(error instanceof Error ? error.message : "Unable to save invoice pricing settings");
+    } finally {
+      setInvoicePricingSettingsSaving(false);
+    }
+  };
+
   type InvoiceTab = 'sinAprobar' | 'aprobadas' | 'todas' | 'problemas' | 'enviadas' | 'pagadas';
   const [activeInvoiceTab, setActiveInvoiceTab] = useState<InvoiceTab>('sinAprobar');
 
@@ -529,6 +542,9 @@ const App = () => {
   const [manualInvoiceCustomDescription, setManualInvoiceCustomDescription] = useState("");
   const [manualInvoiceCustomQuantity, setManualInvoiceCustomQuantity] = useState("1");
   const [manualInvoiceCustomPrice, setManualInvoiceCustomPrice] = useState("");
+  type InvoicePricingSettings = { handling_fee_percent: number; business_cubic_foot_rate: number; prepaid_cubic_foot_rate: number; fragile_cubic_foot_rate: number; consolidation_fee: number; updated_at?: string | null };
+  const [invoicePricingSettings, setInvoicePricingSettings] = useState<InvoicePricingSettings>({ handling_fee_percent: 15, business_cubic_foot_rate: 18, prepaid_cubic_foot_rate: 18, fragile_cubic_foot_rate: 25, consolidation_fee: 2.5 });
+  const [invoicePricingSettingsSaving, setInvoicePricingSettingsSaving] = useState(false);
   const [manualInvoiceCustomLines, setManualInvoiceCustomLines] = useState<{ description: string; quantity: number; unitPrice: number }[]>([]);
 
   const facturasFiltradas = useMemo(() => {
@@ -2996,6 +3012,7 @@ const App = () => {
             <button className={`admin-sidebar-item admin-sidebar-item--admin ${activeTab === 'activityLogs' ? 'active' : ''}`} onClick={() => { setActiveTab('activityLogs'); void cargarStaffActionLogs(); }}><Bell /> Activity logs</button>
             <button className={`admin-sidebar-item admin-sidebar-item--admin ${activeTab === 'updates' ? 'active' : ''}`} onClick={() => setActiveTab('updates')}><History /> Updates</button>
             <button className={`admin-sidebar-item admin-sidebar-item--admin ${activeTab === 'scannerDevices' ? 'active' : ''}`} onClick={() => { setActiveTab('scannerDevices'); void cargarScannerSessions(); }}><Smartphone /> Scanner devices</button>
+            <button className={`admin-sidebar-item admin-sidebar-item--admin ${activeTab === 'invoiceSettings' ? 'active' : ''}`} onClick={() => { setActiveTab('invoiceSettings'); void cargarInvoicePricingSettings(); }}><Settings /> Invoice settings</button>
           </div>}
         </div>
       </aside>
@@ -3393,6 +3410,28 @@ const App = () => {
           </section>
 
           <p style={{ margin: 0, color: '#64748b', fontSize: '0.82rem' }}>This is a source-controlled release log. It is separate from customer portal announcements and does not change shipment, invoice, or Android release data.</p>
+        </div>}
+
+        {activeTab === 'invoiceSettings' && <div style={{ width: '100%', maxWidth: 760, display: 'grid', gap: '1rem' }}>
+          <div className="data-card" style={{ margin: 0 }}>
+            <h4 style={{ margin: 0, color: '#0f172a' }}>Global invoice pricing</h4>
+            <p style={{ margin: '0.4rem 0 1rem', color: '#64748b', fontSize: '0.86rem' }}>These defaults apply to new invoices and invoices recalculated from Check In. Existing saved invoice totals are not changed automatically.</p>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.8rem' }}>
+              {([
+                ['handling_fee_percent', 'Handling fee (%)'],
+                ['business_cubic_foot_rate', 'Business rate per cubic foot (USD)'],
+                ['prepaid_cubic_foot_rate', 'Prepaid / Developer rate per cubic foot (USD)'],
+                ['fragile_cubic_foot_rate', 'Fragile rate per cubic foot (USD)'],
+                ['consolidation_fee', 'Consolidation fee per package (USD)'],
+              ] as const).map(([key, label]) => <div className="pa-field" key={key}>
+                <label htmlFor={`invoice-setting-${key}`}>{label}</label>
+                <input id={`invoice-setting-${key}`} className="pa-input" type="number" min="0" step="0.01" value={invoicePricingSettings[key]} onChange={(event) => setInvoicePricingSettings((current) => ({ ...current, [key]: Number(event.target.value) }))} />
+              </div>)}
+            </div>
+            <div className="pa-modal-actions" style={{ marginTop: '1rem' }}>
+              <button type="button" className="pa-primary-btn" onClick={() => void saveInvoicePricingSettings()} disabled={invoicePricingSettingsSaving}>{invoicePricingSettingsSaving ? 'Saving…' : 'Save pricing settings'}</button>
+            </div>
+          </div>
         </div>}
 
         {activeTab === 'scannerDevices' && <div style={{ width: '100%' }}>
@@ -4384,14 +4423,19 @@ const App = () => {
               <label htmlFor="admin-invoice-charge-type">Adjustment type</label>
               <select id="admin-invoice-charge-type" className="pa-input" value={invoiceAddOnType} onChange={(event) => setInvoiceAddOnType(event.target.value)}>
                 <option value="">Select an adjustment</option>
-                {ADMIN_INVOICE_ADJUSTMENT_OPTIONS.map((option) => <option key={option} value={option}>{option}</option>)}
+                <optgroup label="Invoice adjustments">
+                  {ADMIN_INVOICE_ADJUSTMENT_OPTIONS.map((option) => <option key={option} value={option}>{option}</option>)}
+                </optgroup>
+                <optgroup label="Additional charges">
+                  {INVOICE_ADDITIONAL_CHARGE_OPTIONS.map((option) => <option key={option} value={option}>{option}</option>)}
+                </optgroup>
               </select>
             </div>
             {invoiceAddOnType === "Discount" ? <div className="pa-field">
               <label htmlFor="admin-invoice-discount-code">Available discount</label>
               <select id="admin-invoice-discount-code" className="pa-input" value={invoiceDiscountCode} onChange={(event) => setInvoiceDiscountCode(event.target.value as keyof typeof INVOICE_DISCOUNTS)}>
                 <option value="">Select a discount</option>
-                {Object.entries(INVOICE_DISCOUNTS).map(([code, discount]) => <option key={code} value={code}>{discount.label} — {Math.round(discount.rate * 100)}%</option>)}
+                {Object.entries(INVOICE_DISCOUNTS).filter(([, discount]) => !("hidden" in discount && discount.hidden)).map(([code, discount]) => <option key={code} value={code}>{discount.label}</option>)}
               </select>
             </div> : <div className="pa-field">
               <label htmlFor="admin-invoice-charge-amount">Amount</label>
@@ -4436,7 +4480,7 @@ const App = () => {
               <div style={{ fontWeight: 700, color: '#334155', fontSize: '0.85rem', marginBottom: '0.45rem' }}>Additional charges</div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.4rem 0.75rem' }}>
                 <p style={{ margin: '0 0 0.6rem', color: '#64748b', fontSize: '0.78rem' }}>Select only the fees that apply and enter an amount for each one.</p>
-                {['Storage fees (daily)', ...MANUAL_INVOICE_CHARGE_OPTIONS].filter((charge, index, options) => options.indexOf(charge) === index).map((charge) => { const selected = Object.prototype.hasOwnProperty.call(manualInvoiceForm.charges, charge); return <label key={charge} style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '0.45rem', alignItems: 'center', color: '#475569', fontSize: '0.84rem' }}><input type="checkbox" checked={selected} onChange={(event) => setManualInvoiceForm((previous) => { const charges = { ...previous.charges }; if (event.target.checked) charges[charge] = charges[charge] || ''; else delete charges[charge]; return { ...previous, charges }; })} /><span>{charge}<input aria-label={`${charge} amount`} type="number" min="0.01" step="0.01" placeholder="Amount" disabled={!selected} value={manualInvoiceForm.charges[charge] || ''} onChange={(event) => setManualInvoiceForm((previous) => ({ ...previous, charges: { ...previous.charges, [charge]: event.target.value } }))} style={{ display: 'block', width: '100%', boxSizing: 'border-box', marginTop: '0.3rem', padding: '0.45rem 0.55rem', border: '1px solid #e2e8f0', borderRadius: '0.5rem' }} /></span></label>; })}
+                {MANUAL_INVOICE_CHARGE_OPTIONS.map((charge) => { const selected = Object.prototype.hasOwnProperty.call(manualInvoiceForm.charges, charge); return <label key={charge} style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '0.45rem', alignItems: 'center', color: '#475569', fontSize: '0.84rem' }}><input type="checkbox" checked={selected} onChange={(event) => setManualInvoiceForm((previous) => { const charges = { ...previous.charges }; if (event.target.checked) charges[charge] = charges[charge] || ''; else delete charges[charge]; return { ...previous, charges }; })} /><span>{charge}<input aria-label={`${charge} amount`} type="number" min="0.01" step="0.01" placeholder="Amount" disabled={!selected} value={manualInvoiceForm.charges[charge] || ''} onChange={(event) => setManualInvoiceForm((previous) => ({ ...previous, charges: { ...previous.charges, [charge]: event.target.value } }))} style={{ display: 'block', width: '100%', boxSizing: 'border-box', marginTop: '0.3rem', padding: '0.45rem 0.55rem', border: '1px solid #e2e8f0', borderRadius: '0.5rem' }} /></span></label>; })}
               </div>
             </div>
             <div style={{ marginTop: '1rem', paddingTop: '0.85rem', borderTop: '1px solid #e2e8f0' }}>
@@ -4476,7 +4520,7 @@ const App = () => {
               </div>
               {manualInvoiceCustomLines.length > 0 && <div style={{ display: 'grid', gap: '0.35rem', marginTop: '0.6rem' }}>{manualInvoiceCustomLines.map((line, index) => <div key={`${line.description}-${index}`} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', padding: '0.45rem 0.6rem', borderRadius: '0.5rem', background: '#f8fafc', color: '#475569', fontSize: '0.82rem' }}><span>{line.description} × {line.quantity} — ${(line.quantity * line.unitPrice).toFixed(2)}</span><button type="button" className="pa-close-btn" style={{ fontSize: '1rem' }} onClick={() => setManualInvoiceCustomLines((previous) => previous.filter((_, candidateIndex) => candidateIndex !== index))} aria-label={`Remove ${line.description}`}>×</button></div>)}</div>}
             </div>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginTop: '0.9rem', color: '#475569', fontSize: '0.84rem' }}><input type="checkbox" checked={manualInvoiceForm.taxEnabled} onChange={(event) => setManualInvoiceForm((previous) => ({ ...previous, taxEnabled: event.target.checked }))} /> Apply 15% sales tax</label>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginTop: '0.9rem', color: '#475569', fontSize: '0.84rem' }}><input type="checkbox" checked={manualInvoiceForm.taxEnabled} onChange={(event) => setManualInvoiceForm((previous) => ({ ...previous, taxEnabled: event.target.checked }))} /> Apply handling fee (global default)</label>
             {manualInvoiceError && <p role="alert" style={{ margin: '0.9rem 0 0', color: '#b91c1c', fontSize: '0.84rem' }}>{manualInvoiceError}</p>}
             <div className="pa-modal-actions" style={{ marginTop: '1.1rem' }}>
               <button type="button" className="pa-secondary-btn" onClick={closeManualInvoice} disabled={manualInvoiceSaving}>Cancel</button>

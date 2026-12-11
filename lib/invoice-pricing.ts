@@ -18,12 +18,24 @@ export const INVOICE_DISCOUNTS = {
   customer_satisfaction_discount: { label: "Customer Satisfaction Discount (20%)", scope: "invoice", rate: 0.20 },
   donator_discount: { label: "Donator Discount (15%)", scope: "invoice", rate: 0.15 },
   air_freight_shipping_offset: { label: "Discount to Offset Shipping via Air Freight (10%)", scope: "shipping", rate: 0.10 },
-  air_freight_offset: { label: "Discount to Offset Air Freight (10%)", scope: "shipping", rate: 0.10 },
-  sap_air_cargo_offset: { label: "SAP Discount to Offset Air Cargo (10%)", scope: "shipping", rate: 0.10 },
-  teguc_airfare_offset: { label: "Teguc Discount to Offset Airfare (10%)", scope: "shipping", rate: 0.10 },
+  // Legacy duplicate retained so previously saved invoice lines remain recognizable;
+  // it is intentionally hidden from new invoice discount selections.
+  air_freight_offset: { label: "Discount to Offset Air Freight (10%)", scope: "shipping", rate: 0.10, hidden: true },
+  sap_air_cargo_offset: { label: "SAP Air Cargo Offset — San Pedro Sula (10%)", scope: "shipping", rate: 0.10, requiredPort: "san_pedro_sula" },
+  teguc_airfare_offset: { label: "Teguc Airfare Offset — Tegucigalpa (10%)", scope: "shipping", rate: 0.10, requiredPort: "tegucigalpa" },
 } as const;
 
 export type InvoiceDiscountCode = keyof typeof INVOICE_DISCOUNTS;
+
+// Operational charges are separate from invoice discounts and customer credits.
+export const INVOICE_ADDITIONAL_CHARGE_OPTIONS = [
+  "Storage fees (daily)",
+  "Documentation fees",
+  "Insurance premium (2% of insurable value)",
+  "Forklift charge ($100)",
+  "Miscellaneous fee ($10)",
+  "Honduran imposed duty",
+] as const;
 
 export type BillableInvoiceItem = {
   id: string;

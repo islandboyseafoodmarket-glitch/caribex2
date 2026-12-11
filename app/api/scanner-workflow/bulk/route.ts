@@ -3,6 +3,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { calculateWorkflowBilling, isBox } from "@/lib/workflow-billing";
 import { CHECK_IN_STAGE_QUERY, DATABASE_STATUS, IN_TRANSIT_STAGE_QUERY, RECEIVING_STAGE_QUERY } from "@/lib/shipping-rules";
 import { centralAmericaDateParts } from "@/lib/staff-date-format";
+import { getInvoicePricingSettings } from "@/lib/invoice-settings-server";
 
 export const dynamic = "force-dynamic";
 
@@ -120,6 +121,13 @@ export async function POST(request: Request) {
     }
     const ids = candidates.map((row) => row.id);
     if (!ids.length) return NextResponse.json({ ok: true, moved: 0, blocked: [] });
+    const pricing = await getInvoicePricingSettings(supabase);
+    const customerIds = Array.from(new Set(candidates.map((row) => row.numero_cliente_id).filter(Boolean)));
+    const { data: customers, error: customerError } = customerIds.length
+      ? await supabase.from("numero_cliente").select("id, tipo_cuenta, prepaid_rate_per_cubic_foot").in("id", customerIds)
+      : { data: [], error: null };
+    if (customerError) throw customerError;
+    const customerById = new Map((customers || []).map((customer) => [String(customer.id), customer]));
 
     const { data: checkins, error: checkinError } = await supabase
       .from("paquetes_checkin")
@@ -143,7 +151,14 @@ export async function POST(request: Request) {
       }
       const existingTotal = Number(row.billing_total);
       if (!Number.isFinite(existingTotal) || existingTotal <= 0) {
-        const billing = calculateWorkflowBilling({ ...row, ...checkin });
+        const customer = customerById.get(String(row.numero_cliente_id));
+        const billing = calculateWorkflowBilling({
+          ...row,
+          ...checkin,
+          tipo_cuenta: customer?.tipo_cuenta,
+          prepaid_rate_per_cubic_foot: customer?.prepaid_rate_per_cubic_foot,
+          pricing,
+        });
         if (!billing) {
           blocked.push({ id: row.id, tracking: row.tracking, reason: "Billing total could not be calculated" });
           continue;
