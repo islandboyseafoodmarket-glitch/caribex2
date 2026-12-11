@@ -14,6 +14,7 @@ export const FERRY_PORT = {
   GUANAJA: "guanaja",
   SAN_PEDRO_SULA: "san_pedro_sula",
   TEGUCIGALPA: "tegucigalpa",
+  TRUJILLO: "trujillo",
 } as const;
 
 export type FerryPort = (typeof FERRY_PORT)[keyof typeof FERRY_PORT];
@@ -22,6 +23,7 @@ export const FERRY_PORT_ORDER: FerryPort[] = [
   FERRY_PORT.LA_CEIBA,
   FERRY_PORT.UTILA,
   FERRY_PORT.GUANAJA,
+  FERRY_PORT.TRUJILLO,
   FERRY_PORT.SAN_PEDRO_SULA,
   FERRY_PORT.TEGUCIGALPA,
 ];
@@ -30,6 +32,7 @@ export const FERRY_PORT_LABELS: Record<FerryPort, string> = {
   [FERRY_PORT.LA_CEIBA]: "La Ceiba",
   [FERRY_PORT.UTILA]: "Utila",
   [FERRY_PORT.GUANAJA]: "Guanaja",
+  [FERRY_PORT.TRUJILLO]: "Trujillo",
   [FERRY_PORT.SAN_PEDRO_SULA]: "San Pedro Sula",
   [FERRY_PORT.TEGUCIGALPA]: "Tegucigalpa",
 };
@@ -60,6 +63,7 @@ export function normalizeFerryPort(value: unknown): FerryPort | null {
   if (port.includes("ceiba")) return FERRY_PORT.LA_CEIBA;
   if (port.includes("utila")) return FERRY_PORT.UTILA;
   if (port.includes("guanaja")) return FERRY_PORT.GUANAJA;
+  if (port.includes("trujillo")) return FERRY_PORT.TRUJILLO;
   return null;
 }
 

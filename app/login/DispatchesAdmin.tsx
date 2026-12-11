@@ -26,6 +26,7 @@ type Dispatch = {
 const routeLabel = (value: string) =>
   ({
     guanaja: "Guanaja",
+    trujillo: "Trujillo",
     san_pedro_sula: "San Pedro Sula",
     tegucigalpa: "Tegucigalpa",
     la_ceiba: "La Ceiba",

@@ -10,6 +10,7 @@ const PORT_COLORS: Record<FerryPort, { color: string; tint: string }> = {
   la_ceiba: { color: "#2563eb", tint: "#eff6ff" },
   utila: { color: "#dc2626", tint: "#fef2f2" },
   guanaja: { color: "#16a34a", tint: "#f0fdf4" },
+  trujillo: { color: "#0891b2", tint: "#ecfeff" },
   san_pedro_sula: { color: "#d97706", tint: "#fff7ed" },
   tegucigalpa: { color: "#7c3aed", tint: "#faf5ff" },
 };

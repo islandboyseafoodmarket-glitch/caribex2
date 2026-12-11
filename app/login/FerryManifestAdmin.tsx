@@ -31,6 +31,7 @@ const CARIBEX_WHATSAPP_NUMBER = "50489467476";
 const FERRY_LOCATIONS = [
   { value: "la_ceiba_utila", label: "La Ceiba + Utila" },
   { value: "guanaja", label: "Guanaja" },
+  { value: "trujillo", label: "Trujillo" },
   { value: "san_pedro_sula", label: "San Pedro Sula" },
   { value: "tegucigalpa", label: "Tegucigalpa" },
 ] as const;
