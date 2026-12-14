@@ -6,22 +6,8 @@ const ROLLBACK_APK_URL = "https://private-us-east-1.manuscdn.com/user_upload_by_
 export async function GET(request: Request) {
   const rollback = new URL(request.url).searchParams.get("rollback") === "1";
   // Legacy Android builds append download_attempt to this endpoint. Do not
-  // forward that parameter to the signed CDN URL. Proxy the APK bytes instead
-  // of redirecting: older Expo/Android download handlers can report a 307
-  // response as a file error instead of following it.
-  const upstream = await fetch(rollback ? ROLLBACK_APK_URL : LATEST_APK_URL, {
-    cache: "no-store",
-  });
-  if (!upstream.ok || !upstream.body) {
-    return NextResponse.json({ error: "APK download unavailable" }, { status: 502 });
-  }
-  return new Response(upstream.body, {
-    status: 200,
-    headers: {
-      "Cache-Control": "no-store, no-cache, must-revalidate",
-      "Content-Disposition": `attachment; filename="Caribex-Warehouse-Management-${rollback ? "1.2.76-rollback-code-1302" : "1.2.77"}.apk"`,
-      "Content-Length": upstream.headers.get("content-length") || "",
-      "Content-Type": "application/vnd.android.package-archive",
-    },
-  });
+  // forward that parameter to the signed CDN URL. Use 302 rather than 307:
+  // older Expo/Android download handlers reliably follow the conventional
+  // download redirect but can report a 307 response as a file error.
+  return NextResponse.redirect(rollback ? ROLLBACK_APK_URL : LATEST_APK_URL, 302);
 }
