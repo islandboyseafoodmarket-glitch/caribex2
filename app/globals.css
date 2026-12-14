@@ -3967,3 +3967,45 @@ main {
 @media (max-width: 1000px) { .caribex-crm-searchbar { grid-template-columns: 1fr 1fr; } .caribex-crm-searchbar small { grid-column: 1 / -1; padding: 0; } }
 @media (max-width: 760px) { .caribex-crm-layout { grid-template-columns: 1fr; } .caribex-crm-list { border-right: 0; border-bottom: 1px solid #dbe3ec; max-height: 230px; overflow-y: auto; } .caribex-crm-profile { align-items: flex-start; flex-wrap: wrap; } .caribex-crm-actions { width: 100%; margin-left: 0; } .caribex-crm-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 @media (max-width: 560px) { .caribex-crm-searchbar { grid-template-columns: 1fr; } .caribex-crm-searchbar small { grid-column: auto; } .caribex-crm-main { padding: 0 .65rem .75rem; } .caribex-crm-contact-grid, .caribex-crm-payment-summary { grid-template-columns: 1fr; } }
+
+
+/* Functional CRM contact, notes, follow-up, and audit-history panels. */
+.caribex-crm-feedback { display: flex; align-items: flex-start; gap: .5rem; margin: 0 0 .75rem; padding: .7rem .8rem; border: 1px solid; border-radius: .65rem; font-size: .8rem; }
+.caribex-crm-feedback svg { flex: 0 0 auto; margin-top: .05rem; }
+.caribex-crm-feedback.is-error { border-color: #fecaca; background: #fef2f2; color: #991b1b; }
+.caribex-crm-feedback.is-success { border-color: #bbf7d0; background: #f0fdf4; color: #166534; }
+.caribex-crm-loading { margin: 0 0 .75rem; color: #64748b; font-size: .8rem; }
+.caribex-crm-workspace { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: .8rem; align-items: start; }
+.caribex-crm-workspace > .caribex-crm-panel { min-width: 0; }
+.caribex-crm-history-panel { grid-column: 1 / -1; }
+.caribex-crm-form { display: grid; gap: .7rem; }
+.caribex-crm-form label { display: grid; gap: .3rem; color: #475569; font-size: .76rem; font-weight: 700; }
+.caribex-crm-form input, .caribex-crm-form textarea, .caribex-crm-form select, .caribex-crm-task-status select { box-sizing: border-box; width: 100%; min-width: 0; padding: .58rem .65rem; border: 1px solid #cbd5e1; border-radius: .55rem; background: #fff; color: #0f172a; font: inherit; font-weight: 500; }
+.caribex-crm-form textarea { resize: vertical; line-height: 1.45; }
+.caribex-crm-form-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .65rem; }
+.caribex-crm-form-actions { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
+.caribex-crm-form-actions small { color: #64748b; font-size: .7rem; }
+.caribex-crm-form-actions button, .caribex-crm-panel-heading button { display: inline-flex; align-items: center; justify-content: center; gap: .35rem; }
+.caribex-crm-form-actions button:disabled { opacity: .55; cursor: wait; }
+.caribex-crm-record-list { display: grid; gap: .55rem; margin-top: .8rem; }
+.caribex-crm-note, .caribex-crm-task { padding: .7rem .75rem; border: 1px solid #e2e8f0; border-radius: .65rem; background: #f8fafc; }
+.caribex-crm-note p, .caribex-crm-task p { margin: 0; color: #1e293b; font-size: .82rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.caribex-crm-note small { display: block; margin-top: .45rem; color: #64748b; font-size: .68rem; }
+.caribex-crm-task-top { display: flex; justify-content: space-between; align-items: flex-start; gap: .75rem; }
+.caribex-crm-task-top > div { min-width: 0; }
+.caribex-crm-task-top strong { display: block; color: #0f172a; font-size: .84rem; overflow-wrap: anywhere; }
+.caribex-crm-task-top small { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem; margin-top: .3rem; color: #64748b; font-size: .68rem; }
+.caribex-crm-task-status { display: grid; flex: 0 0 140px; gap: .25rem; color: #64748b; font-size: .66rem; font-weight: 700; }
+.caribex-crm-task p { margin-top: .55rem; color: #475569; }
+.caribex-crm-timeline { display: grid; gap: 0; }
+.caribex-crm-timeline-item { position: relative; display: grid; grid-template-columns: 16px minmax(0,1fr); gap: .55rem; padding: .2rem 0 .8rem; }
+.caribex-crm-timeline-item:not(:last-child)::before { position: absolute; top: 15px; bottom: 0; left: 6px; width: 2px; background: #e2e8f0; content: ""; }
+.caribex-crm-timeline-marker { position: relative; z-index: 1; width: 10px; height: 10px; margin: .18rem 0 0 2px; border: 2px solid #fff; border-radius: 50%; background: #64748b; box-shadow: 0 0 0 1px #cbd5e1; }
+.caribex-crm-timeline-marker.is-note { background: #2563eb; }
+.caribex-crm-timeline-marker.is-followup { background: #d97706; }
+.caribex-crm-timeline-marker.is-contact { background: #16a34a; }
+.caribex-crm-timeline-item strong { color: #1e293b; font-size: .78rem; }
+.caribex-crm-timeline-item p { margin: .15rem 0; color: #475569; font-size: .76rem; overflow-wrap: anywhere; }
+.caribex-crm-timeline-item small { color: #64748b; font-size: .67rem; }
+@media (max-width: 900px) { .caribex-crm-workspace { grid-template-columns: 1fr; } .caribex-crm-history-panel { grid-column: auto; } }
+@media (max-width: 560px) { .caribex-crm-form-grid { grid-template-columns: 1fr; } .caribex-crm-task-top { flex-direction: column; } .caribex-crm-task-status { width: 100%; flex-basis: auto; } }
