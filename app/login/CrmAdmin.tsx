@@ -1,9 +1,29 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { ContactRound, FileText, Mail, MapPin, MessageCircle, PackageOpen, Phone, Search, UserRound, WalletCards } from "lucide-react";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  ClipboardList,
+  Clock3,
+  ContactRound,
+  FileText,
+  Mail,
+  MapPin,
+  MessageCircle,
+  PackageOpen,
+  Pencil,
+  Phone,
+  Plus,
+  Save,
+  Search,
+  UserRound,
+  WalletCards,
+} from "lucide-react";
 import { formatPortName } from "../../lib/port-format";
 import { formatStaffDateTime } from "../../lib/staff-date-format";
+import { getLocalDateInputValue } from "../../lib/invoice-pricing";
+import { supabase } from "../../lib/supabaseClient";
 import type { PaymentBalance } from "./PaymentsAdmin";
 
 type Customer = {
@@ -51,11 +71,90 @@ type Invoice = {
 
 type CrmTab = "invoices" | "packages" | "payments" | "contact" | "notes" | "message";
 type Queue = "ONE" | "UNPAID" | "FOLLOW_UP";
+type FollowUpStatus = "OPEN" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+type FollowUpPriority = "LOW" | "NORMAL" | "HIGH";
+
+type CrmNote = {
+  id: string;
+  body: string;
+  created_by_name: string;
+  created_by_email: string | null;
+  created_at: string;
+};
+
+type CrmFollowUp = {
+  id: string;
+  title: string;
+  details: string;
+  due_date: string | null;
+  priority: FollowUpPriority;
+  status: FollowUpStatus;
+  created_by_name: string;
+  created_by_email: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+type CrmFollowUpEvent = {
+  id: string;
+  follow_up_id: string;
+  event_type: "CREATED" | "STATUS_CHANGED";
+  from_status: FollowUpStatus | null;
+  to_status: FollowUpStatus;
+  actor_name: string;
+  details: Record<string, unknown> | null;
+  created_at: string;
+};
+
+type ContactHistory = {
+  id: string;
+  actor_name: string | null;
+  action: string;
+  details: Record<string, unknown> | null;
+  created_at: string;
+};
+
+type OpenFollowUp = {
+  id: string;
+  customer_id: string;
+  title: string;
+  due_date: string | null;
+  priority: FollowUpPriority;
+  status: FollowUpStatus;
+};
+
+type ContactDraft = { nombre: string; email: string; telefono: string; puerto: string };
+
+const EMPTY_CONTACT: ContactDraft = { nombre: "", email: "", telefono: "", puerto: "" };
+const EMPTY_RECORDS = { notes: [] as CrmNote[], followups: [] as CrmFollowUp[], followupEvents: [] as CrmFollowUpEvent[], contactHistory: [] as ContactHistory[] };
+
+async function crmFetch(path: string, method = "GET", body?: Record<string, unknown>) {
+  const { data, error } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  if (error || !token) throw new Error("Your Admin session has expired. Sign in again and retry.");
+  const response = await fetch(path, {
+    method,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(body ? { "Content-Type": "application/json" } : {}),
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || "CRM request could not be completed");
+  return result;
+}
 
 function dateLabel(value: string | null | undefined) {
   if (!value) return "-";
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? "-" : formatStaffDateTime(date);
+}
+
+function dateOnlyLabel(value: string | null | undefined) {
+  if (!value) return "No due date";
+  const date = new Date(`${value}T12:00:00`);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 
 function money(value: number) {
@@ -66,24 +165,41 @@ function statusLabel(value: string | null | undefined) {
   return String(value || "Pending").replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
+function detailsObject(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+
 export default function CrmAdmin({
   clientes,
   pedidos,
   facturas,
   paymentBalances = {},
   onOpenShipmentDetails,
+  onCustomerUpdated,
 }: {
   clientes: Customer[];
   pedidos: Shipment[];
   facturas: Invoice[];
   paymentBalances?: Record<string, PaymentBalance>;
   onOpenShipmentDetails?: (id: string) => void;
+  onCustomerUpdated?: (customerId: string, contact: ContactDraft) => void;
 }) {
   const [customerSearch, setCustomerSearch] = useState("");
   const [invoiceSearch, setInvoiceSearch] = useState("");
   const [queue, setQueue] = useState<Queue>("ONE");
   const [selectedId, setSelectedId] = useState("");
   const [tab, setTab] = useState<CrmTab>("invoices");
+  const [records, setRecords] = useState(EMPTY_RECORDS);
+  const [openFollowUps, setOpenFollowUps] = useState<OpenFollowUp[]>([]);
+  const [crmLoading, setCrmLoading] = useState(false);
+  const [crmError, setCrmError] = useState<string | null>(null);
+  const [crmNotice, setCrmNotice] = useState<string | null>(null);
+  const [crmBusy, setCrmBusy] = useState(false);
+  const [refreshSequence, setRefreshSequence] = useState(0);
+  const [contactEditing, setContactEditing] = useState(false);
+  const [contactDraft, setContactDraft] = useState<ContactDraft>(EMPTY_CONTACT);
+  const [noteDraft, setNoteDraft] = useState("");
+  const [taskDraft, setTaskDraft] = useState({ title: "", details: "", due_date: getLocalDateInputValue(), priority: "NORMAL" as FollowUpPriority });
 
   const invoiceBalance = (invoice: Invoice) => {
     const ledger = paymentBalances[invoice.id];
@@ -112,6 +228,7 @@ export default function CrmAdmin({
     return map;
   }, [pedidos]);
 
+  const customersWithFollowUps = useMemo(() => new Set(openFollowUps.map((task) => task.customer_id)), [openFollowUps]);
   const filteredCustomers = useMemo(() => {
     const customerTerm = customerSearch.trim().toLowerCase();
     const invoiceTerm = invoiceSearch.trim().toLowerCase();
@@ -122,11 +239,11 @@ export default function CrmAdmin({
         .filter(Boolean).some((value) => String(value).toLowerCase().includes(customerTerm)) || packages.some((item) => item.tracking.toLowerCase().includes(customerTerm));
       const invoiceMatch = !invoiceTerm || invoices.some((invoice) => String(invoice.invoice_number || "").toLowerCase().includes(invoiceTerm));
       const unpaid = invoices.some((invoice) => invoiceBalance(invoice).balance > 0);
-      const followUp = unpaid || packages.some((item) => item.problema || String(item.estado || "").toLowerCase().includes("descargado"));
+      const followUp = unpaid || customersWithFollowUps.has(customer.id) || packages.some((item) => item.problema || String(item.estado || "").toLowerCase().includes("descargado"));
       const queueMatch = queue === "ONE" || (queue === "UNPAID" && unpaid) || (queue === "FOLLOW_UP" && followUp);
       return customerMatch && invoiceMatch && queueMatch;
     });
-  }, [clientes, customerSearch, invoiceSearch, invoicesByCustomer, packagesByCustomer, queue, paymentBalances]);
+  }, [clientes, customerSearch, invoiceSearch, invoicesByCustomer, packagesByCustomer, queue, paymentBalances, customersWithFollowUps]);
 
   const selected = clientes.find((customer) => customer.id === selectedId) || filteredCustomers[0] || null;
   const selectedInvoices = selected ? invoicesByCustomer.get(selected.id) || [] : [];
@@ -137,17 +254,191 @@ export default function CrmAdmin({
   }, { invoiced: 0, paid: 0, owed: 0 });
   const unpaidCount = selectedInvoices.filter((invoice) => invoiceBalance(invoice).balance > 0).length;
   const waitingPickup = selectedPackages.filter((item) => /descargado|unloaded|ready/i.test(String(item.estado || ""))).length;
+  const customersNeedingFollowUp = clientes.filter((customer) => {
+    const unpaid = (invoicesByCustomer.get(customer.id) || []).some((invoice) => invoiceBalance(invoice).balance > 0);
+    const problem = (packagesByCustomer.get(customer.id) || []).some((item) => item.problema || String(item.estado || "").toLowerCase().includes("descargado"));
+    return unpaid || problem || customersWithFollowUps.has(customer.id);
+  }).length;
+
+  useEffect(() => {
+    let active = true;
+    void crmFetch("/api/admin/crm?view=open_followups")
+      .then((payload) => { if (active) setOpenFollowUps(Array.isArray(payload.followups) ? payload.followups : []); })
+      .catch(() => { if (active) setOpenFollowUps([]); });
+    return () => { active = false; };
+  }, [refreshSequence]);
+
+  useEffect(() => {
+    setContactDraft(selected ? { nombre: selected.nombre || "", email: selected.email || "", telefono: selected.telefono || "", puerto: selected.puerto || "" } : EMPTY_CONTACT);
+    setContactEditing(false);
+  }, [selected?.id, selected?.nombre, selected?.email, selected?.telefono, selected?.puerto]);
+
+  useEffect(() => {
+    if (!selected?.id) {
+      setRecords(EMPTY_RECORDS);
+      setCrmLoading(false);
+      return;
+    }
+    let active = true;
+    setCrmLoading(true);
+    setCrmError(null);
+    setCrmNotice(null);
+    setNoteDraft("");
+    setTaskDraft({ title: "", details: "", due_date: getLocalDateInputValue(), priority: "NORMAL" });
+    void crmFetch(`/api/admin/crm?customer_id=${encodeURIComponent(selected.id)}`)
+      .then((payload) => {
+        if (!active) return;
+        setRecords({
+          notes: Array.isArray(payload.notes) ? payload.notes : [],
+          followups: Array.isArray(payload.followups) ? payload.followups : [],
+          followupEvents: Array.isArray(payload.followupEvents) ? payload.followupEvents : [],
+          contactHistory: Array.isArray(payload.contactHistory) ? payload.contactHistory : [],
+        });
+      })
+      .catch((error) => {
+        if (!active) return;
+        setRecords(EMPTY_RECORDS);
+        setCrmError(error instanceof Error ? error.message : "CRM history could not be loaded");
+      })
+      .finally(() => { if (active) setCrmLoading(false); });
+    return () => { active = false; };
+  }, [selected?.id, refreshSequence]);
 
   const selectCustomer = (id: string) => {
     setSelectedId(id);
     setTab("invoices");
+    setCrmError(null);
+    setCrmNotice(null);
   };
+
+  const submitContact = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!selected) return;
+    setCrmBusy(true);
+    setCrmError(null);
+    setCrmNotice(null);
+    try {
+      const payload = await crmFetch("/api/admin/crm", "PATCH", {
+        action: "update_contact",
+        customer_id: selected.id,
+        contact: contactDraft,
+      });
+      const updated: ContactDraft = {
+        nombre: payload.customer?.nombre || contactDraft.nombre,
+        email: payload.customer?.email || "",
+        telefono: payload.customer?.telefono || "",
+        puerto: payload.customer?.puerto || "",
+      };
+      onCustomerUpdated?.(selected.id, updated);
+      setContactDraft(updated);
+      setContactEditing(false);
+      setCrmNotice("Contact details saved and added to Admin activity history.");
+      setRefreshSequence((value) => value + 1);
+    } catch (error) {
+      setCrmError(error instanceof Error ? error.message : "Contact details could not be saved");
+    } finally {
+      setCrmBusy(false);
+    }
+  };
+
+  const submitNote = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!selected || !noteDraft.trim()) return;
+    setCrmBusy(true);
+    setCrmError(null);
+    setCrmNotice(null);
+    try {
+      await crmFetch("/api/admin/crm", "POST", { action: "add_note", customer_id: selected.id, body: noteDraft.trim() });
+      setNoteDraft("");
+      setCrmNotice("CRM note added. Notes are kept as an append-only customer history.");
+      setRefreshSequence((value) => value + 1);
+    } catch (error) {
+      setCrmError(error instanceof Error ? error.message : "Note could not be saved");
+    } finally {
+      setCrmBusy(false);
+    }
+  };
+
+  const submitFollowUp = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!selected) return;
+    setCrmBusy(true);
+    setCrmError(null);
+    setCrmNotice(null);
+    try {
+      await crmFetch("/api/admin/crm", "POST", {
+        action: "create_followup",
+        customer_id: selected.id,
+        title: taskDraft.title.trim(),
+        details: taskDraft.details.trim(),
+        due_date: taskDraft.due_date || null,
+        priority: taskDraft.priority,
+      });
+      setTaskDraft({ title: "", details: "", due_date: getLocalDateInputValue(), priority: "NORMAL" });
+      setCrmNotice("Follow-up task created and recorded in history.");
+      setRefreshSequence((value) => value + 1);
+    } catch (error) {
+      setCrmError(error instanceof Error ? error.message : "Follow-up task could not be created");
+    } finally {
+      setCrmBusy(false);
+    }
+  };
+
+  const changeFollowUpStatus = async (followUpId: string, status: FollowUpStatus) => {
+    if (!selected) return;
+    setCrmBusy(true);
+    setCrmError(null);
+    setCrmNotice(null);
+    try {
+      await crmFetch("/api/admin/crm", "PATCH", { action: "update_followup_status", follow_up_id: followUpId, status });
+      setCrmNotice("Task status updated and recorded in follow-up history.");
+      setRefreshSequence((value) => value + 1);
+    } catch (error) {
+      setCrmError(error instanceof Error ? error.message : "Follow-up status could not be updated");
+    } finally {
+      setCrmBusy(false);
+    }
+  };
+
+  const activity = useMemo(() => {
+    const taskById = new Map(records.followups.map((task) => [task.id, task]));
+    const items = [
+      ...records.notes.map((note) => ({ id: `note-${note.id}`, kind: "note" as const, title: "Customer note added", text: note.body, actor: note.created_by_name, createdAt: note.created_at })),
+      ...records.followupEvents.map((item) => {
+        const task = taskById.get(item.follow_up_id);
+        const details = detailsObject(item.details);
+        return {
+          id: `task-${item.id}`,
+          kind: "followup" as const,
+          title: item.event_type === "CREATED" ? "Follow-up task created" : `Follow-up marked ${statusLabel(item.to_status).toLowerCase()}`,
+          text: task?.title || String(details.title || "Follow-up task"),
+          actor: item.actor_name,
+          createdAt: item.created_at,
+        };
+      }),
+      ...records.contactHistory.map((item) => {
+        const details = detailsObject(item.details);
+        const fields = Array.isArray(details.changed_fields) ? details.changed_fields.map(String).join(", ") : "contact details";
+        return { id: `contact-${item.id}`, kind: "contact" as const, title: "Contact details updated", text: `Changed: ${fields}`, actor: item.actor_name || "Admin", createdAt: item.created_at };
+      }),
+    ];
+    return items.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }, [records]);
+
+  const tabOptions = [
+    ["invoices", "Invoices", FileText],
+    ["packages", "Packages", PackageOpen],
+    ["payments", "Payments", WalletCards],
+    ["contact", "Contact details", ContactRound],
+    ["notes", "Notes & follow-ups", ClipboardList],
+    ["message", "Send a message", MessageCircle],
+  ] as const;
 
   return <section className="caribex-crm" aria-label="Customer relationship management">
     <div className="caribex-crm-queuebar">
       <button type="button" className={queue === "ONE" ? "is-active" : ""} onClick={() => setQueue("ONE")}>One customer</button>
       <button type="button" className={queue === "UNPAID" ? "is-active" : ""} onClick={() => setQueue("UNPAID")}>Unpaid invoices <span>{facturas.filter((invoice) => invoiceBalance(invoice).balance > 0).length}</span></button>
-      <button type="button" className={queue === "FOLLOW_UP" ? "is-active" : ""} onClick={() => setQueue("FOLLOW_UP")}>Follow-ups <span>{clientes.filter((customer) => (invoicesByCustomer.get(customer.id) || []).some((invoice) => invoiceBalance(invoice).balance > 0)).length}</span></button>
+      <button type="button" className={queue === "FOLLOW_UP" ? "is-active" : ""} onClick={() => setQueue("FOLLOW_UP")}>Follow-ups <span>{customersNeedingFollowUp}</span></button>
     </div>
 
     <div className="caribex-crm-searchbar">
@@ -165,15 +456,30 @@ export default function CrmAdmin({
 
       {!selected ? <div className="caribex-crm-empty caribex-crm-empty-main"><ContactRound size={30} /><p>Select a customer to view the CRM profile.</p></div> : <main className="caribex-crm-main">
         <div className="caribex-crm-profile"><div className="caribex-crm-profile-icon"><UserRound size={28} /></div><div><h3>{selected.nombre} <span>#{selected.numero_cliente}</span></h3><p><MapPin size={14} /> {formatPortName(selected.puerto, "Location not recorded")}</p><p><Mail size={14} /> {selected.email || "No email"} · <Phone size={14} /> {selected.telefono || "No phone"}</p></div><div className="caribex-crm-actions"><button type="button" className="pa-secondary-btn" onClick={() => setTab("notes")}>Add note</button>{selected.email && <a className="pa-secondary-btn" href={`mailto:${selected.email}`}>Email</a>}{selected.telefono && <a className="pa-secondary-btn" href={`https://wa.me/${selected.telefono.replace(/\D/g, "")}`} target="_blank" rel="noreferrer">WhatsApp</a>}</div></div>
-        <div className="caribex-crm-metrics"><div><small>Owes now</small><strong className={totals.owed > 0 ? "is-alert" : ""}>{money(totals.owed)}</strong><span>{unpaidCount} unpaid invoice{unpaidCount === 1 ? "" : "s"}</span></div><div><small>Packages</small><strong>{selectedPackages.length}</strong><span>{waitingPickup} waiting for pickup</span></div><div><small>Invoices</small><strong>{selectedInvoices.length}</strong><span>Invoiced {money(totals.invoiced)}</span></div><div><small>Paid</small><strong>{money(totals.paid)}</strong><span>Verified ledger total</span></div></div>
-        <div className="caribex-crm-tabs" role="tablist" aria-label="Customer CRM sections">{([ ["invoices", "Invoices", FileText], ["packages", "Packages", PackageOpen], ["payments", "Payments", WalletCards], ["contact", "Contact details", ContactRound], ["notes", "Notes", FileText], ["message", "Send a message", MessageCircle] ] as const).map(([key, label, Icon]) => <button type="button" role="tab" aria-selected={tab === key} className={tab === key ? "is-active" : ""} key={key} onClick={() => setTab(key)}><Icon size={15} /> {label}{key === "invoices" && unpaidCount > 0 ? ` (${unpaidCount} unpaid)` : ""}</button>)}</div>
+        <div className="caribex-crm-metrics"><div><small>Owes now</small><strong className={totals.owed > 0 ? "is-alert" : ""}>{money(totals.owed)}</strong><span>{unpaidCount} unpaid invoice{unpaidCount === 1 ? "" : "s"}</span></div><div><small>Packages</small><strong>{selectedPackages.length}</strong><span>{waitingPickup} waiting for pickup</span></div><div><small>Invoices</small><strong>{selectedInvoices.length}</strong><span>Invoiced {money(totals.invoiced)}</span></div><div><small>Open follow-ups</small><strong>{openFollowUps.filter((task) => task.customer_id === selected.id).length}</strong><span>Paid {money(totals.paid)}</span></div></div>
+        <div className="caribex-crm-tabs" role="tablist" aria-label="Customer CRM sections">{tabOptions.map(([key, label, Icon]) => <button type="button" role="tab" aria-selected={tab === key} className={tab === key ? "is-active" : ""} key={key} onClick={() => setTab(key)}><Icon size={15} /> {label}{key === "invoices" && unpaidCount > 0 ? ` (${unpaidCount} unpaid)` : ""}</button>)}</div>
+
+        {crmError && <div className="caribex-crm-feedback is-error" role="alert"><AlertCircle size={16} /> {crmError}</div>}
+        {crmNotice && <div className="caribex-crm-feedback is-success" role="status"><CheckCircle2 size={16} /> {crmNotice}</div>}
+        {crmLoading && <div className="caribex-crm-loading" role="status">Loading customer CRM history…</div>}
 
         {tab === "invoices" && <div className="caribex-crm-panel"><div className="caribex-crm-panel-heading"><div><h4>Invoices for {selected.nombre}</h4><p>Invoice number is the primary reference, as in the existing billing workflow.</p></div><span>{selectedInvoices.length} total</span></div><div className="caribex-crm-table-wrap"><table className="caribex-crm-table"><thead><tr><th>Invoice number</th><th>Container / shipment</th><th>Total</th><th>Paid</th><th>Owed</th><th>Emailed</th><th>Approval</th></tr></thead><tbody>{selectedInvoices.map((invoice) => { const balance = invoiceBalance(invoice); return <tr key={invoice.id}><td><button type="button" className="caribex-crm-link" onClick={() => onOpenShipmentDetails?.(invoice.id)}>{invoice.invoice_number || `Shipment ${invoice.tracking}`}</button></td><td>{invoice.tracking}</td><td>{money(balance.total)}</td><td>{money(balance.paid)}</td><td className={balance.balance > 0 ? "is-alert" : ""}>{money(balance.balance)}</td><td>{invoice.invoice_sent_at ? dateLabel(invoice.invoice_sent_at) : "No"}</td><td><span className={`caribex-crm-status ${String(invoice.approval_status || "").toUpperCase() === "APPROVED" ? "is-approved" : ""}`}>{statusLabel(invoice.approval_status)}</span></td></tr>; })}</tbody></table></div>{selectedInvoices.length === 0 && <p className="caribex-crm-empty">No invoices are associated with this customer.</p>}</div>}
+
         {tab === "packages" && <div className="caribex-crm-panel"><div className="caribex-crm-panel-heading"><div><h4>Packages</h4><p>Open the existing shipment-detail view for operational actions.</p></div><span>{selectedPackages.length} total</span></div><div className="caribex-crm-table-wrap"><table className="caribex-crm-table"><thead><tr><th>Tracking</th><th>Status</th><th>Carrier</th><th>Type</th><th>Recorded</th><th>Issue</th></tr></thead><tbody>{selectedPackages.map((shipment) => <tr key={shipment.id}><td><button type="button" className="caribex-crm-link" onClick={() => onOpenShipmentDetails?.(shipment.id)}>{shipment.tracking}</button></td><td>{shipment.estado || "-"}</td><td>{shipment.carrier || "-"}</td><td>{shipment.tipo_paquete || "-"}</td><td>{dateLabel(shipment.hora_fecha)}</td><td>{shipment.problema ? <span className="caribex-crm-status is-alert">Review needed</span> : "-"}</td></tr>)}</tbody></table></div>{selectedPackages.length === 0 && <p className="caribex-crm-empty">No packages are associated with this customer.</p>}</div>}
-        {tab === "payments" && <div className="caribex-crm-panel"><div className="caribex-crm-panel-heading"><div><h4>Payments</h4><p>Verified payment totals from the existing ledger.</p></div><span>{money(totals.paid)} paid</span></div><div className="caribex-crm-payment-summary"><div><small>Invoiced</small><strong>{money(totals.invoiced)}</strong></div><div><small>Paid</small><strong>{money(totals.paid)}</strong></div><div><small>Outstanding</small><strong className={totals.owed > 0 ? "is-alert" : ""}>{money(totals.owed)}</strong></div></div><p className="caribex-crm-readonly-note">Payment recording remains in the protected Payments workflow. This CRM view does not change payment or invoice records.</p></div>}
-        {tab === "contact" && <div className="caribex-crm-panel"><div className="caribex-crm-panel-heading"><div><h4>Contact details</h4><p>Read-only in Phase 1; customer editing remains in the existing Admin workflow.</p></div></div><dl className="caribex-crm-contact-grid"><div><dt>Customer</dt><dd>{selected.nombre}</dd></div><div><dt>Account number</dt><dd>#{selected.numero_cliente}</dd></div><div><dt>Email</dt><dd>{selected.email || "Not provided"}</dd></div><div><dt>Phone</dt><dd>{selected.telefono || "Not provided"}</dd></div><div><dt>Location</dt><dd>{formatPortName(selected.puerto, "Not recorded")}</dd></div><div><dt>Account type</dt><dd>{selected.tipo_cuenta || "Personal"}</dd></div><div><dt>Portal access</dt><dd>{selected.auth_user_id ? "Provisioned" : "Not provisioned"}</dd></div><div><dt>Customer since</dt><dd>{dateLabel(selected.creado_en)}</dd></div></dl></div>}
-        {tab === "notes" && <div className="caribex-crm-panel"><div className="caribex-crm-panel-heading"><div><h4>Notes</h4><p>CRM notes will be added in Phase 2 with a separate audit-safe table.</p></div></div><div className="caribex-crm-placeholder"><FileText size={24} /><strong>No CRM notes yet</strong><span>This first phase intentionally does not write notes into shipment or billing records.</span></div></div>}
-        {tab === "message" && <div className="caribex-crm-panel"><div className="caribex-crm-panel-heading"><div><h4>Send a message</h4><p>Message templates and delivery history will be added after the read-only CRM layout is approved.</p></div></div><div className="caribex-crm-placeholder"><MessageCircle size={24} /><strong>Messaging is not enabled yet</strong><span>{selected.email ? `The customer email is ${selected.email}.` : "This customer has no email address on file."} No message has been sent.</span></div></div>}
+
+        {tab === "payments" && <div className="caribex-crm-panel"><div className="caribex-crm-panel-heading"><div><h4>Payments</h4><p>Verified payment totals from the existing ledger.</p></div><span>{money(totals.paid)} paid</span></div><div className="caribex-crm-payment-summary"><div><small>Invoiced</small><strong>{money(totals.invoiced)}</strong></div><div><small>Paid</small><strong>{money(totals.paid)}</strong></div><div><small>Outstanding</small><strong className={totals.owed > 0 ? "is-alert" : ""}>{money(totals.owed)}</strong></div></div><p className="caribex-crm-readonly-note">Payment recording remains in the protected Payments workflow. CRM does not change payment or invoice records.</p></div>}
+
+        {tab === "contact" && <div className="caribex-crm-panel"><div className="caribex-crm-panel-heading"><div><h4>Contact details</h4><p>Contact fields only. Account number, portal access, and billing settings are not editable here.</p></div>{!contactEditing && <button type="button" className="pa-secondary-btn" onClick={() => setContactEditing(true)}><Pencil size={14} /> Edit contact</button>}</div>{contactEditing ? <form className="caribex-crm-form" onSubmit={submitContact}><div className="caribex-crm-form-grid"><label>Customer name<input required maxLength={160} autoComplete="name" value={contactDraft.nombre} onChange={(event) => setContactDraft((current) => ({ ...current, nombre: event.target.value }))} /></label><label>Email<input type="email" maxLength={254} autoComplete="email" value={contactDraft.email} onChange={(event) => setContactDraft((current) => ({ ...current, email: event.target.value }))} /></label><label>Phone<input type="tel" maxLength={60} autoComplete="tel" value={contactDraft.telefono} onChange={(event) => setContactDraft((current) => ({ ...current, telefono: event.target.value }))} /></label><label>Location / port<input maxLength={120} value={contactDraft.puerto} onChange={(event) => setContactDraft((current) => ({ ...current, puerto: event.target.value }))} /></label></div><div className="caribex-crm-form-actions"><button type="button" className="pa-secondary-btn" onClick={() => { setContactDraft({ nombre: selected.nombre || "", email: selected.email || "", telefono: selected.telefono || "", puerto: selected.puerto || "" }); setContactEditing(false); }}>Cancel</button><button type="submit" className="pa-primary-btn" disabled={crmBusy}><Save size={15} /> {crmBusy ? "Saving…" : "Save contact"}</button></div></form> : <dl className="caribex-crm-contact-grid"><div><dt>Customer</dt><dd>{selected.nombre}</dd></div><div><dt>Account number</dt><dd>#{selected.numero_cliente}</dd></div><div><dt>Email</dt><dd>{selected.email || "Not provided"}</dd></div><div><dt>Phone</dt><dd>{selected.telefono || "Not provided"}</dd></div><div><dt>Location</dt><dd>{formatPortName(selected.puerto, "Not recorded")}</dd></div><div><dt>Account type</dt><dd>{selected.tipo_cuenta || "Personal"}</dd></div><div><dt>Portal access</dt><dd>{selected.auth_user_id ? "Provisioned" : "Not provisioned"}</dd></div><div><dt>Customer since</dt><dd>{dateLabel(selected.creado_en)}</dd></div></dl>}</div>}
+
+        {tab === "notes" && <div className="caribex-crm-workspace">
+          <section className="caribex-crm-panel"><div className="caribex-crm-panel-heading"><div><h4>Customer notes</h4><p>Private Admin CRM history, separate from shipment and invoice notes. Saved notes cannot be edited or deleted.</p></div><span>{records.notes.length} notes</span></div><form className="caribex-crm-form" onSubmit={submitNote}><label>New note<textarea required maxLength={5000} rows={3} value={noteDraft} onChange={(event) => setNoteDraft(event.target.value)} placeholder="Record a customer preference, conversation, or context for the next contact…" /></label><div className="caribex-crm-form-actions"><small>{noteDraft.trim().length}/5,000 characters</small><button type="submit" className="pa-primary-btn" disabled={crmBusy || !noteDraft.trim()}><Plus size={15} /> {crmBusy ? "Saving…" : "Add note"}</button></div></form><div className="caribex-crm-record-list">{records.notes.map((note) => <article className="caribex-crm-note" key={note.id}><p>{note.body}</p><small>{note.created_by_name} · {dateLabel(note.created_at)}{note.created_by_email ? ` · ${note.created_by_email}` : ""}</small></article>)}{!crmLoading && records.notes.length === 0 && <p className="caribex-crm-empty">No CRM notes yet.</p>}</div></section>
+
+          <section className="caribex-crm-panel"><div className="caribex-crm-panel-heading"><div><h4>Follow-up tasks</h4><p>Create a dated action and update its status; every change is retained in the task history.</p></div><span>{records.followups.filter((task) => task.status === "OPEN" || task.status === "IN_PROGRESS").length} open</span></div><form className="caribex-crm-form" onSubmit={submitFollowUp}><label>Task title<input required minLength={2} maxLength={160} value={taskDraft.title} onChange={(event) => setTaskDraft((current) => ({ ...current, title: event.target.value }))} placeholder="Call to confirm delivery window" /></label><label>Details<textarea maxLength={5000} rows={2} value={taskDraft.details} onChange={(event) => setTaskDraft((current) => ({ ...current, details: event.target.value }))} placeholder="Optional context or next action" /></label><div className="caribex-crm-form-grid"><label>Due date<input type="date" value={taskDraft.due_date} onChange={(event) => setTaskDraft((current) => ({ ...current, due_date: event.target.value }))} /></label><label>Priority<select value={taskDraft.priority} onChange={(event) => setTaskDraft((current) => ({ ...current, priority: event.target.value as FollowUpPriority }))}><option value="LOW">Low</option><option value="NORMAL">Normal</option><option value="HIGH">High</option></select></label></div><div className="caribex-crm-form-actions"><span /><button type="submit" className="pa-primary-btn" disabled={crmBusy || taskDraft.title.trim().length < 2}><Plus size={15} /> {crmBusy ? "Saving…" : "Create follow-up"}</button></div></form><div className="caribex-crm-record-list">{records.followups.map((task) => <article className="caribex-crm-task" key={task.id}><div className="caribex-crm-task-top"><div><strong>{task.title}</strong><small><Clock3 size={12} /> Due {dateOnlyLabel(task.due_date)} · {statusLabel(task.priority)} priority · Created by {task.created_by_name}</small></div><label className="caribex-crm-task-status">Status<select value={task.status} disabled={crmBusy} onChange={(event) => void changeFollowUpStatus(task.id, event.target.value as FollowUpStatus)}><option value="OPEN">Open</option><option value="IN_PROGRESS">In progress</option><option value="COMPLETED">Completed</option><option value="CANCELLED">Cancelled</option></select></label></div>{task.details && <p>{task.details}</p>}</article>)}{!crmLoading && records.followups.length === 0 && <p className="caribex-crm-empty">No follow-up tasks yet.</p>}</div></section>
+
+          <section className="caribex-crm-panel caribex-crm-history-panel"><div className="caribex-crm-panel-heading"><div><h4>Customer activity history</h4><p>Contact edits, notes, and follow-up task events.</p></div><span>{activity.length} events</span></div><div className="caribex-crm-timeline">{activity.map((item) => <article className="caribex-crm-timeline-item" key={item.id}><span className={`caribex-crm-timeline-marker is-${item.kind}`} /> <div><strong>{item.title}</strong><p>{item.text}</p><small>{item.actor} · {dateLabel(item.createdAt)}</small></div></article>)}{!crmLoading && activity.length === 0 && <p className="caribex-crm-empty">No CRM activity recorded yet.</p>}</div></section>
+        </div>}
+
+        {tab === "message" && <div className="caribex-crm-panel"><div className="caribex-crm-panel-heading"><div><h4>Send a message</h4><p>Messaging and delivery history are not part of this CRM implementation.</p></div></div><div className="caribex-crm-placeholder"><MessageCircle size={24} /><strong>Messaging is not enabled</strong><span>{selected.email ? `The customer email is ${selected.email}.` : "This customer has no email address on file."} No message has been sent.</span></div></div>}
       </main>}
     </div>
   </section>;
