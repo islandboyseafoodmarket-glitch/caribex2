@@ -26,13 +26,14 @@ export async function GET() {
   return NextResponse.json(
     {
       app: "Caribex Warehouse Management",
-      version: "1.2.76",
-      version_code: 1300,
-      apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/ibsojLuDSSaGHOXH.apk",
-      filename: "Caribex-Warehouse-Management-1.2.76-1300-release.apk",
-      apk_sha256: "0429c3e035cf6c8aa980f661018bb887f533d355fd1ee44eb48c67289c61e508",
+      version: "1.2.77",
+      version_code: 1301,
+      apk_url: "https://private-us-east-1.manuscdn.com/user_upload_by_module/session_file/310519663449196187/DOlOUYbokDYXkYlY.apk",
+      filename: "Caribex-Warehouse-Management-1.2.77-1301-release.apk",
+      apk_sha256: "ab8bbdd0ec99363e29f4f24ffee0a24c337c1ff65a4804d0b7db2a99282802f2",
       release_notes: releaseNotes,
       release_history: [
+        { version: "1.2.77", version_code: 1301, apk_url: "https://private-us-east-1.manuscdn.com/user_upload_by_module/session_file/310519663449196187/DOlOUYbokDYXkYlY.apk", apk_sha256: "ab8bbdd0ec99363e29f4f24ffee0a24c337c1ff65a4804d0b7db2a99282802f2", release_notes: releaseNotes },
         { version: "1.2.76", version_code: 1300, apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/ibsojLuDSSaGHOXH.apk", apk_sha256: "0429c3e035cf6c8aa980f661018bb887f533d355fd1ee44eb48c67289c61e508", release_notes: releaseNotes },
         { version: "1.2.75", version_code: 1299, apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/RudwIbUgIMypyfaX.apk", apk_sha256: "5bbf0d703922e627fe38925825dc3ab681033e264e8da7332c994216a2717ab0", release_notes: releaseNotes },
         { version: "1.2.74", version_code: 1298, apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/IWnqkyMkyQrTydfN.apk", apk_sha256: "4f26990f112db6b55978df481d0486d60220f68163151dc054929ff70ce55237", release_notes: releaseNotes },
