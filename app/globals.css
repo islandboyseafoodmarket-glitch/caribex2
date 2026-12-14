@@ -4013,3 +4013,32 @@ main {
 .caribex-crm-timeline-item small { color: #64748b; font-size: .67rem; }
 @media (max-width: 900px) { .caribex-crm-workspace { grid-template-columns: 1fr; } .caribex-crm-history-panel { grid-column: auto; } }
 @media (max-width: 560px) { .caribex-crm-form-grid { grid-template-columns: 1fr; } .caribex-crm-task-top { flex-direction: column; } .caribex-crm-task-status { width: 100%; flex-basis: auto; } }
+
+
+/* CRM history filters, global follow-up worklist, and outbound message history. */
+.caribex-crm-worklist-panel { min-width: 0; padding: 1rem; border: 1px solid #dbe3ec; border-radius: .8rem; background: #fff; box-shadow: 0 4px 16px rgba(15,23,42,.04); }
+.caribex-crm-worklist-filters, .caribex-crm-history-filters { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .65rem; margin: .85rem 0; }
+.caribex-crm-worklist-filters label, .caribex-crm-history-filters label, .caribex-crm-worklist-controls label { display: grid; min-width: 0; gap: .28rem; color: #475569; font-size: .7rem; font-weight: 800; }
+.caribex-crm-worklist-filters input, .caribex-crm-worklist-filters select, .caribex-crm-history-filters input, .caribex-crm-history-filters select, .caribex-crm-worklist-controls select { box-sizing: border-box; width: 100%; min-width: 0; padding: .55rem .6rem; border: 1px solid #cbd5e1; border-radius: .55rem; background: #fff; color: #0f172a; font: inherit; font-size: .76rem; font-weight: 500; }
+.caribex-crm-worklist { display: grid; gap: .6rem; }
+.caribex-crm-worklist-task { background: #fff; }
+.caribex-crm-worklist-task .caribex-crm-task-top > div:first-child { flex: 1 1 0; }
+.caribex-crm-worklist-controls { display: grid; grid-template-columns: repeat(2,minmax(140px,1fr)); gap: .55rem; flex: 0 1 380px; }
+.caribex-crm-worklist-task p { margin: .45rem 0 0; color: #475569; white-space: pre-wrap; overflow-wrap: anywhere; }
+.caribex-crm-pagination { display: flex; align-items: center; justify-content: center; gap: .75rem; margin-top: .8rem; }
+.caribex-crm-pagination span { color: #64748b; font-size: .75rem; font-weight: 700; }
+.caribex-crm-message-history { display: grid; gap: .55rem; margin-top: 1.2rem; padding-top: 1rem; border-top: 1px solid #e2e8f0; }
+.caribex-crm-message { padding: .75rem; border: 1px solid #e2e8f0; border-radius: .65rem; background: #f8fafc; }
+.caribex-crm-message > div { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
+.caribex-crm-message > div strong { color: #0f172a; font-size: .82rem; overflow-wrap: anywhere; }
+.caribex-crm-message p { margin: .5rem 0; color: #334155; font-size: .78rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.caribex-crm-message small { color: #64748b; font-size: .68rem; overflow-wrap: anywhere; }
+.caribex-crm-status.is-message-accepted { background: #dcfce7; color: #166534; }
+.caribex-crm-status.is-message-failed { background: #fee2e2; color: #991b1b; }
+.caribex-crm-status.is-message-unknown, .caribex-crm-status.is-message-pending { background: #fef3c7; color: #92400e; }
+@media (max-width: 900px) { .caribex-crm-worklist-filters, .caribex-crm-history-filters { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@media (max-width: 560px) { .caribex-crm-worklist-panel { padding: .7rem; } .caribex-crm-worklist-filters, .caribex-crm-history-filters, .caribex-crm-worklist-controls { grid-template-columns: 1fr; } .caribex-crm-worklist-controls { flex-basis: auto; width: 100%; } .caribex-crm-message > div { align-items: flex-start; flex-direction: column; } }
+.caribex-crm-status.is-priority-high { background: #fee2e2; color: #991b1b; }
+.caribex-crm-status.is-priority-normal { background: #dbeafe; color: #1e40af; }
+.caribex-crm-status.is-priority-low { background: #e2e8f0; color: #475569; }
+.caribex-crm-task .is-overdue { color: #b91c1c; font-weight: 800; }
