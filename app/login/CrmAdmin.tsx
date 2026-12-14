@@ -22,9 +22,15 @@ import {
 } from "lucide-react";
 import { formatPortName } from "../../lib/port-format";
 import { formatStaffDateTime } from "../../lib/staff-date-format";
-import { getLocalDateInputValue } from "../../lib/invoice-pricing";
 import { supabase } from "../../lib/supabaseClient";
 import type { PaymentBalance } from "./PaymentsAdmin";
+
+function getLocalDateInputValue(date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
 
 type Customer = {
   id: string;
@@ -175,6 +181,7 @@ export default function CrmAdmin({
   facturas,
   paymentBalances = {},
   onOpenShipmentDetails,
+  onOpenInvoice,
   onCustomerUpdated,
 }: {
   clientes: Customer[];
@@ -182,6 +189,7 @@ export default function CrmAdmin({
   facturas: Invoice[];
   paymentBalances?: Record<string, PaymentBalance>;
   onOpenShipmentDetails?: (id: string) => void;
+  onOpenInvoice?: (id: string) => void;
   onCustomerUpdated?: (customerId: string, contact: ContactDraft) => void;
 }) {
   const [customerSearch, setCustomerSearch] = useState("");
@@ -229,9 +237,11 @@ export default function CrmAdmin({
   }, [pedidos]);
 
   const customersWithFollowUps = useMemo(() => new Set(openFollowUps.map((task) => task.customer_id)), [openFollowUps]);
+  const hasSearchQuery = customerSearch.trim().length >= 2 || invoiceSearch.trim().length >= 2;
   const filteredCustomers = useMemo(() => {
     const customerTerm = customerSearch.trim().toLowerCase();
     const invoiceTerm = invoiceSearch.trim().toLowerCase();
+    if (customerTerm.length < 2 && invoiceTerm.length < 2) return [];
     return clientes.filter((customer) => {
       const invoices = invoicesByCustomer.get(customer.id) || [];
       const packages = packagesByCustomer.get(customer.id) || [];
@@ -245,7 +255,7 @@ export default function CrmAdmin({
     });
   }, [clientes, customerSearch, invoiceSearch, invoicesByCustomer, packagesByCustomer, queue, paymentBalances, customersWithFollowUps]);
 
-  const selected = clientes.find((customer) => customer.id === selectedId) || filteredCustomers[0] || null;
+  const selected = clientes.find((customer) => customer.id === selectedId) || null;
   const selectedInvoices = selected ? invoicesByCustomer.get(selected.id) || [] : [];
   const selectedPackages = selected ? packagesByCustomer.get(selected.id) || [] : [];
   const totals = selectedInvoices.reduce((summary, invoice) => {
@@ -436,26 +446,26 @@ export default function CrmAdmin({
 
   return <section className="caribex-crm" aria-label="Customer relationship management">
     <div className="caribex-crm-queuebar">
-      <button type="button" className={queue === "ONE" ? "is-active" : ""} onClick={() => setQueue("ONE")}>One customer</button>
-      <button type="button" className={queue === "UNPAID" ? "is-active" : ""} onClick={() => setQueue("UNPAID")}>Unpaid invoices <span>{facturas.filter((invoice) => invoiceBalance(invoice).balance > 0).length}</span></button>
-      <button type="button" className={queue === "FOLLOW_UP" ? "is-active" : ""} onClick={() => setQueue("FOLLOW_UP")}>Follow-ups <span>{customersNeedingFollowUp}</span></button>
+      <button type="button" className={queue === "ONE" ? "is-active" : ""} onClick={() => { setQueue("ONE"); setSelectedId(""); }}>One customer</button>
+      <button type="button" className={queue === "UNPAID" ? "is-active" : ""} onClick={() => { setQueue("UNPAID"); setSelectedId(""); }}>Unpaid invoices <span>{facturas.filter((invoice) => invoiceBalance(invoice).balance > 0).length}</span></button>
+      <button type="button" className={queue === "FOLLOW_UP" ? "is-active" : ""} onClick={() => { setQueue("FOLLOW_UP"); setSelectedId(""); }}>Follow-ups <span>{customersNeedingFollowUp}</span></button>
     </div>
 
     <div className="caribex-crm-searchbar">
-      <label className="caribex-crm-invoice-search"><FileText size={17} /><span>Invoice number</span><input value={invoiceSearch} onChange={(event) => setInvoiceSearch(event.target.value)} placeholder="Search invoice number" /></label>
-      <label className="caribex-crm-customer-search"><Search size={17} /><span>Name or client ID</span><input value={customerSearch} onChange={(event) => setCustomerSearch(event.target.value)} placeholder="Search customer, account, tracking, phone, or email" /></label>
-      <small>Also finds by tracking number, phone, or email.</small>
+      <label className="caribex-crm-invoice-search"><FileText size={17} /><span>Invoice number</span><input value={invoiceSearch} onChange={(event) => { setInvoiceSearch(event.target.value); setSelectedId(""); }} placeholder="Search invoice number" /></label>
+      <label className="caribex-crm-customer-search"><Search size={17} /><span>Customer search</span><input value={customerSearch} onChange={(event) => { setCustomerSearch(event.target.value); setSelectedId(""); }} placeholder="Name, account, tracking, phone, or email" /></label>
+      <small>Enter at least 2 characters. Results appear only after you search.</small>
     </div>
 
     <div className="caribex-crm-layout">
-      <aside className="caribex-crm-list">
-        <div className="caribex-crm-list-heading"><ContactRound size={16} /> Customers ({filteredCustomers.length})</div>
-        {filteredCustomers.map((customer) => <button type="button" key={customer.id} className={`caribex-crm-list-item ${selected?.id === customer.id ? "is-active" : ""}`} onClick={() => selectCustomer(customer.id)}><span className="caribex-crm-avatar"><UserRound size={16} /></span><span><strong>{customer.nombre}</strong><small>#{customer.numero_cliente} · {formatPortName(customer.puerto, "Location not recorded")}</small></span></button>)}
-        {filteredCustomers.length === 0 && <p className="caribex-crm-empty">No customers match these filters.</p>}
-      </aside>
-
-      {!selected ? <div className="caribex-crm-empty caribex-crm-empty-main"><ContactRound size={30} /><p>Select a customer to view the CRM profile.</p></div> : <main className="caribex-crm-main">
-        <div className="caribex-crm-profile"><div className="caribex-crm-profile-icon"><UserRound size={28} /></div><div><h3>{selected.nombre} <span>#{selected.numero_cliente}</span></h3><p><MapPin size={14} /> {formatPortName(selected.puerto, "Location not recorded")}</p><p><Mail size={14} /> {selected.email || "No email"} · <Phone size={14} /> {selected.telefono || "No phone"}</p></div><div className="caribex-crm-actions"><button type="button" className="pa-secondary-btn" onClick={() => setTab("notes")}>Add note</button>{selected.email && <a className="pa-secondary-btn" href={`mailto:${selected.email}`}>Email</a>}{selected.telefono && <a className="pa-secondary-btn" href={`https://wa.me/${selected.telefono.replace(/\D/g, "")}`} target="_blank" rel="noreferrer">WhatsApp</a>}</div></div>
+      {!selected ? <div className={`caribex-crm-results ${hasSearchQuery ? "" : "is-idle"}`}>
+        {hasSearchQuery ? <>
+          <div className="caribex-crm-list-heading"><ContactRound size={16} /> Customer results ({filteredCustomers.length})</div>
+          <div className="caribex-crm-results-grid">{filteredCustomers.map((customer) => <button type="button" key={customer.id} className="caribex-crm-list-item" onClick={() => selectCustomer(customer.id)}><span className="caribex-crm-avatar"><UserRound size={16} /></span><span><strong>{customer.nombre}</strong><small>#{customer.numero_cliente} · {formatPortName(customer.puerto, "Location not recorded")}</small></span></button>)}</div>
+          {filteredCustomers.length === 0 && <p className="caribex-crm-empty">No customers match these search terms and filters.</p>}
+        </> : <div className="caribex-crm-placeholder"><Search size={30} /><strong>Search for a customer</strong><span>Use the fields above to find a customer by name, account number, tracking, phone, email, or invoice number. The CRM will not list customers until you search.</span></div>}
+      </div> : <main className="caribex-crm-main">
+        <div className="caribex-crm-profile"><div className="caribex-crm-profile-icon"><UserRound size={28} /></div><div><h3>{selected.nombre} <span>#{selected.numero_cliente}</span></h3><p><MapPin size={14} /> {formatPortName(selected.puerto, "Location not recorded")}</p><p><Mail size={14} /> {selected.email || "No email"} · <Phone size={14} /> {selected.telefono || "No phone"}</p></div><div className="caribex-crm-actions"><button type="button" className="pa-secondary-btn" onClick={() => { setSelectedId(""); setTab("invoices"); }}>Change customer</button><button type="button" className="pa-secondary-btn" onClick={() => setTab("notes")}>Add note</button>{selected.email && <a className="pa-secondary-btn" href={`mailto:${selected.email}`}>Email</a>}{selected.telefono && <a className="pa-secondary-btn" href={`https://wa.me/${selected.telefono.replace(/\D/g, "")}`} target="_blank" rel="noreferrer">WhatsApp</a>}</div></div>
         <div className="caribex-crm-metrics"><div><small>Owes now</small><strong className={totals.owed > 0 ? "is-alert" : ""}>{money(totals.owed)}</strong><span>{unpaidCount} unpaid invoice{unpaidCount === 1 ? "" : "s"}</span></div><div><small>Packages</small><strong>{selectedPackages.length}</strong><span>{waitingPickup} waiting for pickup</span></div><div><small>Invoices</small><strong>{selectedInvoices.length}</strong><span>Invoiced {money(totals.invoiced)}</span></div><div><small>Open follow-ups</small><strong>{openFollowUps.filter((task) => task.customer_id === selected.id).length}</strong><span>Paid {money(totals.paid)}</span></div></div>
         <div className="caribex-crm-tabs" role="tablist" aria-label="Customer CRM sections">{tabOptions.map(([key, label, Icon]) => <button type="button" role="tab" aria-selected={tab === key} className={tab === key ? "is-active" : ""} key={key} onClick={() => setTab(key)}><Icon size={15} /> {label}{key === "invoices" && unpaidCount > 0 ? ` (${unpaidCount} unpaid)` : ""}</button>)}</div>
 
@@ -463,7 +473,7 @@ export default function CrmAdmin({
         {crmNotice && <div className="caribex-crm-feedback is-success" role="status"><CheckCircle2 size={16} /> {crmNotice}</div>}
         {crmLoading && <div className="caribex-crm-loading" role="status">Loading customer CRM history…</div>}
 
-        {tab === "invoices" && <div className="caribex-crm-panel"><div className="caribex-crm-panel-heading"><div><h4>Invoices for {selected.nombre}</h4><p>Invoice number is the primary reference, as in the existing billing workflow.</p></div><span>{selectedInvoices.length} total</span></div><div className="caribex-crm-table-wrap"><table className="caribex-crm-table"><thead><tr><th>Invoice number</th><th>Container / shipment</th><th>Total</th><th>Paid</th><th>Owed</th><th>Emailed</th><th>Approval</th></tr></thead><tbody>{selectedInvoices.map((invoice) => { const balance = invoiceBalance(invoice); return <tr key={invoice.id}><td><button type="button" className="caribex-crm-link" onClick={() => onOpenShipmentDetails?.(invoice.id)}>{invoice.invoice_number || `Shipment ${invoice.tracking}`}</button></td><td>{invoice.tracking}</td><td>{money(balance.total)}</td><td>{money(balance.paid)}</td><td className={balance.balance > 0 ? "is-alert" : ""}>{money(balance.balance)}</td><td>{invoice.invoice_sent_at ? dateLabel(invoice.invoice_sent_at) : "No"}</td><td><span className={`caribex-crm-status ${String(invoice.approval_status || "").toUpperCase() === "APPROVED" ? "is-approved" : ""}`}>{statusLabel(invoice.approval_status)}</span></td></tr>; })}</tbody></table></div>{selectedInvoices.length === 0 && <p className="caribex-crm-empty">No invoices are associated with this customer.</p>}</div>}
+        {tab === "invoices" && <div className="caribex-crm-panel"><div className="caribex-crm-panel-heading"><div><h4>Invoices for {selected.nombre}</h4><p>Select an invoice number to open the actual invoice.</p></div><span>{selectedInvoices.length} total</span></div><div className="caribex-crm-table-wrap"><table className="caribex-crm-table"><thead><tr><th>Invoice number</th><th>Container / shipment</th><th>Total</th><th>Paid</th><th>Owed</th><th>Emailed</th><th>Approval</th></tr></thead><tbody>{selectedInvoices.map((invoice) => { const balance = invoiceBalance(invoice); return <tr key={invoice.id}><td><button type="button" className="caribex-crm-link" onClick={() => onOpenInvoice?.(invoice.id)}>{invoice.invoice_number || `Shipment ${invoice.tracking}`}</button></td><td>{invoice.tracking}</td><td>{money(balance.total)}</td><td>{money(balance.paid)}</td><td className={balance.balance > 0 ? "is-alert" : ""}>{money(balance.balance)}</td><td>{invoice.invoice_sent_at ? dateLabel(invoice.invoice_sent_at) : "No"}</td><td><span className={`caribex-crm-status ${String(invoice.approval_status || "").toUpperCase() === "APPROVED" ? "is-approved" : ""}`}>{statusLabel(invoice.approval_status)}</span></td></tr>; })}</tbody></table></div>{selectedInvoices.length === 0 && <p className="caribex-crm-empty">No invoices are associated with this customer.</p>}</div>}
 
         {tab === "packages" && <div className="caribex-crm-panel"><div className="caribex-crm-panel-heading"><div><h4>Packages</h4><p>Open the existing shipment-detail view for operational actions.</p></div><span>{selectedPackages.length} total</span></div><div className="caribex-crm-table-wrap"><table className="caribex-crm-table"><thead><tr><th>Tracking</th><th>Status</th><th>Carrier</th><th>Type</th><th>Recorded</th><th>Issue</th></tr></thead><tbody>{selectedPackages.map((shipment) => <tr key={shipment.id}><td><button type="button" className="caribex-crm-link" onClick={() => onOpenShipmentDetails?.(shipment.id)}>{shipment.tracking}</button></td><td>{shipment.estado || "-"}</td><td>{shipment.carrier || "-"}</td><td>{shipment.tipo_paquete || "-"}</td><td>{dateLabel(shipment.hora_fecha)}</td><td>{shipment.problema ? <span className="caribex-crm-status is-alert">Review needed</span> : "-"}</td></tr>)}</tbody></table></div>{selectedPackages.length === 0 && <p className="caribex-crm-empty">No packages are associated with this customer.</p>}</div>}
 
