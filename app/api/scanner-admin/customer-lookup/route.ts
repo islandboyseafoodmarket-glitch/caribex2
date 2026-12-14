@@ -8,7 +8,11 @@ async function requireStaff(request: Request, supabase: SupabaseClient) { const 
 function errorResponse(error: unknown) { const message = error instanceof Error ? error.message : "Unexpected error"; return NextResponse.json({ error: message }, { status: scannerPermissionErrorStatus(message) }); }
 export async function GET(request: Request) {
   try {
-    const supabase = adminClient(); await requireScannerPermission(request, supabase, "admin_customer_lookup");
+    const supabase = adminClient();
+    // Customer Lookup is read-only. Keep normal auth, role, and permission
+    // checks, but do not bind it to the single-device scanner lease. This
+    // prevents a second scanner sign-in from falsely signing out lookup.
+    await requireScannerPermission(request, supabase, "admin_customer_lookup", { requireScannerSession: false });
     const url = new URL(request.url); const query = url.searchParams.get("query")?.trim() || ""; const clientId = url.searchParams.get("client_id")?.trim() || "";
     if (!query && !clientId) return NextResponse.json({ customers: [] });
     let lookup = supabase.from("numero_cliente").select("id, numero_cliente, nombre, email, telefono, puerto").limit(20);

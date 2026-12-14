@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { BILLABLE_INVOICE_ITEMS, INVOICE_DISCOUNTS, HANDLING_FEE_RATE, formatCatalogCharge, formatInvoiceDiscountLine, parseInvoiceChargeLine, parseInvoiceDiscountLine, roundMoney, type InvoiceDiscountCode } from "@/lib/invoice-pricing";
 import { calculateWorkflowBilling } from "@/lib/workflow-billing";
+import { getInvoicePricingSettings } from "@/lib/invoice-settings-server";
+import { FERRY_PORT, normalizeFerryPort } from "@/lib/shipping-rules";
 
 function adminClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -45,6 +47,7 @@ export async function POST(request: Request) {
   try {
     const supabase = adminClient();
     const staff = await actor(request, supabase);
+    const pricing = await getInvoicePricingSettings(supabase);
 
     const body = await request.json();
     const shipmentId = String(body?.shipment_id || "").trim();
@@ -86,7 +89,7 @@ export async function POST(request: Request) {
     const addedAmount = roundMoney(item.unitPrice * quantity);
     const nextSubtotal = roundMoney(subtotal + addedAmount);
     const taxEnabled = shipment.billing_tax == null ? true : Number(shipment.billing_tax) > 0;
-    const tax = taxEnabled ? roundMoney(nextSubtotal * HANDLING_FEE_RATE) : 0;
+    const tax = taxEnabled ? roundMoney(nextSubtotal * pricing.handlingFeeRate) : 0;
     const total = roundMoney(nextSubtotal + tax);
     const chargeLabel = formatCatalogCharge(item, quantity);
     const priorCharges = String(checkin?.cargos_adicionales || "").split(",").map((value) => value.trim()).filter(Boolean);
@@ -151,13 +154,21 @@ async function updateInvoiceDiscount(
 
   const { data: shipment, error: shipmentError } = await supabase
     .from("paquetes_registro")
-    .select("id, tracking, tipo_paquete, billing_subtotal, billing_tax, invoice_status")
+    .select("id, tracking, tipo_paquete, billing_subtotal, billing_tax, invoice_status, numero_cliente:numero_cliente_id (puerto)")
     .eq("id", shipmentId)
     .maybeSingle();
   if (shipmentError) throw shipmentError;
   if (!shipment) return NextResponse.json({ error: "Invoice shipment not found" }, { status: 404 });
   if (String(shipment.invoice_status || "").toUpperCase() === "PAID") {
     return NextResponse.json({ error: "A paid invoice cannot be changed" }, { status: 409 });
+  }
+  if (action === "apply" && code) {
+    const requiredPort = "requiredPort" in INVOICE_DISCOUNTS[code] ? INVOICE_DISCOUNTS[code].requiredPort : undefined;
+    const customerPort = normalizeFerryPort((shipment.numero_cliente as { puerto?: string | null } | null)?.puerto);
+    if (requiredPort && customerPort !== requiredPort) {
+      const portLabel = requiredPort === FERRY_PORT.SAN_PEDRO_SULA ? "San Pedro Sula" : "Tegucigalpa";
+      return NextResponse.json({ error: `This discount is only available for customers routed to ${portLabel}.` }, { status: 409 });
+    }
   }
 
   const { data: checkin, error: checkinError } = await supabase
@@ -169,6 +180,7 @@ async function updateInvoiceDiscount(
     .maybeSingle();
   if (checkinError) throw checkinError;
   if (!checkin?.id) return NextResponse.json({ error: "A check-in record is required to edit this invoice" }, { status: 409 });
+  const pricing = await getInvoicePricingSettings(supabase);
 
   const priorCharges = String(checkin.cargos_adicionales || "").split(",").map((value) => value.trim()).filter(Boolean);
   const parsedPrior = priorCharges.map((label) => ({ label, parsed: parseInvoiceChargeLine(label), discount: parseInvoiceDiscountLine(label) }));
@@ -236,7 +248,7 @@ async function updateInvoiceDiscount(
 
   const nextSubtotal = roundMoney(Math.max(0, currentSubtotal + (action === "apply" ? -discountAmount : discountAmount)));
   const taxEnabled = shipment.billing_tax == null ? true : Number(shipment.billing_tax) > 0;
-  const tax = taxEnabled ? roundMoney(nextSubtotal * HANDLING_FEE_RATE) : 0;
+  const tax = taxEnabled ? roundMoney(nextSubtotal * pricing.handlingFeeRate) : 0;
   const total = roundMoney(nextSubtotal + tax);
 
   const { error: checkinUpdateError } = await supabase
@@ -300,7 +312,8 @@ export async function PATCH(request: Request) {
     if (!Number.isFinite(subtotal) || subtotal < 0) {
       return NextResponse.json({ error: "A valid invoice subtotal is required before changing the handling fee" }, { status: 409 });
     }
-    const tax = taxEnabled ? roundMoney(subtotal * HANDLING_FEE_RATE) : 0;
+    const pricing = await getInvoicePricingSettings(supabase);
+    const tax = taxEnabled ? roundMoney(subtotal * pricing.handlingFeeRate) : 0;
     const total = roundMoney(subtotal + tax);
     const { error: updateError } = await supabase
       .from("paquetes_registro")
@@ -318,7 +331,7 @@ export async function PATCH(request: Request) {
       entity_id: shipment.id,
       tracking: shipment.tracking,
       success: true,
-      details: { tax_enabled: taxEnabled, tax_rate: HANDLING_FEE_RATE, tax_amount: tax, total },
+      details: { tax_enabled: taxEnabled, handling_fee_rate: pricing.handlingFeeRate, tax_amount: tax, total },
     });
 
     return NextResponse.json({ ok: true, subtotal: roundMoney(subtotal), tax, total, taxEnabled });

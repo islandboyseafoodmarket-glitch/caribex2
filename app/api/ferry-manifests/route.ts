@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-const FERRY_LOCATIONS = ["la_ceiba_utila", "guanaja", "san_pedro_sula", "tegucigalpa"] as const;
+const FERRY_LOCATIONS = ["la_ceiba_utila", "guanaja", "trujillo", "san_pedro_sula", "tegucigalpa"] as const;
 
 function normalizeManifestLocation(value: unknown) {
   const location = String(value || "").trim().toLowerCase();

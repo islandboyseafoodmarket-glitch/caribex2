@@ -7,8 +7,8 @@ import { formatCustomerName } from "../lib/customer-name";
 export type InvoicePreviewProps = {
   clientName?: string | null;
   clientNumber?: number | null;
-  clientEmail?: string | null;
   invoiceNumber?: string | null;
+  clientEmail?: string | null;
   port?: string | null;
   containerLabels?: string[];
   tracking: string;
@@ -81,8 +81,8 @@ function getDisplayExtraCharges(labels: string[]): DisplayExtraCharge[] {
 const InvoicePreview: React.FC<InvoicePreviewProps> = ({
   clientName,
   clientNumber,
-  clientEmail,
   invoiceNumber,
+  clientEmail,
   port,
   containerLabels,
   tracking,
@@ -127,7 +127,7 @@ const InvoicePreview: React.FC<InvoicePreviewProps> = ({
   const extrasList = extraCharges || [];
   const displayExtraCharges = getDisplayExtraCharges(extrasList);
   const isBoxItem = /\b(box|caja)\b/i.test(typeLabel.trim());
-  const isManualInvoice = /manual\s+invoice/i.test(carrier || "");
+  const isManualInvoice = /manual\s+invoice/i.test(carrier || "") || String(typeLabel || "").toUpperCase() === "MANUAL_INVOICE";
   const itemLabel = isBoxItem && boxSize
       ? `${typeLabel.trim()} — ${boxSize}`
       : typeLabel;
@@ -262,6 +262,8 @@ const InvoicePreview: React.FC<InvoicePreviewProps> = ({
 
         <div>
           <div style={{ fontWeight: 600, marginBottom: 6 }}>Invoice details</div>
+          <div>Invoice number</div>
+          <div>{invoiceNumber || "-"}</div>
           <div>Subtotal</div>
           <div>${subtotal.toFixed(2)}</div>
         </div>

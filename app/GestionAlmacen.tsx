@@ -48,6 +48,7 @@ import UnloadedStage from "./Unloaded";
 import PickupStage from "./Pickup";
 import InvoicesStage from "./InvoicesStage";
 import InvoicePreview from "../components/InvoicePreview";
+import InvoiceViewModal, { type InvoiceViewData } from "../components/InvoiceViewModal";
 import CaribexLabelPrint, { type CaribexLabelSize } from "../components/CaribexLabelPrint";
 import CaribexBatchLabelPrint, { BatchBoxLabel } from "../components/CaribexBatchLabelPrint";
 import { createCaribexManualLabels, listAvailableCaribexManualLabels, type CaribexManualLabel } from "../lib/caribex-manual-labels-client";
@@ -69,11 +70,12 @@ import ConsolidacionPlayground from "./seleccion-etapas/consolidacion";
 
 import { supabase } from "../lib/supabaseClient";
 import { BILLABLE_INVOICE_ITEMS, HANDLING_FEE_RATE, getInvoiceServiceDate, roundMoney } from "../lib/invoice-pricing";
+import type { WorkflowBillingPricing } from "../lib/workflow-billing";
 
 const EXTRA_CHARGE_OPTIONS = [
   "Storage fees (daily)",
   "Handling fees",
-  "Fragile shipment ($25 per cubic foot)",
+  "Fragile shipment (per cubic foot)",
   "Documentation fees",
   "Insurance premium (2% of insurable value)",
   "Forklift charge ($100)",
@@ -90,8 +92,8 @@ const getExtraChargeLabel = (option: string, isEs: boolean): string => {
       return "Almacenaje (diario)";
     case "Handling fees":
       return "Manejo de carga";
-    case "Fragile shipment ($25 per cubic foot)":
-      return "Cargo por envío frágil ($25 por pie cúbico)";
+    case "Fragile shipment (per cubic foot)":
+      return "Cargo por envío frágil (por pie cúbico)";
     case "Documentation fees":
       return "Gastos de documentación";
     case "Insurance premium (2% of insurable value)":
@@ -163,6 +165,16 @@ type Package = {
   payment_reference?: string | null;
   payment_notes?: string | null;
   issue_status?: "OPEN" | "RESOLVED" | null;
+};
+
+type StaffCustomerSummary = {
+  id?: string | null;
+  nombre: string;
+  numero_cliente: number | null;
+  email: string | null;
+  telefono: string | null;
+  puerto: string | null;
+  auth_user_id?: string | null;
 };
 
 function parsePackageImageUrls(value: unknown): string[] {
@@ -596,8 +608,16 @@ export default function GestionAlmacen() {
   }, [checkInConsolidation]);
 
   const [clients, setClients] = useState<
-    { id: string; nombre: string; numero_cliente: number; email: string | null; telefono: string | null; puerto: string | null; tipo_cuenta: string | null; creado_en: string | null; auth_user_id?: string | null }[]
+    { id: string; nombre: string; numero_cliente: number; email: string | null; telefono: string | null; puerto: string | null; tipo_cuenta: string | null; prepaid_rate_per_cubic_foot?: number | null; creado_en: string | null; auth_user_id?: string | null }[]
   >([]);
+  const [workflowPricing, setWorkflowPricing] = useState<WorkflowBillingPricing>({
+    handlingFeeRate: HANDLING_FEE_RATE,
+    businessCubicFootRate: 18,
+    prepaidCubicFootRate: 18,
+    fragileCubicFootRate: 25,
+  });
+  const [staffCustomerSummary, setStaffCustomerSummary] = useState<StaffCustomerSummary | null>(null);
+  const [staffInvoiceSummary, setStaffInvoiceSummary] = useState<InvoiceViewData | null>(null);
 
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
   const [pickupContainerFilter, setPickupContainerFilter] = useState("");
@@ -617,16 +637,17 @@ export default function GestionAlmacen() {
     setViewCheckInDetails(null);
 
     try {
-      const [{ data, error }, { data: checkins, error: checkinError }, { data: links, error: linkError }, { data: logs, error: logError }, { data: pickupSignatures, error: signatureError }, { data: ferryEntries, error: ferryError }] = await Promise.all([
-        supabase.from("paquetes_registro").select("*").eq("id", pkg.id).maybeSingle(),
+      const [{ data, error }, { data: checkins, error: checkinError }, { data: links, error: linkError }, { data: logs, error: logError }, { data: latestScan, error: latestScanError }, { data: pickupSignatures, error: signatureError }, { data: ferryEntries, error: ferryError }] = await Promise.all([
+        supabase.from("paquetes_registro").select("*, numero_cliente:numero_cliente_id (id, numero_cliente, nombre, puerto)").eq("id", pkg.id).maybeSingle(),
         supabase.from("paquetes_checkin").select("*").eq("paquete_id", pkg.id),
         supabase.from("contenedor_paquetes").select("contenedor_id, contenedores:contenedor_id (id, codigo, creado_en)").eq("paquete_id", pkg.id),
-        supabase.from("staff_action_logs").select("id, actor_name, actor_email, actor_role, action, success, error_message, details, created_at").eq("entity_id", pkg.id).order("created_at", { ascending: true }).limit(500),
+        supabase.from("staff_action_logs").select("id, actor_name, actor_email, actor_role, action, success, error_message, details, created_at").eq("entity_id", pkg.id).neq("action", "package_scanned").order("created_at", { ascending: true }).limit(500),
+        supabase.from("staff_action_logs").select("created_at").eq("entity_id", pkg.id).eq("action", "package_scanned").order("created_at", { ascending: false }).limit(1).maybeSingle(),
         supabase.from("pickup_signatures").select("id, signed_at, shipment_ids, trackings, signature_paths, captured_by_role").contains("shipment_ids", [pkg.id]).order("signed_at", { ascending: true }).limit(100),
         supabase.from("ferry_manifest_entries").select("id, paquete_id, puerto, numero_reserva, enviado_en, despachado_en").eq("paquete_id", pkg.id).order("despachado_en", { ascending: false, nullsFirst: false }).limit(20),
       ]);
 
-      if (error || checkinError || linkError || logError || ferryError) throw error || checkinError || linkError || logError || ferryError;
+      if (error || checkinError || linkError || logError || latestScanError || ferryError) throw error || checkinError || linkError || logError || latestScanError || ferryError;
       if (signatureError) console.warn("Pickup signature history is unavailable for this shipment.", signatureError.message);
       if (data) {
         const latestCheckin = (checkins || []).slice().sort((a: any, b: any) => String(b.creado_en || '').localeCompare(String(a.creado_en || '')))[0] || null;
@@ -665,12 +686,15 @@ export default function GestionAlmacen() {
         const enriched = {
           ...data,
           ...pkg,
+          numero_cliente: data.numero_cliente || pkg.numero_cliente || null,
           detalleCheckin: latestCheckin,
           contenedores: (links || []).map((link: any) => link.contenedores).filter(Boolean),
           consolidates: (children || []).map((child: any) => child.paquetes_registro).filter(Boolean),
           parent_box_id: parentLink?.parent_box_id || null,
           activity: logs || [],
+          lastScannedAt: latestScan?.created_at || null,
           pickupSignatures: signaturesForShipment,
+          ferryEntries: ferryEntries || [],
           ferryDispatch,
           ferryDispatchStatus: ferryDispatch
             ? ferryBookingNumber
@@ -701,6 +725,47 @@ export default function GestionAlmacen() {
     setViewCheckInDetails(null);
     setIsImagePreviewOpen(false);
     setImagePreviewUrl(null);
+  };
+
+  const handleOpenStaffCustomerSummary = (customer: { id?: string | null; nombre?: string | null; numero_cliente?: number | string | null }) => {
+    const customerNumber = customer.numero_cliente != null ? Number(customer.numero_cliente) : null;
+    const matched = clients.find((item) =>
+      (customer.id && item.id === customer.id) ||
+      (customerNumber != null && item.numero_cliente === customerNumber),
+    );
+    setStaffCustomerSummary({
+      id: matched?.id || customer.id || null,
+      nombre: matched?.nombre || customer.nombre || (isEs ? "Cliente" : "Customer"),
+      numero_cliente: matched?.numero_cliente ?? customerNumber,
+      email: matched?.email || null,
+      telefono: matched?.telefono || null,
+      puerto: matched?.puerto || null,
+      auth_user_id: matched?.auth_user_id || null,
+    });
+  };
+
+  const handleOpenStaffInvoiceSummary = (shipment: any) => {
+    const customer = Array.isArray(shipment.numero_cliente) ? shipment.numero_cliente[0] || {} : shipment.numero_cliente || {};
+    setStaffInvoiceSummary({
+      id: String(shipment.id),
+      tracking: String(shipment.tracking || "-"),
+      clientName: customer.nombre || shipment.clienteNombre || null,
+      clientNumber: customer.numero_cliente != null ? Number(customer.numero_cliente) : shipment.numeroCliente ?? null,
+      clientEmail: customer.email || shipment.clienteEmail || null,
+      carrier: shipment.nombre_paqueteria || shipment.carrier || null,
+      typeLabel: shipment.tipo_paquete || shipment.type || "Shipment",
+      contents: shipment.contenido || shipment.dims || null,
+      billingSubtotal: shipment.billing_subtotal ?? null,
+      billingTax: shipment.billing_tax ?? null,
+      billingTotal: shipment.billing_total ?? null,
+      serviceDate: shipment.creado_en || shipment.hora_fecha || shipment.horaFecha || null,
+      approvalStatus: String(shipment.approval_status || "PENDING").toUpperCase(),
+      paymentStatus: String(shipment.invoice_status || "").toUpperCase() === "PAID" ? "Paid" : "Not paid",
+      paymentMethod: shipment.payment_method || null,
+      paymentReference: shipment.payment_reference || null,
+      paymentDate: shipment.payment_date || null,
+      container: (shipment.contenedores || []).map((container: any) => container.codigo || container.id).join(", ") || shipment.containerCode || "-",
+    });
   };
 
   const handleOpenInvoiceModal = async (pkg: Package) => {
@@ -944,7 +1009,7 @@ export default function GestionAlmacen() {
       typeof invoicePackage.billing_tax === "number" &&
       !Number.isNaN(invoicePackage.billing_tax)
         ? invoicePackage.billing_tax
-        : subtotal * 0.15;
+        : roundMoney(subtotal * Number(workflowPricing.handlingFeeRate || HANDLING_FEE_RATE));
     const total =
       typeof invoicePackage.billing_total === "number" &&
       !Number.isNaN(invoicePackage.billing_total)
@@ -1027,7 +1092,7 @@ export default function GestionAlmacen() {
     const selectShipment = (tracking: string) => supabase
       .from("paquetes_registro")
       .select(
-        "id, tracking, nombre_paqueteria, contenido, estado, notas, problema_notas, notas_imagenes, tipo_paquete, billing_subtotal, billing_tax, billing_total, approval_status, invoice_status, numero_cliente:numero_cliente_id (numero_cliente, nombre, email)",
+        "id, tracking, nombre_paqueteria, contenido, estado, notas, problema_notas, notas_imagenes, tipo_paquete, billing_subtotal, billing_tax, billing_total, approval_status, invoice_status, numero_cliente:numero_cliente_id (numero_cliente, nombre, email, tipo_cuenta, prepaid_rate_per_cubic_foot)",
       )
       .ilike("tracking", tracking);
 
@@ -1103,9 +1168,10 @@ export default function GestionAlmacen() {
     // 4) Subtotal
     //    - subtotal = base + extras + manejo
     // 5) Cargo de manejo general 15%
-    //    - billing_tax   = subtotal * 0.15
+    //    - billing_tax   = the configured handling charge when selected in Check In
     //    - billing_total = subtotal + billing_tax
     let safeSubtotal: number | null = null;
+    let calculatedBilling: ReturnType<typeof calculateWorkflowBilling> = null;
     const existingSubtotal = row.billing_subtotal as number | null | undefined;
 
     if (typeof existingSubtotal === "number" && !Number.isNaN(existingSubtotal)) {
@@ -1121,103 +1187,32 @@ export default function GestionAlmacen() {
         ? normalizedType.includes("BOX") || normalizedType.includes("CAJA")
         : false;
 
-      // Helper local para calcular extras y manejo de carga a partir de cargos_adicionales
-      const computeExtrasAndHandling = (extrasRaw: string | null | undefined, baseAmount: number) => {
-        if (!baseAmount || Number.isNaN(baseAmount) || baseAmount <= 0) {
-          return { extrasAmount: 0, handlingCharge: 0 };
-        }
-
-        const extras = extrasRaw
-          ? extrasRaw
-              .split(",")
-              .map((s) => s.trim())
-              .filter((s) => s.length > 0)
-          : [];
-
-        let extrasAmount = 0;
-        let handlingCharge = 0;
-
-        if (extras.includes("Consolidation fee ($2.5)")) {
-          extrasAmount += 2.5;
-        }
-        if (extras.includes("Forklift charge ($100)")) {
-          extrasAmount += 100;
-        }
-        if (extras.includes("Miscellaneous fee ($10)")) {
-          extrasAmount += 10;
-        }
-        // Manejo de carga: 15% de la BASE si está marcado "Handling fees"
-        if (extras.includes("Handling fees")) {
-          handlingCharge = baseAmount * 0.15;
-        }
-
-        return { extrasAmount, handlingCharge };
-      };
-
-      if (isPackage) {
-        try {
-          const { data: checkData } = await supabase
-            .from("paquetes_checkin")
-            .select("cargos_adicionales")
-            .eq("paquete_id", row.id)
-            .order("creado_en", { ascending: false })
-            .limit(1)
-            .maybeSingle();
-
-          const extrasRaw = checkData
-            ? ((checkData as any).cargos_adicionales as string | null)
-            : null;
-          const baseAmount = extrasRaw?.includes("Fragile shipment") ? 25 : 15;
-
-          const { extrasAmount, handlingCharge } = computeExtrasAndHandling(
-            extrasRaw,
-            baseAmount,
-          );
-
-          const subtotal = baseAmount + extrasAmount + handlingCharge;
-          safeSubtotal = subtotal;
-        } catch {
-          // Si falla el cálculo automático, se deja safeSubtotal en null.
-        }
-      } else if (isBox) {
-        try {
-          const { data: checkData } = await supabase
-            .from("paquetes_checkin")
-            .select("alto, ancho, largo, cargos_adicionales")
-            .eq("paquete_id", row.id)
-            .order("creado_en", { ascending: false })
-            .limit(1)
-            .maybeSingle();
-
-          if (checkData) {
-            const h = Number((checkData as any).alto ?? 0) || 0;
-            const w = Number((checkData as any).ancho ?? 0) || 0;
-            const l = Number((checkData as any).largo ?? 0) || 0;
-
-            const volumeFt3 = (l * w * h) / 1728;
-            if (volumeFt3 > 0) {
-              const baseAmount = Math.max(15, volumeFt3 * (String((checkData as any).cargos_adicionales || "").includes("Fragile shipment") ? 25 : 18));
-              const extrasRaw = (checkData as any).cargos_adicionales as
-                | string
-                | null
-                | undefined;
-
-              const { extrasAmount, handlingCharge } = computeExtrasAndHandling(
-                extrasRaw,
-                baseAmount,
-              );
-
-              const subtotal = baseAmount + extrasAmount + handlingCharge;
-              safeSubtotal = subtotal;
-            }
-          }
-        } catch {
-          // Si falla el cálculo automático, se deja safeSubtotal en null.
-        }
+      try {
+        const { data: checkData } = await supabase
+          .from("paquetes_checkin")
+          .select("alto, ancho, largo, cargos_adicionales")
+          .eq("paquete_id", row.id)
+          .order("creado_en", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        const customer = Array.isArray(row.numero_cliente) ? row.numero_cliente[0] : row.numero_cliente;
+        const billing = calculateWorkflowBilling({
+          tipo_paquete: row.tipo_paquete,
+          tipo_cuenta: customer?.tipo_cuenta,
+          prepaid_rate_per_cubic_foot: customer?.prepaid_rate_per_cubic_foot,
+          pricing: workflowPricing,
+          ...checkData,
+        });
+        calculatedBilling = billing;
+        safeSubtotal = billing?.subtotal ?? null;
+      } catch {
+        // Si falla el cálculo automático, se deja safeSubtotal en null.
       }
     }
 
-    const computedTax = safeSubtotal != null ? safeSubtotal * 0.15 : null;
+    const computedTax = safeSubtotal != null
+      ? calculatedBilling?.tax ?? (Number.isFinite(Number(row.billing_tax)) ? Number(row.billing_tax) : roundMoney(safeSubtotal * Number(workflowPricing.handlingFeeRate || HANDLING_FEE_RATE)))
+      : null;
     const computedTotal =
       safeSubtotal != null && computedTax != null
         ? safeSubtotal + computedTax
@@ -1388,118 +1383,32 @@ export default function GestionAlmacen() {
         // Respetar subtotales ya guardados para no cambiar facturas previas.
         safeSubtotal = existingSubtotal;
       } else {
-        const rawType = (row as any).tipo_paquete as string | null | undefined;
-        const normalizedType = rawType ? String(rawType).toUpperCase() : null;
-
-        const isPackage = normalizedType
-          ? normalizedType.includes("PACKAGE") || normalizedType.includes("PAQUETE")
-          : false;
-        const isBox = normalizedType
-          ? normalizedType.includes("BOX") || normalizedType.includes("CAJA")
-          : false;
-
-        // Helper local para calcular extras y manejo de carga a partir de cargos_adicionales
-        const computeExtrasAndHandling = (
-          extrasRaw: string | null | undefined,
-          baseAmount: number,
-        ) => {
-          if (!baseAmount || Number.isNaN(baseAmount) || baseAmount <= 0) {
-            return { extrasAmount: 0, handlingCharge: 0 };
-          }
-
-          const extras = extrasRaw
-            ? extrasRaw
-                .split(",")
-                .map((s) => s.trim())
-                .filter((s) => s.length > 0)
-            : [];
-
-          let extrasAmount = 0;
-          let handlingCharge = 0;
-
-          if (extras.includes("Consolidation fee ($2.5)")) {
-            extrasAmount += 2.5;
-          }
-          if (extras.includes("Forklift charge ($100)")) {
-            extrasAmount += 100;
-          }
-          if (extras.includes("Miscellaneous fee ($10)")) {
-            extrasAmount += 10;
-          }
-          if (extras.includes("Handling fees")) {
-            handlingCharge = baseAmount * 0.15;
-          }
-
-          return { extrasAmount, handlingCharge };
-        };
-
-        if (isPackage) {
-          try {
-            const { data: checkData } = await supabase
-              .from("paquetes_checkin")
-              .select("cargos_adicionales")
-              .eq("paquete_id", row.id)
-              .order("creado_en", { ascending: false })
-              .limit(1)
-              .maybeSingle();
-
-            const baseAmount = 15;
-            const extrasRaw = checkData
-              ? ((checkData as any).cargos_adicionales as string | null)
-              : null;
-
-            const { extrasAmount, handlingCharge } = computeExtrasAndHandling(
-              extrasRaw,
-              baseAmount,
-            );
-
-            const subtotal = baseAmount + extrasAmount + handlingCharge;
-            safeSubtotal = subtotal;
-          } catch {
-            // Si falla el cálculo automático, se deja safeSubtotal en null.
-          }
-        } else if (isBox) {
-          try {
-            const { data: checkData } = await supabase
-              .from("paquetes_checkin")
-              .select("alto, ancho, largo, cargos_adicionales")
-              .eq("paquete_id", row.id)
-              .order("creado_en", { ascending: false })
-              .limit(1)
-              .maybeSingle();
-
-            if (checkData) {
-              const h = Number((checkData as any).alto ?? 0) || 0;
-              const w = Number((checkData as any).ancho ?? 0) || 0;
-              const l = Number((checkData as any).largo ?? 0) || 0;
-
-              const volumeFt3 = (l * w * h) / 1728;
-              if (volumeFt3 > 0) {
-                const baseAmount = Math.max(15, volumeFt3 * (String((checkData as any).cargos_adicionales || "").includes("Fragile shipment") ? 25 : 18));
-                const extrasRaw = (checkData as any).cargos_adicionales as
-                  | string
-                  | null
-                  | undefined;
-
-                const { extrasAmount, handlingCharge } = computeExtrasAndHandling(
-                  extrasRaw,
-                  baseAmount,
-                );
-
-                const subtotal = baseAmount + extrasAmount + handlingCharge;
-                safeSubtotal = subtotal;
-              }
-            }
-          } catch {
-            // Si falla el cálculo automático, se deja safeSubtotal en null.
-          }
+        try {
+          const { data: checkData } = await supabase
+            .from("paquetes_checkin")
+            .select("alto, ancho, largo, cargos_adicionales")
+            .eq("paquete_id", row.id)
+            .order("creado_en", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+          const customer = clients.find((item) => String(item.id) === String((row as any).numeroClienteId || (row as any).numero_cliente_id));
+          const billing = calculateWorkflowBilling({
+            tipo_paquete: row.type,
+            tipo_cuenta: customer?.tipo_cuenta,
+            prepaid_rate_per_cubic_foot: (customer as any)?.prepaid_rate_per_cubic_foot,
+            pricing: workflowPricing,
+            ...checkData,
+          });
+          safeSubtotal = billing?.subtotal ?? null;
+        } catch {
+          // Si falla el cálculo automático, se deja safeSubtotal en null.
         }
       }
 
       if (safeSubtotal == null) continue;
 
       const taxEnabled = row.billing_tax == null ? true : Number(row.billing_tax) > 0;
-      const tax = taxEnabled ? roundMoney(safeSubtotal * HANDLING_FEE_RATE) : 0;
+      const tax = taxEnabled ? roundMoney(safeSubtotal * Number(workflowPricing.handlingFeeRate || HANDLING_FEE_RATE)) : 0;
       const total = roundMoney(safeSubtotal + tax);
 
       updates.push({
@@ -2256,7 +2165,7 @@ export default function GestionAlmacen() {
     const cargarClientes = async () => {
       const { data, error } = await supabase
         .from("numero_cliente")
-        .select("id, nombre, numero_cliente, email, telefono, puerto, tipo_cuenta, creado_en, auth_user_id")
+        .select("id, nombre, numero_cliente, email, telefono, puerto, tipo_cuenta, prepaid_rate_per_cubic_foot, creado_en, auth_user_id")
         .order("numero_cliente", { ascending: false });
 
       if (!error && data) {
@@ -2265,6 +2174,22 @@ export default function GestionAlmacen() {
     };
 
     cargarClientes();
+  }, []);
+
+  useEffect(() => {
+    const loadWorkflowPricing = async () => {
+      try {
+        const { data: sessionData } = await supabase.auth.getSession();
+        const response = await fetch("/api/invoice-pricing", {
+          headers: { Authorization: `Bearer ${sessionData.session?.access_token || ""}` },
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (response.ok && payload.settings) setWorkflowPricing(payload.settings);
+      } catch {
+        // Keep the safe defaults if the settings endpoint is unavailable.
+      }
+    };
+    void loadWorkflowPricing();
   }, []);
 
   // Cargar usuario autenticado y su nombre desde la tabla "personal"
@@ -2353,14 +2278,15 @@ export default function GestionAlmacen() {
           const parentKey = row.parent_box_id ? String(row.parent_box_id) : "";
           const childId = row.paquete_id ? String(row.paquete_id) : "";
 
+          if (parentKey) {
+            consolidationCounts[parentKey] = (consolidationCounts[parentKey] || 0) + 1;
+          }
+
           if (parentKey && childId) {
             if (!childrenIdsByParentId[parentKey]) {
               childrenIdsByParentId[parentKey] = [];
             }
-            if (!childrenIdsByParentId[parentKey].includes(childId)) {
-              childrenIdsByParentId[parentKey].push(childId);
-              consolidationCounts[parentKey] = (consolidationCounts[parentKey] || 0) + 1;
-            }
+            childrenIdsByParentId[parentKey].push(childId);
 
             if (!parentBoxIdByChildId[childId]) {
               parentBoxIdByChildId[childId] = parentKey;
@@ -3310,31 +3236,26 @@ export default function GestionAlmacen() {
       return;
     }
 
-    // Every box must have positive dimensions before Check-In is saved.
-    if (selectedPackage.type === "BOX") {
-      const invalidMeasurements = [
+    // Validaciones de consolidación para paquetes hijos
+    if (checkInConsolidation) {
+      const missingDimensions = [
         { label: isEs ? "alto" : "height", value: checkInHeight },
         { label: isEs ? "ancho" : "width", value: checkInWidth },
         { label: isEs ? "largo" : "length", value: checkInLength },
-      ].filter(({ value }) => {
-        const measurement = Number(value);
-        return !value.trim() || !Number.isFinite(measurement) || measurement <= 0;
-      });
+        { label: isEs ? "peso real" : "real weight", value: checkInRealWeight },
+      ].filter(({ value }) => !value.trim());
 
-      if (invalidMeasurements.length > 0) {
-        const labels = invalidMeasurements.map((field) => field.label).join(", ");
+      if (missingDimensions.length > 0) {
+        const labels = missingDimensions.map((field) => field.label).join(", ");
         setMessageModal({
           title: isEs ? "Aviso" : "Notice",
           message: isEs
-            ? `Ingresa medidas mayores que cero para ${labels} antes de guardar el Check In.`
-            : `Enter positive values for ${labels} before saving Check-In.`,
+            ? `Completa los campos de ${labels} antes de consolidar.`
+            : `Fill the following fields before consolidating: ${labels}.`,
         });
         return;
       }
-    }
 
-    // Validations for consolidated child packages.
-    if (checkInConsolidation) {
       for (const pkg of consolidatedPackages) {
         const data = childCheckInData[pkg.tracking];
         if (!data) {
@@ -3351,10 +3272,8 @@ export default function GestionAlmacen() {
           { label: CHILD_FIELD_LABELS.height[isEs ? "es" : "en"], value: data.height },
           { label: CHILD_FIELD_LABELS.width[isEs ? "es" : "en"], value: data.width },
           { label: CHILD_FIELD_LABELS.length[isEs ? "es" : "en"], value: data.length },
-        ].filter(({ value }) => {
-          const measurement = Number(value);
-          return !value.trim() || !Number.isFinite(measurement) || measurement <= 0;
-        });
+          { label: CHILD_FIELD_LABELS.weight[isEs ? "es" : "en"], value: data.weight },
+        ].filter(({ value }) => !value.trim());
 
         if (missing.length > 0) {
           const labels = missing.map((field) => field.label).join(", ");
@@ -4361,10 +4280,59 @@ const handlePackageCreated = (pkg: Package) => {
 
       {renderCheckInModal()}
 
+      {staffInvoiceSummary && (
+        <InvoiceViewModal
+          invoice={staffInvoiceSummary}
+          onClose={() => setStaffInvoiceSummary(null)}
+          onOpenShipment={(shipmentId) => {
+            setStaffInvoiceSummary(null);
+            void handleViewPackage({ id: shipmentId });
+          }}
+          actions={<button type="button" className="ga-secondary-button" onClick={() => setStaffInvoiceSummary(null)}>{isEs ? "Cerrar" : "Close"}</button>}
+        />
+      )}
+
+      {staffCustomerSummary && (() => {
+        const customerShipments = packages.filter((shipment) =>
+          (staffCustomerSummary.id && shipment.numeroClienteId === staffCustomerSummary.id) ||
+          (staffCustomerSummary.numero_cliente != null && shipment.numeroCliente === staffCustomerSummary.numero_cliente),
+        );
+        const waitingCount = customerShipments.filter((shipment) => {
+          const status = normalizeStatusText(shipment.estado || "");
+          return status.includes("descargado") || status.includes("unloaded");
+        }).length;
+        const unpaidCount = customerShipments.filter((invoice) =>
+          invoice.billing_total != null && String(invoice.invoice_status || "").toUpperCase() !== "PAID",
+        ).length;
+        const location = String(staffCustomerSummary.puerto || (isEs ? "No registrada" : "Not specified"))
+          .replaceAll("_", " ")
+          .replace(/\b\w/g, (letter) => letter.toUpperCase());
+        return <div className="ga-modal-backdrop" style={{ zIndex: 80 }} onClick={() => setStaffCustomerSummary(null)}>
+          <div className="ga-modal" role="dialog" aria-modal="true" aria-labelledby="shipment-customer-summary-title" onClick={(event) => event.stopPropagation()} style={{ width: "min(620px, 94vw)", maxHeight: "86vh", overflowY: "auto" }}>
+            <div className="ga-modal-header">
+              <h4 id="shipment-customer-summary-title">{staffCustomerSummary.nombre}, #{staffCustomerSummary.numero_cliente ?? "-"}</h4>
+              <button type="button" className="ga-icon-button ga-icon-button-light" onClick={() => setStaffCustomerSummary(null)} aria-label={isEs ? "Cerrar resumen del cliente" : "Close customer summary"}><span style={{ lineHeight: 1 }}>×</span></button>
+            </div>
+            <div className="ga-modal-body">
+              {[
+                [isEs ? "Correo" : "Email", staffCustomerSummary.email || (isEs ? "No registrado" : "Not provided")],
+                [isEs ? "Teléfono" : "Phone", staffCustomerSummary.telefono || (isEs ? "No registrado" : "Not provided")],
+                [isEs ? "Ubicación" : "Location", location],
+                [isEs ? "Cuenta" : "Account", staffCustomerSummary.auth_user_id ? (isEs ? "Activa" : "Active") : (isEs ? "Sin acceso al portal" : "No portal login")],
+                [isEs ? "Cajas esperando" : "Boxes waiting", `${waitingCount} ${isEs ? "descargadas, no recogidas" : "unloaded, not collected"}`],
+                [isEs ? "No pagadas" : "Unpaid", `${unpaidCount} ${isEs ? "factura(s)" : "invoice(s)"}`],
+              ].map(([label, value]) => <div key={label} style={{ display: "grid", gridTemplateColumns: "140px minmax(0,1fr)", gap: "0.75rem", padding: "0.35rem 0", color: "#334155", overflowWrap: "anywhere" }}><span style={{ color: "#64748b" }}>{label}</span><strong>{value}</strong></div>)}
+            </div>
+            <div className="ga-modal-footer"><button type="button" className="ga-secondary-button" onClick={() => setStaffCustomerSummary(null)}>{isEs ? "Volver al envío" : "Back to the shipment"}</button></div>
+          </div>
+        </div>;
+      })()}
+
       {isViewModalOpen && (
         <ShipmentDetailsModal
           shipment={(viewPackage || { id: "loading" }) as any}
           role="staff"
+          lastScannedAt={viewPackage?.lastScannedAt ?? null}
           isEs={isEs}
           versionLabel={`Shipments v${SHIPMENTS_TAB_VERSION}`}
           loading={!viewPackage}
@@ -4374,11 +4342,25 @@ const handlePackageCreated = (pkg: Package) => {
             setLabelPackage(shipment as Package);
           }}
           onOpenShipment={(shipmentId) => void handleViewPackage({ id: shipmentId })}
+          onOpenCustomer={handleOpenStaffCustomerSummary}
+          onOpenInvoice={handleOpenStaffInvoiceSummary}
           onPreviewPhoto={(url) => {
             setImagePreviewUrl(url);
             setIsImagePreviewOpen(true);
           }}
           onPreviewSignature={(signature) => setSignaturePreview({ id: signature.id, paths: signature.paths })}
+          adjacent={viewPackage ? (() => {
+            const shipmentList = packages.filter((pkg) => !pkg.invoiceOnly);
+            const index = shipmentList.findIndex((pkg) => pkg.id === viewPackage.id);
+            return index >= 0 ? {
+              index,
+              total: shipmentList.length,
+              onMove: (offset: number) => {
+                const nextPackage = shipmentList[index + offset];
+                if (nextPackage) void handleViewPackage(nextPackage);
+              },
+            } : undefined;
+          })() : undefined}
         />
       )}
 
@@ -4545,8 +4527,6 @@ const handlePackageCreated = (pkg: Package) => {
                 <InvoicePreview
                   clientName={invoicePackage.clienteNombre}
                 clientNumber={invoicePackage.numeroCliente ?? undefined}
-                clientEmail={invoicePackage.clienteEmail}
-                invoiceNumber={invoicePackage.invoice_number}
                 tracking={invoicePackage.tracking}
                 carrier={invoicePackage.carrier}
                 typeLabel={getCategoryLabel(invoicePackage.type, false)}
@@ -4554,18 +4534,11 @@ const handlePackageCreated = (pkg: Package) => {
                 contents={invoicePackage.dims}
                 extraCharges={invoiceExtraCharges}
                 isConsolidationBox={invoiceIsConsolidationBox}
-                consolidatedPackagesCount={invoicePackage.consolidatedChildrenTrackings?.length ?? invoicePackage.consolidationCount ?? 0}
+                consolidatedPackagesCount={invoicePackage.consolidationCount ?? undefined}
                 billingSubtotal={invoicePackage.billing_subtotal ?? null}
-                  billingTax={invoicePackage.billing_tax ?? null}
-                  billingTotal={invoicePackage.billing_total ?? null}
-                  serviceDate={getInvoiceServiceDate({ isManualInvoice: invoicePackage.type === null && invoicePackage.carrier === "Manual Invoice", invoiceDate: invoicePackage.invoice_date, containerCreatedAt: invoicePackage.containerCreatedAt, shipmentDate: invoicePackage.horaFecha })}
-                  invoiceStatus={invoicePackage.invoice_status}
-                  paymentMethod={invoicePackage.payment_method}
-                  paymentNotes={invoicePackage.payment_notes}
-                  paymentReference={invoicePackage.payment_reference}
-                  paymentDate={invoicePackage.payment_date}
-                  invoiceSentAt={invoicePackage.invoice_sent_at}
-                  lateFeeApplied={invoicePackage.late_fee_applied}
+                billingTax={invoicePackage.billing_tax ?? null}
+                billingTotal={invoicePackage.billing_total ?? null}
+                  serviceDate={invoicePackage.containerCreatedAt ?? invoicePackage.horaFecha ?? null}
                 />
               </div>
             </div>

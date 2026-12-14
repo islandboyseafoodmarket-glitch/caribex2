@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { randomUUID } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { parseInvoiceChargeLine, invalidInvoiceChargeLines, invalidStaffInvoiceChargeLines, HANDLING_FEE_RATE, roundMoney } from "@/lib/invoice-pricing";
+import { parseInvoiceChargeLine, invalidInvoiceChargeLines, invalidStaffInvoiceChargeLines, roundMoney } from "@/lib/invoice-pricing";
+import { getInvoicePricingSettings } from "@/lib/invoice-settings-server";
 
 function adminClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -36,7 +36,6 @@ export async function POST(request: Request) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(invoiceDate) || !Number.isFinite(parsedInvoiceDate.getTime()) || parsedInvoiceDate.toISOString().slice(0, 10) !== invoiceDate) {
       return NextResponse.json({ error: "Choose a valid invoice date" }, { status: 400 });
     }
-    const invoiceNumber = `INV-${invoiceDate.replace(/-/g, "")}-${randomUUID().slice(0, 8).toUpperCase()}`;
     const chargeLines = String(body?.additional_charges || "").split(",").map((line) => line.trim()).filter(Boolean);
     const customItems: unknown[] = Array.isArray(body?.custom_items) ? body.custom_items : [];
     const customChargeLines: string[] = customItems.map((item: unknown): string | null => {
@@ -50,10 +49,12 @@ export async function POST(request: Request) {
     }).filter((line): line is string => Boolean(line));
     if (customItems.length !== customChargeLines.length) return NextResponse.json({ error: "Each custom item needs a description, quantity, and positive unit price" }, { status: 400 });
     const allChargeLines = [...chargeLines, ...customChargeLines];
+    const fragileChargeLine = allChargeLines.find((line) => /fragile shipment|fragile.*cubic|cargo por envio fragil/i.test(line));
+    if (fragileChargeLine) return NextResponse.json({ error: "Fragile shipment charges can only be selected and calculated during Check In." }, { status: 400 });
     const invalidChargeLines = invalidInvoiceChargeLines(allChargeLines);
-    if (invalidChargeLines.length) return NextResponse.json({ error: `Each selected charge needs a positive amount: ${invalidChargeLines.join(", ")}` }, { status: 400 });
     const invalidStaffPrices = staff.role === "staff" ? invalidStaffInvoiceChargeLines(chargeLines) : [];
     if (invalidStaffPrices.length) return NextResponse.json({ error: "Staff can use preset charge and catalog prices only. Ask an Admin to change a charge amount." }, { status: 403 });
+    if (invalidChargeLines.length) return NextResponse.json({ error: `Each selected charge needs a positive amount: ${invalidChargeLines.join(", ")}` }, { status: 400 });
     const invoiceNote = String(body?.description ?? "").trim();
     const description = invoiceNote || allChargeLines.map((line) => parseInvoiceChargeLine(line).description).join(", ") || "Invoice items";
     const approvalStatus = invoiceNote ? "PENDING" : "APPROVED";
@@ -63,10 +64,16 @@ export async function POST(request: Request) {
     if (customerId && !customer) return NextResponse.json({ error: "Customer not found" }, { status: 404 });
     const finalSubtotal = roundMoney(allChargeLines.reduce((sum, line) => sum + parseInvoiceChargeLine(line).amount, 0));
     if (finalSubtotal <= 0) return NextResponse.json({ error: "The selected items do not have a billable amount" }, { status: 400 });
+    const pricing = await getInvoicePricingSettings(supabase);
     const taxEnabled = staff.role === "admin" && typeof body?.tax_enabled === "boolean" ? body.tax_enabled : true;
-    const finalTax = taxEnabled ? roundMoney(finalSubtotal * HANDLING_FEE_RATE) : 0;
+    const finalTax = taxEnabled ? roundMoney(finalSubtotal * pricing.handlingFeeRate) : 0;
     const finalTotal = roundMoney(finalSubtotal + finalTax);
-    const { data: shipment, error } = await supabase.from("paquetes_registro").insert({ tracking, invoice_number: invoiceNumber, invoice_date: invoiceDate, nombre_paqueteria: "Manual Invoice", tipo_paquete: "MANUAL_INVOICE", contenido: description, numero_cliente_id: customerId, registro: staff.name, estado: "Descargado", billing_subtotal: finalSubtotal, billing_tax: finalTax, billing_total: finalTotal, approval_status: approvalStatus, invoice_status: "PENDING" }).select("id, tracking, invoice_number, invoice_date, tipo_paquete, contenido, numero_cliente_id, billing_subtotal, billing_tax, billing_total, approval_status, invoice_status").single();
+    const { data: allocatedInvoiceNumber, error: allocationError } = await supabase.rpc("allocate_invoice_number", {
+      p_account_number: customer!.numero_cliente,
+      p_invoice_date: new Date(`${invoiceDate}T12:00:00-06:00`).toISOString(),
+    });
+    if (allocationError || !allocatedInvoiceNumber) throw new Error(`Could not allocate invoice number: ${allocationError?.message || "no number returned"}`);
+    const { data: shipment, error } = await supabase.from("paquetes_registro").insert({ tracking, nombre_paqueteria: "Manual Invoice", tipo_paquete: "MANUAL_INVOICE", contenido: description, numero_cliente_id: customerId, registro: staff.name, estado: "Descargado", billing_subtotal: finalSubtotal, billing_tax: finalTax, billing_total: finalTotal, approval_status: approvalStatus, invoice_status: "PENDING", invoice_date: invoiceDate, invoice_number: String(allocatedInvoiceNumber) }).select("id, tracking, tipo_paquete, contenido, numero_cliente_id, billing_subtotal, billing_tax, billing_total, approval_status, invoice_status, invoice_date, invoice_number").single();
     if (error) throw new Error(`Could not create manual invoice shipment: ${error.message}`);
     const { error: checkinError } = await supabase.from("paquetes_checkin").insert({ paquete_id: shipment.id, numero_cliente_id: customerId, cargos_adicionales: allChargeLines.join(", ") || null });
     if (checkinError) {

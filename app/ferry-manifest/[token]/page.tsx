@@ -19,6 +19,7 @@ function dateLabel(value: string) {
 function locationLabel(value: string | undefined) {
   if (value === "la_ceiba_utila") return "La Ceiba + Utila";
   if (value === "guanaja") return "Guanaja";
+  if (value === "trujillo") return "Trujillo";
   if (value === "san_pedro_sula") return "San Pedro Sula";
   if (value === "tegucigalpa") return "Tegucigalpa";
   return "Existing combined report";
@@ -56,6 +57,7 @@ export default function FerryManifestPage({ params }: { params: { token: string 
     la_ceiba: data?.entries.filter((entry) => entry.puerto === "la_ceiba") || [],
     utila: data?.entries.filter((entry) => entry.puerto === "utila") || [],
     guanaja: data?.entries.filter((entry) => entry.puerto === "guanaja") || [],
+    trujillo: data?.entries.filter((entry) => entry.puerto === "trujillo") || [],
     san_pedro_sula: data?.entries.filter((entry) => entry.puerto === "san_pedro_sula") || [],
     tegucigalpa: data?.entries.filter((entry) => entry.puerto === "tegucigalpa") || [],
   }), [data]);
@@ -167,6 +169,7 @@ export default function FerryManifestPage({ params }: { params: { token: string 
       {renderSection("la_ceiba", "La Ceiba Customers")}
       {renderSection("utila", "Utila Customers")}
       {renderSection("guanaja", "Guanaja Customers")}
+      {renderSection("trujillo", "Trujillo Customers")}
       {renderSection("san_pedro_sula", "San Pedro Sula Customers")}
       {renderSection("tegucigalpa", "Tegucigalpa Customers")}
       {!readOnly && <div className="ferry-actions"><p>Submitted rows turn grey and lock automatically. Blank rows can be completed later using this same link.</p><button type="submit" className="ferry-submit-all" disabled={submitting}>{submitting ? <Loader2 className="ferry-spin" size={18} /> : <Send size={18} />} {submitting ? "Saving…" : "Submit to Caribex"}</button></div>}

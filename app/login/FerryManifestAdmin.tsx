@@ -7,6 +7,7 @@ import { supabase } from "../../lib/supabaseClient";
 import { downloadFerryManifestExcel, FERRY_PORT_STYLES, formatFerryAccountNumber, type FerryManifestData, type FerryManifestEntry } from "../../lib/ferry-manifest-export";
 import { FERRY_PORT_LABELS, FERRY_PORT_ORDER, type FerryPort } from "../../lib/shipping-rules";
 import { formatCustomerName } from "../../lib/customer-format";
+import { adminShipmentStatusLabel } from "../../lib/admin-ui-labels";
 
 type Container = { id: string; codigo: string | null; creado_en?: string | null };
 type Manifest = {
@@ -30,6 +31,7 @@ const CARIBEX_WHATSAPP_NUMBER = "50489467476";
 const FERRY_LOCATIONS = [
   { value: "la_ceiba_utila", label: "La Ceiba + Utila" },
   { value: "guanaja", label: "Guanaja" },
+  { value: "trujillo", label: "Trujillo" },
   { value: "san_pedro_sula", label: "San Pedro Sula" },
   { value: "tegucigalpa", label: "Tegucigalpa" },
 ] as const;
@@ -46,14 +48,7 @@ function money(value: number) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(value) || 0);
 }
 
-type FerryManifestAdminProps = {
-  showBanner?: boolean;
-  billsPanelOpen?: boolean;
-  onBillsPanelOpenChange?: (open: boolean) => void;
-  onSelectedContainerChange?: (hasSelectedContainer: boolean) => void;
-};
-
-export default function FerryManifestAdmin({ showBanner = true, billsPanelOpen: controlledBillsPanelOpen, onBillsPanelOpenChange, onSelectedContainerChange }: FerryManifestAdminProps) {
+export default function FerryManifestAdmin({ showBanner = true }: { showBanner?: boolean }) {
   const [containers, setContainers] = useState<Container[]>([]);
   const [manifests, setManifests] = useState<Manifest[]>([]);
   const [selectedContainer, setSelectedContainer] = useState("");
@@ -73,9 +68,7 @@ export default function FerryManifestAdmin({ showBanner = true, billsPanelOpen: 
   const [billsData, setBillsData] = useState<FerryBillsData | null>(null);
   const [billsLoading, setBillsLoading] = useState(false);
   const [billsError, setBillsError] = useState<string | null>(null);
-  const [localBillsPanelOpen, setLocalBillsPanelOpen] = useState(false);
-  const billsPanelOpen = controlledBillsPanelOpen ?? localBillsPanelOpen;
-  const setBillsPanelVisibility = onBillsPanelOpenChange ?? setLocalBillsPanelOpen;
+  const [workspaceView, setWorkspaceView] = useState<"manifest" | "bills">("manifest");
   const [entryManifest, setEntryManifest] = useState<Manifest | null>(null);
   const [adminEntries, setAdminEntries] = useState<AdminEntry[]>([]);
   const [entryDrafts, setEntryDrafts] = useState<Record<string, { booking: string }>>({});
@@ -373,7 +366,6 @@ export default function FerryManifestAdmin({ showBanner = true, billsPanelOpen: 
           <h2>Ferry manifests</h2>
           <p>Create, manage, and share shipment manifests.</p>
         </div>
-        <button type="button" onClick={() => setBillsPanelVisibility(!billsPanelOpen)} disabled={!selectedContainer} aria-label={billsPanelOpen ? "Hide container bills" : "Show container bills"} aria-expanded={billsPanelOpen} title={selectedContainer ? "Show or hide bills for the selected container" : "Select a container to view its bills"} style={{ display: "grid", placeItems: "center", flex: "0 0 auto", width: 38, height: 38, border: "1px solid #cbd5e1", borderRadius: 9, background: billsPanelOpen ? "#eff6ff" : "#fff", color: "#0f3d68", cursor: selectedContainer ? "pointer" : "not-allowed", opacity: selectedContainer ? 1 : 0.5 }}><Receipt size={17} /></button>
       </header>}
 
       <div className="ferry-manifest-email-note">Customer confirmation emails include the submitted booking number. Dispatches shows the same manifest entries as soon as they are added, including rows still awaiting a booking number, and reports whether that booking-number email was sent. No email is sent for a row marked <strong>NO</strong>.</div>
@@ -390,6 +382,15 @@ export default function FerryManifestAdmin({ showBanner = true, billsPanelOpen: 
           <li>After each submitted booking, Caribex sends that customer a confirmation email with the booking number.</li>
         </ol>
       </details>
+
+      <div className="ferry-manifest-view-switch" role="tablist" aria-label="Ferry manifest views">
+        <button type="button" role="tab" aria-selected={workspaceView === "manifest"} className={`ferry-manifest-view-button${workspaceView === "manifest" ? " is-active" : ""}`} onClick={() => setWorkspaceView("manifest")}>
+          <Ship size={16} /> Ferry manifest
+        </button>
+        <button type="button" role="tab" aria-selected={workspaceView === "bills"} className={`ferry-manifest-view-button${workspaceView === "bills" ? " is-active" : ""}`} onClick={() => setWorkspaceView("bills")}>
+          <Receipt size={16} /> Container bills
+        </button>
+      </div>
 
       <div className="ferry-manifest-toolbar">
         <div className="ferry-manifest-location-switch" role="group" aria-label="Ferry location">
@@ -408,8 +409,6 @@ export default function FerryManifestAdmin({ showBanner = true, billsPanelOpen: 
                 setPendingError(null);
                 setBillsData(null);
                 setBillsError(null);
-                setBillsPanelVisibility(false);
-                onSelectedContainerChange?.(false);
                 setShowPackagesInContainer(false);
               }
               setSelectedLocation(location.value);
@@ -447,8 +446,6 @@ export default function FerryManifestAdmin({ showBanner = true, billsPanelOpen: 
             onChange={(event) => {
               const containerId = event.target.value;
               setSelectedContainer(containerId);
-              onSelectedContainerChange?.(Boolean(containerId));
-              setBillsPanelVisibility(false);
               setReportManifest(null);
               setReportData(null);
               setError(null);
@@ -487,11 +484,11 @@ export default function FerryManifestAdmin({ showBanner = true, billsPanelOpen: 
         <h4 style={{ margin: "0 0 0.6rem", color: "#0f3d68", fontSize: "0.9rem" }}>Packages in container awaiting official unload</h4>
         {!selectedContainer ? <p style={{ margin: 0, color: "#64748b" }}>Select a container to see packages that have not yet been officially unloaded.</p> : pendingLoading ? <p style={{ margin: 0, color: "#64748b" }}>Loading packages…</p> : pendingError ? <p style={{ margin: 0, color: "#b91c1c" }}>{pendingError}</p> : pendingPackages.length === 0 ? <p style={{ margin: 0, color: "#64748b" }}>No packages in this container are awaiting official unload.</p> : <div className="ferry-manifest-pending-list">
           <div className="ferry-manifest-pending-header"><strong>Tracking</strong><strong>Customer</strong><strong>Account</strong><strong>Status</strong></div>
-          {pendingPackages.map((item) => <div key={item.id} className="ferry-manifest-pending-row"><span data-label="Tracking">{item.tracking}</span><span data-label="Customer">{formatCustomerName(item.customer_name, "Unassigned")}</span><span data-label="Account">{item.customer_account || "—"}</span><span data-label="Status">{item.status}</span></div>)}
+          {pendingPackages.map((item) => <div key={item.id} className="ferry-manifest-pending-row"><span data-label="Tracking">{item.tracking}</span><span data-label="Customer">{formatCustomerName(item.customer_name, "Unassigned")}</span><span data-label="Account">{item.customer_account || "—"}</span><span data-label="Status">{adminShipmentStatusLabel(item.status, "Unknown")}</span></div>)}
         </div>}
       </section>}
 
-      {selectedContainer && billsPanelOpen && <section id="ferry-container-bills-panel" className="ferry-manifest-bills" aria-live="polite" style={{ margin: "0 0 1rem", padding: "1rem", border: "1px solid #dbe4ed", borderRadius: "14px", background: "#fff" }}>
+      {selectedContainer && workspaceView === "bills" && <section className="ferry-manifest-bills" aria-live="polite" style={{ margin: "0 0 1rem", padding: "1rem", border: "1px solid #dbe4ed", borderRadius: "14px", background: "#fff" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "1rem", flexWrap: "wrap", marginBottom: "0.8rem" }}>
           <div>
             <h3 style={{ margin: 0, color: "#0f3d68" }}>Container bills</h3>
@@ -524,9 +521,9 @@ export default function FerryManifestAdmin({ showBanner = true, billsPanelOpen: 
         </div>}
       </section>}
 
-      {!loading && !selectedManifest && !reportData && <div className="ferry-manifest-empty-state"><Ship size={28} /><p>{manifests.length ? "Select a container with an existing report or create a manifest for a new one." : "No ferry manifests yet. Select a container above to create the first manifest."}</p></div>}
-      {reportLoading && <p role="status" className="ferry-manifest-report-loading">Loading ferry report…</p>}
-      {reportData && reportManifest && <section className="ferry-manifest-report">
+      {workspaceView === "manifest" && !loading && !selectedManifest && !reportData && <div className="ferry-manifest-empty-state"><Ship size={28} /><p>{manifests.length ? "Select a container with an existing report or create a manifest for a new one." : "No ferry manifests yet. Select a container above to create the first manifest."}</p></div>}
+      {workspaceView === "manifest" && reportLoading && <p role="status" className="ferry-manifest-report-loading">Loading ferry report…</p>}
+      {workspaceView === "manifest" && reportData && reportManifest && <section className="ferry-manifest-report">
         <div className="ferry-manifest-report-heading">
           <div>
             <h3>Container arriving on {arrivalDateLabel(reportData.manifest.container_creado_en || reportManifest.semana_inicio)}</h3>

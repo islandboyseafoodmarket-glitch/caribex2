@@ -5,10 +5,11 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabaseClient";
 import { BrowserMultiFormatReader } from "@zxing/browser";
-import { Pencil, Trash2, Unlock, LogOut, Image as ImageIcon, Check, Send, DollarSign, ChevronDown, Package, ScanLine, AlertTriangle, QrCode, BarChart3, UserPlus, Bell, Receipt, Ship, Container, UserCog, Plus, Truck, CheckCircle2, Eye, EyeOff, Smartphone, History } from "lucide-react";
+import { Pencil, Trash2, Unlock, LogOut, Image as ImageIcon, Check, Send, DollarSign, ChevronDown, Package, ScanLine, AlertTriangle, QrCode, BarChart3, UserPlus, Bell, Receipt, Ship, Container, UserCog, Plus, Truck, CheckCircle2, Eye, EyeOff, Smartphone, History, ContactRound, Settings } from "lucide-react";
 import FerryManifestAdmin from "./FerryManifestAdmin";
 import DispatchesAdmin from "./DispatchesAdmin";
 import Client360Admin from "./Client360Admin";
+import CrmAdmin from "./CrmAdmin";
 import PaymentsAdmin, { type PaymentBalance } from "./PaymentsAdmin";
 import PaymentLedgerDialog from "../../components/PaymentLedgerDialog";
 import AdminInvoiceActions, { type AdminInvoiceAction } from "../../components/AdminInvoiceActions";
@@ -23,7 +24,7 @@ import ExpensesAdmin from "./ExpensesAdmin";
 import { formatStaffDateTime } from "../../lib/staff-date-format";
 import InvoicePreview, { type InvoicePreviewProps } from "../../components/InvoicePreview";
 import InvoiceViewModal, { type InvoiceViewData } from "../../components/InvoiceViewModal";
-import { BILLABLE_INVOICE_ITEMS, INVOICE_DISCOUNTS, MANUAL_INVOICE_CHARGE_DEFAULTS, MANUAL_INVOICE_CHARGE_OPTIONS, SALES_TAX_RATE, formatCatalogCharge, getInvoiceServiceDate, getLocalDateInputValue, roundMoney } from "../../lib/invoice-pricing";
+import { BILLABLE_INVOICE_ITEMS, INVOICE_ADDITIONAL_CHARGE_OPTIONS, INVOICE_DISCOUNTS, SALES_TAX_RATE, formatCatalogCharge, getInvoiceServiceDate, getLocalDateInputValue, roundMoney } from "../../lib/invoice-pricing";
 import { INVOICE_FILTER_COLORS, tabColorStyle } from "../../lib/shipment-colors";
 import { FERRY_PORT_LABELS, FERRY_PORT_ORDER } from "../../lib/shipping-rules";
 import { isInvoiceOnlyShipment } from "../../lib/shipment-eligibility";
@@ -32,6 +33,8 @@ import { CLIENT360_TAB_VERSION } from "../../lib/client360-version";
 import { SHIPMENTS_TAB_VERSION } from "../../lib/shipments-version";
 import { RECENT_ADMIN_UPDATES } from "../../lib/admin-updates";
 import ShipmentDetailsModal from "../../components/ShipmentDetailsModal";
+import { adminAccountTypeLabel, adminPackageTypeLabel, adminShipmentStatusLabel } from "../../lib/admin-ui-labels";
+import { fetchShipmentActivityLogs, shipmentActivityChangeLines as auditChangeLines } from "../../lib/shipment-activity";
 
 /**
  * DASHBOARD OPERATIVO - VERSIÓN VISUAL PURA
@@ -88,19 +91,8 @@ const DEFAULT_STAFF_PERMISSIONS: StaffPermissions = {
   ferry_manifests: false,
 };
 
-const ADMIN_INVOICE_ADJUSTMENT_OPTIONS = [
-  "Discount",
-  "Customer credit",
-  "Storage fees (daily)",
-  "Handling fees",
-  "Fragile shipment ($25 per cubic foot)",
-  "Documentation fees",
-  "Insurance premium (2% of insurable value)",
-  "Forklift charge ($100)",
-  "Miscellaneous fee ($10)",
-  "Consolidation fee ($2.5)",
-  "Honduran imposed duty",
-];
+const ADMIN_INVOICE_ADJUSTMENT_OPTIONS = ["Discount", "Customer credit"] as const;
+const MANUAL_INVOICE_CHARGE_OPTIONS = INVOICE_ADDITIONAL_CHARGE_OPTIONS;
 const PORTAL_EVENT_LABELS: Record<string, string> = {
   account_created: "Customer account created",
   portal_access_provisioned: "Portal access provisioned",
@@ -122,51 +114,61 @@ const auditActionLabel = (action: unknown) => {
     package_issue_photo_uploaded: "Package Issue Photo Uploaded",
     mobile_support_report: "Mobile Support Report",
     send_invoice: "Invoice Sent",
+    invoice_discount_applied: "Invoice Discount Applied",
+    invoice_discount_removed: "Invoice Discount Removed",
+    invoice_catalog_item_added: "Invoice Item Added",
+    invoice_sales_tax_toggled: "Invoice Handling Fee Updated",
     manual_invoice_created: "Manual Invoice Created",
+    package_scanned: "Package Scanned",
   };
   return labels[value] || value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 };
 
-const auditChangeLines = (log: any) => {
-  const details = log?.details || {};
-  const current = details.new && typeof details.new === "object" ? details.new : {};
-  const previous = details.old && typeof details.old === "object" ? details.old : {};
-  const fromStatus = details.from_status ?? previous.estado;
-  const toStatus = details.to_status ?? current.estado;
-  const lines: string[] = [];
-  if (details.report_message) lines.push(`Report: ${String(details.report_message)}`);
-  if (details.app_version) lines.push(`App version: ${String(details.app_version)}`);
-  if (fromStatus !== undefined && toStatus !== undefined && String(fromStatus) !== String(toStatus)) {
-    lines.push(`Stage: ${String(fromStatus || "Empty")} → ${String(toStatus || "Empty")}`);
+const isVisibleStaffActionLog = (log: any) => {
+  // Keep the Staff Activity tab complete by category. Shipment-detail history
+  // still filters scan-only noise through isMeaningfulShipmentActivity.
+  if (String(log?.action || "").toLowerCase() === "package_scanned") {
+    const source = String(log?.details?.source || "").toLowerCase();
+    return source === "scanner_workflow_app" || source === "scanner_app";
   }
-  const fields: Record<string, string> = {
-    numero_cliente_id: "Customer",
-    contenedor_id: "Container",
-    billing_subtotal: "Subtotal",
-    billing_tax: "Tax",
-    billing_total: "Total",
-    approval_status: "Invoice Approval",
-    invoice_status: "Invoice Status",
-    payment_method: "Payment Method",
-    payment_date: "Payment Date",
-    payment_reference: "Payment Reference",
-    problema: "Problem Flag",
-    problema_notas: "Problem Note",
-    cargos_adicionales: "Charges",
-  };
-  for (const [field, label] of Object.entries(fields)) {
-    if (JSON.stringify(current[field] ?? null) !== JSON.stringify(previous[field] ?? null) && (current[field] !== undefined || previous[field] !== undefined)) {
-      lines.push(`${label}: ${String(previous[field] ?? "Empty")} → ${String(current[field] ?? "Empty")}`);
+  return true;
+};
+
+type StaffActivityCategory = "ALL" | "SCANNER" | "ADMIN" | "SYSTEM";
+
+const staffActivityCategory = (log: any): StaffActivityCategory => {
+  const source = String(log?.details?.source || "").toLowerCase();
+  const action = String(log?.action || "").toLowerCase();
+  if (source === "scanner_workflow_app" || source === "scanner_app" || action.includes("workflow") || action === "package_scanned") return "SCANNER";
+  if (source === "database_trigger" || source === "system" || action.startsWith("system_") || action === "heartbeat") return "SYSTEM";
+  return "ADMIN";
+};
+
+const groupedStaffActivityLogs = (logs: any[]) => {
+  const grouped: any[] = [];
+  const cascadeGroups = new Map<string, any>();
+  for (const log of logs) {
+    const source = String(log?.details?.source || "").toLowerCase();
+    const operation = String(log?.details?.operation || "").toUpperCase();
+    const action = String(log?.action || "").toLowerCase();
+    if (source === "database_trigger" && operation === "DELETE" && action === "delete") {
+      const timestamp = new Date(log.created_at).getTime();
+      const bucket = Number.isFinite(timestamp) ? Math.floor(timestamp / 3000) : log.created_at;
+      const key = `${log.actor_id || log.actor_name || "unknown"}|${bucket}`;
+      const existing = cascadeGroups.get(key);
+      if (existing) {
+        existing.groupedCount += 1;
+        existing.groupedEntityTypes.add(log.entity_type || "record");
+        continue;
+      }
+      const groupedLog = { ...log, groupedCount: 1, groupedEntityTypes: new Set([log.entity_type || "record"]) };
+      cascadeGroups.set(key, groupedLog);
+      grouped.push(groupedLog);
+      continue;
     }
+    grouped.push(log);
   }
-  if (details.invoice_reason) lines.push(`Invoice: ${String(details.invoice_reason)}`);
-  if (details.container_code) lines.push(`Container: ${String(details.container_code)}`);
-  if (details.partial_pickup_reason) lines.push(`Partial pickup reason: ${String(details.partial_pickup_reason)}`);
-  if (Array.isArray(details.unscanned_tracking_numbers)) {
-    lines.push(`Unscanned tracking: ${details.unscanned_tracking_numbers.length ? details.unscanned_tracking_numbers.join(", ") : "None"}`);
-  }
-  if (details.changed_fields?.length) lines.push(`Updated fields: ${details.changed_fields.join(", ")}`);
-  return lines;
+  return grouped;
 };
 
 const shipmentStage = (status: string | null | undefined) => {
@@ -178,26 +180,27 @@ const shipmentStage = (status: string | null | undefined) => {
   return "RECEIVED";
 };
 
-const WEB_ADMIN_VERSION = "1.0.4";
+const WEB_ADMIN_VERSION = "1.0.5";
 const WEB_TAB_VERSIONS: Record<string, string> = {
   pedidos: SHIPMENTS_TAB_VERSION,
+  activityLogs: WEB_ADMIN_VERSION,
   finanzas: "1.0.4",
   expenses: "1.0.4",
-  ferry: "1.0.8",
+  ferry: "1.0.10",
   dispatches: "1.0.7",
   facturas: "1.0.7",
   track: "1.0.3",
 	  client360: CLIENT360_TAB_VERSION,
+	  crm: "1.0.0",
 	  incidencias: "1.0.3",
 	  clientes: "1.0.4",
 	  prepaid: "1.0.4",
-  reports: "1.2.5",
+  reports: "1.2.6",
   labels: CARIBEX_LABEL_TAB_VERSION,
   containers: "1.0.7",
   personal: "1.0.4",
-  activityLogs: "1.0.4",
-  updates: "1.0.1",
-  scannerDevices: "1.0.1",
+  updates: "1.0.2",
+  scannerDevices: "1.0.2",
   operationsOverview: "1.0.1",
   leads: "1.0.3",
   portal: "1.0.3",
@@ -224,6 +227,7 @@ const WEB_TAB_LABELS: Record<string, string> = {
   operationsOverview: "Operations Overview",
   leads: "Leads",
   portal: "Portal Alerts",
+  invoiceSettings: "Invoice Settings",
 };
 
 const webTabVersion = (tab: string) => WEB_TAB_VERSIONS[tab] || WEB_ADMIN_VERSION;
@@ -253,10 +257,8 @@ const TRACK_STAGE_STYLES: Record<string, { color: string; background: string; bo
 const App = () => {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<
-    'personal' | 'clientes' | 'prepaid' | 'client360' | 'pedidos' | 'track' | 'incidencias' | 'facturas' | 'finanzas' | 'expenses' | 'leads' | 'portal' | 'ferry' | 'dispatches' | 'containers' | 'labels' | 'reports' | 'activityLogs' | 'updates' | 'scannerDevices' | 'operationsOverview'
+    'personal' | 'clientes' | 'prepaid' | 'client360' | 'crm' | 'pedidos' | 'track' | 'incidencias' | 'facturas' | 'finanzas' | 'expenses' | 'leads' | 'portal' | 'ferry' | 'dispatches' | 'containers' | 'labels' | 'reports' | 'activityLogs' | 'updates' | 'scannerDevices' | 'operationsOverview' | 'invoiceSettings'
   >('pedidos');
-  const [ferryBillsPanelOpen, setFerryBillsPanelOpen] = useState(false);
-  const [ferryBillsAvailable, setFerryBillsAvailable] = useState(false);
   const [reportsSubTab, setReportsSubTab] = useState<"mobile" | "exceptions">("mobile");
   const [incidenciaFiltro, setIncidenciaFiltro] = useState('');
   const [expandedNavGroups, setExpandedNavGroups] = useState<Record<string, boolean>>({
@@ -332,17 +334,17 @@ const App = () => {
   type Factura = {
     id: string;
     tracking: string;
+    invoice_number: string | null;
+    invoice_date: string | null;
+    containerCreatedAt: string | null;
     clienteNumero: number | null;
     clienteNombre: string | null;
     clienteEmail: string | null;
     carrier: string | null;
     tipo_paquete: string | null;
-    invoice_number: string | null;
-    invoice_date: string | null;
     contenido: string | null;
     puerto: string | null;
     creado_en: string | null;
-    containerCreatedAt: string | null;
     subtotal: number | null;
     tax: number | null;
     total: number | null;
@@ -373,6 +375,11 @@ const App = () => {
   const [leadStageFilter, setLeadStageFilter] = useState<'ALL' | Lead['status']>('ALL');
   type PortalEvent = { id: string; customer_name: string | null; account_number: number | null; email: string; event_type: string; success: boolean; reason: string | null; created_at: string };
   const [portalEvents, setPortalEvents] = useState<PortalEvent[]>([]);
+  const latestPortalLogins = useMemo(() => Object.fromEntries(portalEvents.filter((event) => event.success).reduce((entries: Array<[string, string]>, event) => {
+    const email = event.email.trim().toLowerCase();
+    if (email && !entries.some(([key]) => key === email)) entries.push([email, event.created_at]);
+    return entries;
+  }, [])), [portalEvents]);
   type PortalAnnouncement = { id: string; title_en: string; body_en: string; title_es: string; body_es: string; is_active: boolean; version: number; updated_at: string; };
   const [portalAnnouncement, setPortalAnnouncement] = useState<PortalAnnouncement | null>(null);
   const [portalAnnouncementForm, setPortalAnnouncementForm] = useState({ title_en: '', body_en: '', title_es: '', body_es: '', is_active: true });
@@ -409,6 +416,7 @@ const App = () => {
   const [staffActionLogs, setStaffActionLogs] = useState<StaffActionLog[]>([]);
   const [staffLogSearch, setStaffLogSearch] = useState('');
   const [staffLogAction, setStaffLogAction] = useState('ALL');
+  const [staffLogCategory, setStaffLogCategory] = useState<StaffActivityCategory>('ALL');
   const [staffLogsLoading, setStaffLogsLoading] = useState(false);
   const cargarStaffActionLogs = useCallback(async (filters?: { action?: string }) => {
     setStaffLogsLoading(true);
@@ -430,6 +438,11 @@ const App = () => {
       setStaffLogsLoading(false);
     }
   }, [staffLogAction, staffLogSearch]);
+  const visibleStaffActionLogs = useMemo(() => groupedStaffActivityLogs(
+    staffActionLogs
+      .filter(isVisibleStaffActionLog)
+      .filter((log) => staffLogCategory === 'ALL' || staffActivityCategory(log) === staffLogCategory),
+  ), [staffActionLogs, staffLogCategory]);
   const [adminNotice, setAdminNotice] = useState<string | null>(null);
   const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
   const [newAdminPassword, setNewAdminPassword] = useState("");
@@ -464,6 +477,36 @@ const App = () => {
     }
   }, []);
 
+  const cargarInvoicePricingSettings = useCallback(async () => {
+    const { data: sessionData } = await supabase.auth.getSession();
+    const token = sessionData.session?.access_token;
+    if (!token) return;
+    const response = await fetch("/api/admin/invoice-pricing-settings", { headers: { Authorization: `Bearer ${token}` } });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || "Unable to load invoice pricing settings");
+    if (payload.settings) setInvoicePricingSettings(payload.settings as InvoicePricingSettings);
+  }, []);
+
+  const saveInvoicePricingSettings = async () => {
+    setInvoicePricingSettingsSaving(true);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const response = await fetch("/api/admin/invoice-pricing-settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${sessionData.session?.access_token || ""}` },
+        body: JSON.stringify(invoicePricingSettings),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || "Unable to save invoice pricing settings");
+      if (payload.settings) setInvoicePricingSettings(payload.settings as InvoicePricingSettings);
+      setAdminNotice("Invoice pricing settings saved. They apply to future and recalculated invoices.");
+    } catch (error) {
+      setAdminNotice(error instanceof Error ? error.message : "Unable to save invoice pricing settings");
+    } finally {
+      setInvoicePricingSettingsSaving(false);
+    }
+  };
+
   type InvoiceTab = 'sinAprobar' | 'aprobadas' | 'todas' | 'problemas' | 'enviadas' | 'pagadas';
   const [activeInvoiceTab, setActiveInvoiceTab] = useState<InvoiceTab>('sinAprobar');
 
@@ -485,7 +528,6 @@ const App = () => {
   const [manualInvoiceError, setManualInvoiceError] = useState<string | null>(null);
   const [manualInvoiceForm, setManualInvoiceForm] = useState({
     customerId: "",
-    tracking: "",
     invoiceDate: getLocalDateInputValue(),
     type: "PACKAGE" as "PACKAGE" | "BOX",
     description: "",
@@ -502,6 +544,9 @@ const App = () => {
   const [manualInvoiceCustomDescription, setManualInvoiceCustomDescription] = useState("");
   const [manualInvoiceCustomQuantity, setManualInvoiceCustomQuantity] = useState("1");
   const [manualInvoiceCustomPrice, setManualInvoiceCustomPrice] = useState("");
+  type InvoicePricingSettings = { handling_fee_percent: number; business_cubic_foot_rate: number; prepaid_cubic_foot_rate: number; fragile_cubic_foot_rate: number; consolidation_fee: number; updated_at?: string | null };
+  const [invoicePricingSettings, setInvoicePricingSettings] = useState<InvoicePricingSettings>({ handling_fee_percent: 15, business_cubic_foot_rate: 18, prepaid_cubic_foot_rate: 18, fragile_cubic_foot_rate: 25, consolidation_fee: 2.5 });
+  const [invoicePricingSettingsSaving, setInvoicePricingSettingsSaving] = useState(false);
   const [manualInvoiceCustomLines, setManualInvoiceCustomLines] = useState<{ description: string; quantity: number; unitPrice: number }[]>([]);
 
   const facturasFiltradas = useMemo(() => {
@@ -518,7 +563,7 @@ const App = () => {
       const searchTerm = normalizeSearch(invoiceSearch);
       const matchesSearch =
         !searchTerm ||
-        [f.clienteNombre, f.clienteNumero, f.clienteEmail, f.tracking].some((value) => normalizeSearch(value).includes(searchTerm));
+        [f.invoice_number, f.clienteNombre, f.clienteNumero, f.clienteEmail, f.tracking].some((value) => normalizeSearch(value).includes(searchTerm));
       const matchesContainer = invoiceContainerFilter === "ALL" || f.containerIds.includes(invoiceContainerFilter);
 
       if (activeInvoiceTab === 'sinAprobar') {
@@ -582,7 +627,7 @@ const App = () => {
   }), [financeRows, paymentBalances]);
 
   useEffect(() => {
-    if (activeTab !== "finanzas" && activeTab !== "client360") return;
+    if (activeTab !== "finanzas" && activeTab !== "client360" && activeTab !== "crm") return;
     const controller = new AbortController();
     setPaymentsReady(false);
     setPaymentsError(null);
@@ -649,6 +694,9 @@ const App = () => {
   type OperationsOverview = { generated_at: string; workflow: { received: number; check_in: number; in_transit: number; unloaded: number; picked_up: number }; exceptions: number; containers: number; ferry_manifests: number; ferry_dispatch_entries: number };
   const [operationsOverview, setOperationsOverview] = useState<OperationsOverview | null>(null);
   const [operationsOverviewLoading, setOperationsOverviewLoading] = useState(false);
+  const [operationsOverviewError, setOperationsOverviewError] = useState<string | null>(null);
+  const operationsOverviewRequestRef = useRef(0);
+  const operationsOverviewInFlightRef = useRef(false);
 
   const [nuevoCliente, setNuevoCliente] = useState({ ...NUEVO_CLIENTE_INITIAL });
   const [clienteEditandoId, setClienteEditandoId] = useState<string | null>(null);
@@ -685,14 +733,25 @@ const App = () => {
   const manualLabelRefreshSequenceRef = useRef(0);
   const manualLabelsSavingRef = useRef(false);
 
+  const getAdminAccessToken = useCallback(async () => {
+    // Supabase restores the browser session asynchronously after a hard
+    // navigation. Give that restore a brief window before showing an auth
+    // error in an Admin tab.
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (token) return token;
+      await new Promise((resolve) => window.setTimeout(resolve, 150));
+    }
+    throw new Error("Admin authentication is required");
+  }, []);
+
   const cargarScannerSessions = useCallback(async () => {
     if (scannerSessionsRefreshInFlightRef.current) return;
     scannerSessionsRefreshInFlightRef.current = true;
     setScannerSessionsLoading(true);
     try {
-      const { data: sessionData } = await supabase.auth.getSession();
-      const token = sessionData.session?.access_token;
-      if (!token) throw new Error("Admin authentication is required");
+      const token = await getAdminAccessToken();
       const response = await fetch("/api/admin/scanner-sessions", { headers: { Authorization: `Bearer ${token}` } });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload?.error || "Unable to load scanner devices");
@@ -703,7 +762,7 @@ const App = () => {
       setScannerSessionsLoading(false);
       scannerSessionsRefreshInFlightRef.current = false;
     }
-  }, []);
+  }, [getAdminAccessToken]);
 
   const revokeScannerSession = async (session: ScannerSession) => {
     if (!window.confirm(`Revoke the active scanner session for ${session.operator}?`)) return;
@@ -721,21 +780,60 @@ const App = () => {
   };
 
   const cargarOperationsOverview = useCallback(async () => {
+    if (operationsOverviewInFlightRef.current) return;
+    operationsOverviewInFlightRef.current = true;
+    const requestId = ++operationsOverviewRequestRef.current;
     setOperationsOverviewLoading(true);
+    setOperationsOverviewError(null);
     try {
-      const { data: sessionData } = await supabase.auth.getSession();
-      const token = sessionData.session?.access_token;
-      if (!token) throw new Error("Admin authentication is required");
-      const response = await fetch("/api/admin/operations-overview", { headers: { Authorization: `Bearer ${token}` } });
+      const token = await getAdminAccessToken();
+      const response = await fetch("/api/admin/operations-overview", { cache: "no-store", headers: { Authorization: `Bearer ${token}`, "Cache-Control": "no-cache", Pragma: "no-cache" } });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload?.error || "Unable to load operations overview");
-      setOperationsOverview(payload as OperationsOverview);
+      if (requestId === operationsOverviewRequestRef.current) setOperationsOverview(payload as OperationsOverview);
     } catch (error) {
-      setAdminNotice(error instanceof Error ? error.message : "Unable to load operations overview");
+      const message = error instanceof Error ? error.message : "Unable to load operations overview";
+      if (requestId === operationsOverviewRequestRef.current) {
+        setOperationsOverviewError(message);
+        setAdminNotice(message);
+      }
     } finally {
-      setOperationsOverviewLoading(false);
+      operationsOverviewInFlightRef.current = false;
+      if (requestId === operationsOverviewRequestRef.current) setOperationsOverviewLoading(false);
     }
-  }, []);
+  }, [getAdminAccessToken]);
+
+  useEffect(() => {
+    if (activeTab !== "operationsOverview") return;
+    void cargarOperationsOverview();
+    const interval = window.setInterval(() => void cargarOperationsOverview(), 10000);
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === "visible") void cargarOperationsOverview();
+    };
+    window.addEventListener("focus", refreshWhenVisible);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("focus", refreshWhenVisible);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+    };
+  }, [activeTab, cargarOperationsOverview]);
+
+  useEffect(() => {
+    if (activeTab !== "operationsOverview") return;
+    const refreshOverviewFromLiveData = () => void cargarOperationsOverview();
+    const overviewSubscription = supabase
+      .channel("realtime-operations-overview")
+      .on("postgres_changes", { event: "*", schema: "public", table: "paquetes_registro" }, refreshOverviewFromLiveData)
+      .on("postgres_changes", { event: "*", schema: "public", table: "paquetes_checkin" }, refreshOverviewFromLiveData)
+      .on("postgres_changes", { event: "*", schema: "public", table: "contenedores" }, refreshOverviewFromLiveData)
+      .on("postgres_changes", { event: "*", schema: "public", table: "ferry_manifests" }, refreshOverviewFromLiveData)
+      .on("postgres_changes", { event: "*", schema: "public", table: "ferry_manifest_entries" }, refreshOverviewFromLiveData)
+      .subscribe();
+    return () => {
+      supabase.removeChannel(overviewSubscription);
+    };
+  }, [activeTab, cargarOperationsOverview]);
 
   useEffect(() => {
     if (activeTab !== "labels") return;
@@ -775,6 +873,12 @@ const App = () => {
       window.clearInterval(interval);
       window.removeEventListener("focus", refreshLabels);
     };
+  }, [activeTab]);
+
+  useEffect(() => {
+    // Notices belong to the action that produced them. Do not carry an error
+    // from Operations Overview or Scanner Devices into another Admin tab.
+    setAdminNotice(null);
   }, [activeTab]);
 
   const generateNewBoxLabels = async (requestedCount = newBoxLabelCount) => {
@@ -996,7 +1100,7 @@ const App = () => {
     setPedidoDetalleLoading(true);
 
     try {
-      const [{ data, error }, { data: checkins, error: checkinError }, { data: links, error: linkError }, { data: logs, error: logError }, { data: pickupSignatures, error: signatureError }, { data: ferryEntries, error: ferryError }] = await Promise.all([
+      const [{ data, error }, { data: checkins, error: checkinError }, { data: links, error: linkError }, logs, { data: latestScan, error: latestScanError }, { data: pickupSignatures, error: signatureError }, { data: ferryEntries, error: ferryError }] = await Promise.all([
         supabase
           .from("paquetes_registro")
           .select("*, numero_cliente:numero_cliente_id (*)")
@@ -1010,12 +1114,15 @@ const App = () => {
           .from("contenedor_paquetes")
           .select("contenedor_id, contenedores:contenedor_id (id, codigo, creado_en)")
           .eq("paquete_id", id),
+        fetchShipmentActivityLogs(supabase, id, true),
         supabase
           .from("staff_action_logs")
-          .select("id, actor_name, actor_email, actor_role, action, success, error_message, details, created_at")
+          .select("created_at")
           .eq("entity_id", id)
-          .order("created_at", { ascending: true })
-          .limit(500),
+          .eq("action", "package_scanned")
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle(),
         supabase
           .from("pickup_signatures")
           .select("id, signed_at, shipment_ids, trackings, signature_paths, captured_by_role")
@@ -1033,7 +1140,7 @@ const App = () => {
       if (error) throw error;
       if (checkinError) throw checkinError;
       if (linkError) throw linkError;
-      if (logError) throw logError;
+      if (latestScanError) throw latestScanError;
       if (ferryError) throw ferryError;
       if (signatureError) console.warn("Pickup signature history is unavailable for this shipment.", signatureError.message);
 
@@ -1092,7 +1199,9 @@ const App = () => {
           consolidates: (children || []).map((child: any) => child.paquetes_registro).filter(Boolean),
           parent_box_id: parentLink?.parent_box_id || null,
           activity: logs || [],
+          lastScannedAt: latestScan?.created_at || null,
           pickupSignatures: signaturesForShipment,
+          ferryEntries: ferryEntries || [],
           ferryDispatch,
           ferryDispatchStatus: ferryDispatch
             ? ferryBookingNumber
@@ -1502,7 +1611,7 @@ const App = () => {
     shipments.forEach((shipment) => { const key = shipment.containerLabels?.[0] || 'No container assigned'; grouped.set(key, [...(grouped.get(key) || []), shipment]); });
     const groupedSections = Array.from(grouped.entries()).map(([container, containerShipments]) => {
       const containerTotal = containerShipments.reduce((sum, shipment) => sum + Number(shipment.cubic_feet || 0), 0);
-      const rows = containerShipments.map((shipment) => `<tr><td>${String(shipment.tracking || '-')}</td><td>${String(shipment.carrier || '-')}</td><td>${String(shipment.tipo_paquete || '-')}</td><td>${String(shipment.estado || '-')}</td><td>${String(shipment.contenido || '-')}</td><td>${[shipment.largo, shipment.ancho, shipment.alto].every((value) => Number(value) > 0) ? `${shipment.largo} × ${shipment.ancho} × ${shipment.alto} in` : '-'}</td><td>${Number(shipment.cubic_feet || 0).toFixed(2)} ft³</td><td>$${(Number(shipment.cubic_feet || 0) * rate).toFixed(2)}</td><td>${formatStaffDateTime(shipment.hora_fecha || '')}</td></tr>`).join('');
+      const rows = containerShipments.map((shipment) => `<tr><td>${String(shipment.tracking || '-')}</td><td>${String(shipment.carrier || '-')}</td><td>${adminPackageTypeLabel(shipment.tipo_paquete, '-')}</td><td>${adminShipmentStatusLabel(shipment.estado, '-')}</td><td>${String(shipment.contenido || '-')}</td><td>${[shipment.largo, shipment.ancho, shipment.alto].every((value) => Number(value) > 0) ? `${shipment.largo} × ${shipment.ancho} × ${shipment.alto} in` : '-'}</td><td>${Number(shipment.cubic_feet || 0).toFixed(2)} ft³</td><td>$${(Number(shipment.cubic_feet || 0) * rate).toFixed(2)}</td><td>${formatStaffDateTime(shipment.hora_fecha || '')}</td></tr>`).join('');
       return `<section><h2>${container} <span>(${containerShipments.length} shipment${containerShipments.length === 1 ? '' : 's'} · ${containerTotal.toFixed(2)} ft³)</span></h2><table><thead><tr><th>Tracking</th><th>Carrier</th><th>Type</th><th>Stage</th><th>Contents</th><th>Dimensions</th><th>Cubic feet</th><th>Usage value</th><th>Date</th></tr></thead><tbody>${rows}</tbody></table></section>`;
     }).join('') || '<p>No shipments recorded for this prepaid account.</p>';
     const reportTotal = shipments.reduce((sum, shipment) => sum + Number(shipment.cubic_feet || 0), 0);
@@ -1597,7 +1706,7 @@ const App = () => {
     const { data, error } = await supabase
       .from("paquetes_registro")
       .select(
-        "id, tracking, nombre_paqueteria, tipo_paquete, invoice_number, invoice_date, contenido, notas, notas_imagenes, issue_status, billing_subtotal, billing_tax, billing_total, approval_status, invoice_status, payment_method, payment_notes, payment_reference, payment_date, invoice_sent_at, customer_invoice_note, cubic_feet, prepaid_review_required, prepaid_review_status, creado_en, numero_cliente:numero_cliente_id (id, numero_cliente, nombre, email, puerto)",
+        "id, tracking, invoice_number, invoice_date, nombre_paqueteria, tipo_paquete, contenido, notas, notas_imagenes, issue_status, billing_subtotal, billing_tax, billing_total, approval_status, invoice_status, payment_method, payment_notes, payment_reference, payment_date, invoice_sent_at, customer_invoice_note, cubic_feet, prepaid_review_required, prepaid_review_status, creado_en, numero_cliente:numero_cliente_id (id, numero_cliente, nombre, email, puerto)",
       )
       .or("estado.ilike.%descargado%,estado.ilike.%entregado%")
       .order("creado_en", { ascending: false });
@@ -1617,8 +1726,8 @@ const App = () => {
           ])
         : [{ data: [] }, { data: [] }, { data: [] }];
       const containerById = new Map((containers || []).map((container: any) => [container.id, container]));
-      const containersByPackage = new Map<string, { ids: string[]; labels: string[] }>();
       const containerDateByPackage = new Map<string, string>();
+      const containersByPackage = new Map<string, { ids: string[]; labels: string[] }>();
       (links || []).forEach((link: any) => {
         const container = containerById.get(link.contenedor_id);
         const current = containersByPackage.get(link.paquete_id) || { ids: [], labels: [] };
@@ -1636,14 +1745,14 @@ const App = () => {
       const mapped = (data as any[]).map((row) => ({
         id: row.id as string,
         tracking: (row.tracking as string) || "-",
+        invoice_number: (row.invoice_number as string | null) ?? null,
+        invoice_date: (row.invoice_date as string | null) ?? null,
+        containerCreatedAt: containerDateByPackage.get(row.id) ?? null,
         clienteNumero: row.numero_cliente?.numero_cliente ?? null,
         clienteNombre: row.numero_cliente?.nombre ?? null,
         clienteEmail: row.numero_cliente?.email ?? null,
         puerto: row.numero_cliente?.puerto ?? null,
         creado_en: row.creado_en ?? null,
-        invoice_number: row.invoice_number ?? null,
-        invoice_date: row.invoice_date ?? null,
-        containerCreatedAt: containerDateByPackage.get(row.id) ?? null,
         carrier: (row.nombre_paqueteria as string) || null,
         tipo_paquete: (row.tipo_paquete as string) || null,
         contenido: (row.contenido as string) || null,
@@ -1679,7 +1788,7 @@ const App = () => {
     setIsManualInvoiceOpen(false);
     setManualInvoiceError(null);
     setManualInvoiceSaving(false);
-    setManualInvoiceForm({ customerId: "", tracking: "", invoiceDate: getLocalDateInputValue(), type: "PACKAGE", description: "", height: "", width: "", length: "", weight: "", charges: {}, taxEnabled: true });
+    setManualInvoiceForm({ customerId: "", invoiceDate: getLocalDateInputValue(), type: "PACKAGE", description: "", height: "", width: "", length: "", weight: "", charges: {}, taxEnabled: true });
     setManualInvoiceCatalogItem("");
     setManualInvoiceCatalogQuantity("1");
     setManualInvoiceCatalogLines([]);
@@ -1718,6 +1827,10 @@ const App = () => {
       setManualInvoiceError("Select a customer for the invoice.");
       return;
     }
+    if (!manualInvoiceForm.invoiceDate) {
+      setManualInvoiceError("Select an invoice date.");
+      return;
+    }
     const selectedCharges = Object.entries(manualInvoiceForm.charges);
     const invalidCharge = selectedCharges.find(([label, amount]) => !Number.isFinite(Number(amount)) || Number(amount) <= 0);
     if (invalidCharge) {
@@ -1739,14 +1852,13 @@ const App = () => {
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({
           customer_id: manualInvoiceForm.customerId || null,
-          tracking: manualInvoiceForm.tracking.trim() || undefined,
+          invoice_date: manualInvoiceForm.invoiceDate,
           description: manualInvoiceForm.description.trim(),
           additional_charges: [...selectedCharges.map(([label, amount]) => `${label} (+$${Number(amount).toFixed(2)})`), ...pendingCatalogLines.map((line) => {
             const item = BILLABLE_INVOICE_ITEMS.find((candidate) => candidate.id === line.itemId);
             return item ? formatCatalogCharge(item, line.quantity) : null;
           }).filter((charge): charge is string => Boolean(charge))].join(", ") || null,
           custom_items: manualInvoiceCustomLines,
-          invoice_date: manualInvoiceForm.invoiceDate,
           tax_enabled: manualInvoiceForm.taxEnabled,
         }),
       });
@@ -1817,17 +1929,23 @@ const App = () => {
   }, [activeTab, cargarLeads, cargarPortalEvents]);
 
   useEffect(() => {
-    if (activeTab !== "ferry") {
-      setFerryBillsPanelOpen(false);
-      setFerryBillsAvailable(false);
-    }
-  }, [activeTab]);
-
-  useEffect(() => {
     if (activeTab !== "scannerDevices") return;
     const interval = window.setInterval(() => { void cargarScannerSessions(); }, 10000);
     return () => window.clearInterval(interval);
   }, [activeTab, cargarScannerSessions]);
+
+  useEffect(() => {
+    if (activeTab !== "activityLogs") return;
+    const refresh = () => { if (document.visibilityState === "visible") void cargarStaffActionLogs(); };
+    const interval = window.setInterval(refresh, 10000);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [activeTab, cargarStaffActionLogs]);
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -1990,7 +2108,6 @@ const App = () => {
     const { data: consolidated } = checkin?.consolidacion
       ? await supabase.from("paquetes_checkin").select("paquete_id").eq("parent_box_id", factura.id)
       : { data: [] as { paquete_id: string }[] };
-    const consolidatedPackageCount = new Set((consolidated || []).map((child: any) => String(child.paquete_id || "")).filter(Boolean)).size;
     invoicePrintWindowRef.current = printWindow;
     setInvoicePrintData({
       clientName: factura.clienteNombre,
@@ -2002,7 +2119,7 @@ const App = () => {
       contents: factura.contenido,
       extraCharges: String(checkin?.cargos_adicionales || "").split(",").map((item) => item.trim()).filter(Boolean),
       isConsolidationBox: Boolean(checkin?.consolidacion),
-      consolidatedPackagesCount: consolidatedPackageCount,
+      consolidatedPackagesCount: consolidated?.length || 0,
       billingSubtotal: factura.subtotal,
       billingTax: factura.tax,
       billingTotal: factura.total,
@@ -2020,17 +2137,16 @@ const App = () => {
 
   const openInvoiceSummary = (factura: Factura) => {
     const ledger = paymentBalances[factura.id];
-    setTrackInvoiceSummary({ id: factura.id, tracking: factura.tracking, invoiceNumber: factura.invoice_number, clientName: factura.clienteNombre, clientNumber: factura.clienteNumero, carrier: factura.carrier, typeLabel: factura.tipo_paquete || "Shipment", contents: factura.contenido, billingSubtotal: factura.subtotal, billingTax: factura.tax, billingTotal: factura.total, serviceDate: getInvoiceServiceDate({ isManualInvoice: String(factura.tipo_paquete || "").toUpperCase() === "MANUAL_INVOICE", invoiceDate: factura.invoice_date, containerCreatedAt: factura.containerCreatedAt, createdAt: factura.creado_en }), approvalStatus: factura.approval_status || "PENDING", paymentStatus: factura.invoice_status === "PAID" ? "Paid" : "Not paid", paidAmount: ledger?.paid ?? null, balanceAmount: ledger?.balance ?? null, container: factura.containerLabels?.filter(Boolean).join(", ") || "-" });
+    setTrackInvoiceSummary({ id: factura.id, tracking: factura.tracking, clientName: factura.clienteNombre, clientNumber: factura.clienteNumero, carrier: factura.carrier, typeLabel: factura.tipo_paquete || "Shipment", contents: factura.contenido, billingSubtotal: factura.subtotal, billingTax: factura.tax, billingTotal: factura.total, serviceDate: getInvoiceServiceDate({ isManualInvoice: String(factura.tipo_paquete || "").toUpperCase() === "MANUAL_INVOICE", invoiceDate: factura.invoice_date, containerCreatedAt: factura.containerCreatedAt, createdAt: factura.creado_en }), approvalStatus: factura.approval_status || "PENDING", paymentStatus: factura.invoice_status === "PAID" ? "Paid" : "Not paid", paidAmount: ledger?.paid ?? null, balanceAmount: ledger?.balance ?? null, container: factura.containerLabels?.filter(Boolean).join(", ") || "-" });
   };
 
   const openActualInvoice = async (factura: Factura) => {
     setActualInvoicePreviewLoading(true);
-    setActualInvoicePreview({ clientName: factura.clienteNombre, clientNumber: factura.clienteNumero, clientEmail: factura.clienteEmail, invoiceNumber: factura.invoice_number, tracking: factura.tracking, carrier: factura.carrier, typeLabel: factura.tipo_paquete || "Shipment", contents: factura.contenido, billingSubtotal: factura.subtotal, billingTax: factura.tax, billingTotal: factura.total, serviceDate: getInvoiceServiceDate({ isManualInvoice: String(factura.tipo_paquete || "").toUpperCase() === "MANUAL_INVOICE", invoiceDate: factura.invoice_date, containerCreatedAt: factura.containerCreatedAt, createdAt: factura.creado_en }), invoiceStatus: factura.invoice_status });
+    setActualInvoicePreview({ clientName: factura.clienteNombre, clientNumber: factura.clienteNumero, invoiceNumber: factura.invoice_number, clientEmail: factura.clienteEmail, tracking: factura.tracking, carrier: factura.carrier, typeLabel: factura.tipo_paquete || "Shipment", contents: factura.contenido, billingSubtotal: factura.subtotal, billingTax: factura.tax, billingTotal: factura.total, serviceDate: getInvoiceServiceDate({ isManualInvoice: String(factura.tipo_paquete || "").toUpperCase() === "MANUAL_INVOICE", invoiceDate: factura.invoice_date, containerCreatedAt: factura.containerCreatedAt, createdAt: factura.creado_en }), invoiceStatus: factura.invoice_status });
     const { data: checkin } = await supabase.from("paquetes_checkin").select("alto, ancho, largo, cargos_adicionales, consolidacion").eq("paquete_id", factura.id).order("creado_en", { ascending: false }).limit(1).maybeSingle();
     const { data: consolidated } = checkin?.consolidacion ? await supabase.from("paquetes_checkin").select("paquete_id").eq("parent_box_id", factura.id) : { data: [] as { paquete_id: string }[] };
-    const consolidatedPackageCount = new Set((consolidated || []).map((child: any) => String(child.paquete_id || "")).filter(Boolean)).size;
     const dimensions = [checkin?.largo, checkin?.ancho, checkin?.alto].map(Number);
-    setActualInvoicePreview({ clientName: factura.clienteNombre, clientNumber: factura.clienteNumero, clientEmail: factura.clienteEmail, invoiceNumber: factura.invoice_number, tracking: factura.tracking, carrier: factura.carrier, typeLabel: factura.tipo_paquete || "Shipment", boxSize: dimensions.every((value) => Number.isFinite(value) && value > 0) ? dimensions.join(" x ") : null, contents: factura.contenido, extraCharges: String(checkin?.cargos_adicionales || "").split(",").map((item) => item.trim()).filter(Boolean), isConsolidationBox: Boolean(checkin?.consolidacion), consolidatedPackagesCount: consolidatedPackageCount, billingSubtotal: factura.subtotal, billingTax: factura.tax, billingTotal: factura.total, serviceDate: getInvoiceServiceDate({ isManualInvoice: String(factura.tipo_paquete || "").toUpperCase() === "MANUAL_INVOICE", invoiceDate: factura.invoice_date, containerCreatedAt: factura.containerCreatedAt, createdAt: factura.creado_en }), invoiceStatus: factura.invoice_status, paymentMethod: factura.payment_method, paymentNotes: factura.payment_notes, paymentReference: factura.payment_reference, paymentDate: factura.payment_date, invoiceSentAt: factura.invoice_sent_at, lateFeeApplied: factura.late_fee_applied });
+    setActualInvoicePreview({ clientName: factura.clienteNombre, clientNumber: factura.clienteNumero, invoiceNumber: factura.invoice_number, clientEmail: factura.clienteEmail, tracking: factura.tracking, carrier: factura.carrier, typeLabel: factura.tipo_paquete || "Shipment", boxSize: dimensions.every((value) => Number.isFinite(value) && value > 0) ? dimensions.join(" x ") : null, contents: factura.contenido, extraCharges: String(checkin?.cargos_adicionales || "").split(",").map((item) => item.trim()).filter(Boolean), isConsolidationBox: Boolean(checkin?.consolidacion), consolidatedPackagesCount: consolidated?.length || 0, billingSubtotal: factura.subtotal, billingTax: factura.tax, billingTotal: factura.total, serviceDate: getInvoiceServiceDate({ isManualInvoice: String(factura.tipo_paquete || "").toUpperCase() === "MANUAL_INVOICE", invoiceDate: factura.invoice_date, containerCreatedAt: factura.containerCreatedAt, createdAt: factura.creado_en }), invoiceStatus: factura.invoice_status, paymentMethod: factura.payment_method, paymentNotes: factura.payment_notes, paymentReference: factura.payment_reference, paymentDate: factura.payment_date, invoiceSentAt: factura.invoice_sent_at, lateFeeApplied: factura.late_fee_applied });
     setActualInvoicePreviewLoading(false);
   };
 
@@ -2141,7 +2257,7 @@ const App = () => {
   );
 
   return (
-    <div className={`dashboard-root ${activeTab === 'facturas' ? 'dashboard-root--invoices' : ''} ${activeTab === 'leads' ? 'dashboard-root--leads' : ''} ${activeTab === 'containers' ? 'dashboard-root--containers' : ''}`}>
+    <div className={`dashboard-root ${activeTab === 'facturas' ? 'dashboard-root--invoices' : ''} ${activeTab === 'leads' ? 'dashboard-root--leads' : ''} ${activeTab === 'containers' ? 'dashboard-root--containers' : ''} ${activeTab === 'scannerDevices' ? 'dashboard-root--scanner-devices' : ''}`}>
       <style suppressHydrationWarning>{`
         :root {
           --bg-main: #c9e1f3;
@@ -2177,6 +2293,9 @@ const App = () => {
           max-width: 1900px;
         }
         .dashboard-root--containers {
+          max-width: 1900px;
+        }
+        .dashboard-root--scanner-devices {
           max-width: 1900px;
         }
 
@@ -2556,6 +2675,17 @@ const App = () => {
           container-type: inline-size;
         }
 
+        .data-card--scanner-devices {
+          min-width: 0;
+          max-width: 100%;
+          padding: 32px;
+          container-type: inline-size;
+        }
+
+        .data-card--scanner-devices .activity-logs-table {
+          min-width: 1120px;
+        }
+
         .activity-logs-table-wrap {
           width: 100%;
           max-width: 100%;
@@ -2567,6 +2697,26 @@ const App = () => {
         .activity-logs-table {
           width: 100%;
           min-width: 1180px;
+        }
+
+        .admin-updates-table {
+          min-width: 0;
+          table-layout: fixed;
+        }
+
+        .admin-updates-table col:nth-child(1) { width: 10%; }
+        .admin-updates-table col:nth-child(2) { width: 16%; }
+        .admin-updates-table col:nth-child(3) { width: 15%; }
+        .admin-updates-table col:nth-child(4) { width: 16%; }
+        .admin-updates-table col:nth-child(5) { width: 33%; }
+        .admin-updates-table col:nth-child(6) { width: 10%; }
+
+        .admin-updates-table th,
+        .admin-updates-table td {
+          white-space: normal;
+          overflow-wrap: anywhere;
+          word-break: normal;
+          vertical-align: top;
         }
 
         @container (max-width: 1180px) {
@@ -2857,6 +3007,7 @@ const App = () => {
         <div className="admin-sidebar-group">
           <button type="button" className="admin-sidebar-group-title" onClick={() => toggleNavGroup('customers')}>Customers <ChevronDown size={14} className={expandedNavGroups.customers ? 'nav-chevron is-open' : 'nav-chevron'} /></button>
           {expandedNavGroups.customers && <div className="admin-sidebar-items">
+            <button className={`admin-sidebar-item admin-sidebar-item--customers ${activeTab === 'crm' ? 'active' : ''}`} onClick={() => setActiveTab('crm')}><ContactRound /> CRM <span className="count-badge">{clientes.length}</span></button>
             <button className={`admin-sidebar-item admin-sidebar-item--customers ${activeTab === 'clientes' ? 'active' : ''}`} onClick={() => setActiveTab('clientes')}><UserPlus /> Customer # <span className="count-badge">{clientes.length}</span></button>
             <button className={`admin-sidebar-item admin-sidebar-item--customers ${activeTab === 'prepaid' ? 'active' : ''}`} onClick={() => setActiveTab('prepaid')}><DollarSign /> Prepaid accounts <span className="count-badge">{clientes.filter((customer) => customer.tipo_cuenta === 'Developer / Builder — Prepaid').length}</span></button>
             <button className={`admin-sidebar-item admin-sidebar-item--customers ${activeTab === 'leads' ? 'active' : ''}`} onClick={() => setActiveTab('leads')}><UserPlus /> Leads <span className="count-badge">{leads.filter((lead) => lead.status === 'NEW').length}</span></button>
@@ -2881,12 +3032,13 @@ const App = () => {
             <button className={`admin-sidebar-item admin-sidebar-item--admin ${activeTab === 'activityLogs' ? 'active' : ''}`} onClick={() => { setActiveTab('activityLogs'); void cargarStaffActionLogs(); }}><Bell /> Activity logs</button>
             <button className={`admin-sidebar-item admin-sidebar-item--admin ${activeTab === 'updates' ? 'active' : ''}`} onClick={() => setActiveTab('updates')}><History /> Updates</button>
             <button className={`admin-sidebar-item admin-sidebar-item--admin ${activeTab === 'scannerDevices' ? 'active' : ''}`} onClick={() => { setActiveTab('scannerDevices'); void cargarScannerSessions(); }}><Smartphone /> Scanner devices</button>
+            <button className={`admin-sidebar-item admin-sidebar-item--admin ${activeTab === 'invoiceSettings' ? 'active' : ''}`} onClick={() => { setActiveTab('invoiceSettings'); void cargarInvoicePricingSettings(); }}><Settings /> Invoice settings</button>
           </div>}
         </div>
       </aside>
 
       {/* Card de Visualización de Datos */}
-        <div className={`data-card ${activeTab === 'facturas' ? 'data-card--invoices' : ''} ${activeTab === 'finanzas' ? 'data-card--payments' : ''} ${activeTab === 'expenses' ? 'data-card--expenses' : ''} ${activeTab === 'activityLogs' ? 'data-card--activity' : ''} ${activeTab === 'ferry' ? 'data-card--ferry' : ''}`}>
+        <div className={`data-card ${activeTab === 'facturas' ? 'data-card--invoices' : ''} ${activeTab === 'finanzas' ? 'data-card--payments' : ''} ${activeTab === 'expenses' ? 'data-card--expenses' : ''} ${activeTab === 'activityLogs' ? 'data-card--activity' : ''} ${activeTab === 'ferry' ? 'data-card--ferry' : ''} ${activeTab === 'scannerDevices' ? 'data-card--scanner-devices' : ''}`}>
         <div className="card-header-inner" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem' }}>
           <div>
             <h3>
@@ -2905,6 +3057,8 @@ const App = () => {
                   ? 'Listado de Clientes'
                 : activeTab === 'prepaid'
                   ? 'Prepaid Accounts'
+                  : activeTab === 'crm'
+                    ? 'Customer CRM'
                   : activeTab === 'client360'
                     ? 'Client 360'
                   : activeTab === 'pedidos'
@@ -2946,6 +3100,8 @@ const App = () => {
                   ? `${clientes.length} registro${clientes.length === 1 ? '' : 's'} en esta categoría`
                 : activeTab === 'prepaid'
                   ? `${clientes.filter((customer) => customer.tipo_cuenta === 'Developer / Builder — Prepaid').length} prepaid customer accounts`
+                  : activeTab === 'crm'
+                    ? 'Customer search, invoice numbers, balances, and follow-up workspace'
                   : activeTab === 'client360'
                     ? 'Complete customer profile and operational history'
                   : activeTab === 'pedidos'
@@ -2973,7 +3129,6 @@ const App = () => {
                       : 'Create, share, and archive weekly ferry manifests'}
             </span>
           </div>
-          {activeTab === 'ferry' && <button type="button" className="pa-secondary-btn" disabled={!ferryBillsAvailable} onClick={() => setFerryBillsPanelOpen((open) => !open)} aria-label={ferryBillsPanelOpen ? 'Hide bills for selected container' : 'Show bills for selected container'} aria-expanded={ferryBillsPanelOpen} aria-controls="ferry-container-bills-panel" title={ferryBillsAvailable ? 'Show or hide bills for the selected container' : 'Select a container to view its bills'} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 38, height: 38, padding: 0, flexShrink: 0 }}><Receipt size={17} /></button>}
           {activeTab !== 'labels' && <span style={{ flexShrink: 0, border: '1px solid #bfdbfe', borderRadius: '999px', background: '#eff6ff', color: '#1d4ed8', padding: '0.3rem 0.65rem', fontSize: '0.74rem', fontWeight: 800, whiteSpace: 'nowrap' }}>{activeTab === 'reports' ? `Web Reports Volume ${webTabVersion(activeTab)}` : `Web ${webTabLabel(activeTab)} v${webTabVersion(activeTab)}`}</span>}
           {activeTab === 'facturas' && (
             <button type="button" className="pa-primary-btn" onClick={() => { setManualInvoiceError(null); setIsManualInvoiceOpen(true); }} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', whiteSpace: 'nowrap' }}>
@@ -3116,7 +3271,9 @@ const App = () => {
         {adminNotice && <div style={{ margin: '0.75rem 0', padding: '0.75rem 1rem', borderRadius: '0.75rem', background: '#dcfce7', border: '1px solid #86efac', color: '#166534', display: 'flex', justifyContent: 'space-between' }}><span>{adminNotice}</span><button type="button" onClick={() => setAdminNotice(null)} style={{ border: 0, background: 'transparent', color: 'inherit', cursor: 'pointer', fontWeight: 700 }}>Dismiss</button></div>}
         {customerLoadError && <div role="alert" style={{ margin: '0.75rem 0', padding: '0.75rem 1rem', borderRadius: '0.75rem', background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b' }}>Customers could not be loaded: {customerLoadError}</div>}
 
-        {activeTab === 'client360' && <Client360Admin clientes={clientes} pedidos={pedidos} facturas={facturas} paymentBalances={paymentBalances} onOpenShipmentDetails={abrirDetallePedido} />}
+        {activeTab === 'crm' && <CrmAdmin clientes={clientes} pedidos={pedidos} facturas={facturas} paymentBalances={paymentBalances} onOpenShipmentDetails={abrirDetallePedido} />}
+
+        {activeTab === 'client360' && <Client360Admin clientes={clientes} pedidos={pedidos} facturas={facturas} paymentBalances={paymentBalances} latestPortalLogins={latestPortalLogins} onOpenShipmentDetails={abrirDetallePedido} />}
 
         {activeTab === 'leads' && (() => {
           const stageCounts = { ALL: leads.length, NEW: leads.filter((lead) => lead.status === 'NEW').length, CONTACTED: leads.filter((lead) => lead.status === 'CONTACTED').length, CLOSED: leads.filter((lead) => lead.status === 'CLOSED').length, SPAM: leads.filter((lead) => lead.status === 'SPAM').length };
@@ -3182,6 +3339,12 @@ const App = () => {
         {activeTab === 'activityLogs' && <div style={{ width: '100%' }}>
           <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap', marginBottom: '1rem' }}>
             <input value={staffLogSearch} onChange={(event) => setStaffLogSearch(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void cargarStaffActionLogs(); }} placeholder="Search staff, tracking, customer, table" style={{ minWidth: 280, flex: 1, padding: '0.65rem 0.8rem', border: '1px solid #cbd5e1', borderRadius: '0.6rem' }} />
+            <select aria-label="Staff activity category" value={staffLogCategory} onChange={(event) => setStaffLogCategory(event.target.value as StaffActivityCategory)} style={{ padding: '0.65rem 0.8rem', border: '1px solid #cbd5e1', borderRadius: '0.6rem' }}>
+              <option value="ALL">All activity</option>
+              <option value="SCANNER">Scanner Workflow Activity</option>
+              <option value="ADMIN">Administrative Changes</option>
+              <option value="SYSTEM">Database / System Events</option>
+            </select>
             <select value={staffLogAction} onChange={(event) => { const action = event.target.value; setStaffLogAction(action); void cargarStaffActionLogs({ action }); }} style={{ padding: '0.65rem 0.8rem', border: '1px solid #cbd5e1', borderRadius: '0.6rem' }}>
               <option value="ALL">All actions</option>
               <option value="insert">Created</option>
@@ -3192,18 +3355,19 @@ const App = () => {
             </select>
             <button type="button" className="pa-primary-btn" onClick={() => void cargarStaffActionLogs()} disabled={staffLogsLoading}>{staffLogsLoading ? 'Loading…' : 'Refresh logs'}</button>
           </div>
-          {staffActionLogs.length === 0 ? <p style={{ padding: '1.5rem', color: '#64748b' }}>{staffLogsLoading ? 'Loading staff activity…' : 'No staff activity has been recorded yet.'}</p> : (
+          <p style={{ margin: '-0.35rem 0 1rem', color: '#64748b', fontSize: '0.82rem' }}>Scanner Workflow Activity contains stage scans from the Android workflow. Administrative Changes contains actions taken by staff or Admin. Database / System Events contains trigger and system records; cascade records are grouped into one readable event.</p>
+          {visibleStaffActionLogs.length === 0 ? <p style={{ padding: '1.5rem', color: '#64748b' }}>{staffLogsLoading ? 'Loading staff activity…' : 'No relevant staff activity has been recorded yet.'}</p> : (
             <div className="activity-logs-table-wrap" tabIndex={0} role="region" aria-label="Staff activity log table; scroll horizontally to view all columns on wider screens">
               <table className="admin-table activity-logs-table">
                 <thead><tr><th>Date</th><th>Staff Member</th><th>Action</th><th>Area</th><th>Shipment / Customer</th><th>Result</th><th>What Changed</th></tr></thead>
-                <tbody>{staffActionLogs.map((log) => {
+                <tbody>{visibleStaffActionLogs.map((log) => {
                   const changes = auditChangeLines(log);
                   const actor = log.actor_name || log.actor_email || 'Unknown Staff';
                   const role = log.actor_role ? String(log.actor_role).replace(/^./, (letter) => letter.toUpperCase()) : 'Unknown Role';
                   return <tr key={log.id}>
                     <td data-label="Date">{formatStaffDateTime(log.created_at)}</td>
                     <td data-label="Staff Member"><strong>{actor}</strong><br /><small>{role}</small>{log.actor_email && <><br /><small>{log.actor_email}</small></>}</td>
-                    <td data-label="Action">{auditActionLabel(log.action)}</td>
+                    <td data-label="Action">{auditActionLabel(log.action)}{log.groupedCount > 1 && <><br /><small style={{ color: '#7c2d12', fontWeight: 700 }}>Grouped cascade: {log.groupedCount} records</small></>}</td>
                     <td data-label="Area">{log.entity_type}</td>
                     <td data-label="Shipment / Customer">
                       {log.tracking && <strong>{log.tracking}</strong>}
@@ -3211,7 +3375,7 @@ const App = () => {
                       {!log.tracking && !log.customer_name ? log.entity_id || '-' : null}
                     </td>
                     <td data-label="Result"><span style={{ color: log.success ? '#166534' : '#b91c1c', fontWeight: 700 }}>{log.success ? 'Success' : 'Failed'}</span>{log.error_message && <><br /><small>{log.error_message}</small></>}</td>
-                    <td data-label="What Changed">{changes.length ? changes.map((change) => <div key={change} style={{ whiteSpace: 'pre-wrap' }}>{change}</div>) : <span style={{ color: '#64748b' }}>No tracked field changes</span>}</td>
+                    <td data-label="What Changed">{log.groupedCount > 1 ? <span style={{ color: '#7c2d12' }}>One customer action cascaded across {Array.from(log.groupedEntityTypes || []).join(', ')}. Individual trigger rows are grouped here to avoid duplicate-looking entries.</span> : changes.length ? changes.map((change) => <div key={change} style={{ whiteSpace: 'pre-wrap' }}>{change}</div>) : <span style={{ color: '#64748b' }}>No tracked field changes</span>}</td>
                   </tr>;
                 })}</tbody>
               </table>
@@ -3224,6 +3388,7 @@ const App = () => {
             <p style={{ margin: 0, color: '#475569' }}>Read-only server counts. This snapshot does not modify shipments, containers, invoices, or ferry records.</p>
             <button type="button" className="pa-primary-btn" onClick={() => void cargarOperationsOverview()} disabled={operationsOverviewLoading}>{operationsOverviewLoading ? 'Refreshing…' : 'Refresh overview'}</button>
           </div>
+          {operationsOverviewError && <p role="alert" style={{ margin: '0 0 1rem', padding: '0.75rem 1rem', border: '1px solid #fecaca', borderRadius: '0.6rem', color: '#991b1b', background: '#fef2f2' }}>Could not refresh the overview: {operationsOverviewError}. The last successful snapshot remains displayed.</p>}
           {!operationsOverview ? <p style={{ padding: '1.5rem', color: '#64748b' }}>{operationsOverviewLoading ? 'Loading operational metrics…' : 'No operations snapshot is available.'}</p> : <>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.75rem', marginBottom: '1.25rem' }}>
               {[
@@ -3249,21 +3414,44 @@ const App = () => {
               <h4 id="completed-admin-updates-heading" style={{ margin: 0, color: '#0f172a' }}>Completed improvements</h4>
             </div>
             <div className="activity-logs-table-wrap" tabIndex={0} role="region" aria-label="Completed Admin updates table; scroll horizontally to view all columns on smaller screens">
-              <table className="admin-table activity-logs-table">
+              <table className="admin-table activity-logs-table admin-updates-table">
+                <colgroup><col /><col /><col /><col /><col /><col /></colgroup>
                 <thead><tr><th>Date</th><th>Version</th><th>Area</th><th>Platform</th><th>Improvement</th><th>Reference</th></tr></thead>
                 <tbody>{RECENT_ADMIN_UPDATES.map((update) => <tr key={`${update.date}-${update.reference || update.version}`}>
                   <td data-label="Date" style={{ whiteSpace: 'nowrap' }}>{update.date}</td>
                   <td data-label="Version"><strong>{update.version}</strong></td>
                   <td data-label="Area">{update.area}</td>
                   <td data-label="Platform">{update.platform}</td>
-                  <td data-label="Improvement" style={{ minWidth: 320 }}>{update.summary}</td>
-                  <td data-label="Reference"><code>{update.reference || '—'}</code></td>
+                  <td data-label="Improvement" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{update.summary}</td>
+                  <td data-label="Reference" style={{ minWidth: 0, overflowWrap: 'anywhere' }}><code>{update.reference || '—'}</code></td>
                 </tr>)}</tbody>
               </table>
             </div>
           </section>
 
           <p style={{ margin: 0, color: '#64748b', fontSize: '0.82rem' }}>This is a source-controlled release log. It is separate from customer portal announcements and does not change shipment, invoice, or Android release data.</p>
+        </div>}
+
+        {activeTab === 'invoiceSettings' && <div style={{ width: '100%', maxWidth: 760, display: 'grid', gap: '1rem' }}>
+          <div className="data-card" style={{ margin: 0 }}>
+            <h4 style={{ margin: 0, color: '#0f172a' }}>Global invoice pricing</h4>
+            <p style={{ margin: '0.4rem 0 1rem', color: '#64748b', fontSize: '0.86rem' }}>These defaults apply to new invoices and invoices recalculated from Check In. Existing saved invoice totals are not changed automatically.</p>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.8rem' }}>
+              {([
+                ['handling_fee_percent', 'Handling fee (%)'],
+                ['business_cubic_foot_rate', 'Business rate per cubic foot (USD)'],
+                ['prepaid_cubic_foot_rate', 'Prepaid / Developer rate per cubic foot (USD)'],
+                ['fragile_cubic_foot_rate', 'Fragile rate per cubic foot (USD)'],
+                ['consolidation_fee', 'Consolidation fee per package (USD)'],
+              ] as const).map(([key, label]) => <div className="pa-field" key={key}>
+                <label htmlFor={`invoice-setting-${key}`}>{label}</label>
+                <input id={`invoice-setting-${key}`} className="pa-input" type="number" min="0" step="0.01" value={invoicePricingSettings[key]} onChange={(event) => setInvoicePricingSettings((current) => ({ ...current, [key]: Number(event.target.value) }))} />
+              </div>)}
+            </div>
+            <div className="pa-modal-actions" style={{ marginTop: '1rem' }}>
+              <button type="button" className="pa-primary-btn" onClick={() => void saveInvoicePricingSettings()} disabled={invoicePricingSettingsSaving}>{invoicePricingSettingsSaving ? 'Saving…' : 'Save pricing settings'}</button>
+            </div>
+          </div>
         </div>}
 
         {activeTab === 'scannerDevices' && <div style={{ width: '100%' }}>
@@ -3289,7 +3477,7 @@ const App = () => {
           )}
         </div>}
 
-        {activeTab === 'ferry' && <FerryManifestAdmin showBanner={false} billsPanelOpen={ferryBillsPanelOpen} onBillsPanelOpenChange={setFerryBillsPanelOpen} onSelectedContainerChange={(hasSelectedContainer) => { setFerryBillsAvailable(hasSelectedContainer); if (!hasSelectedContainer) setFerryBillsPanelOpen(false); }} />}
+        {activeTab === 'ferry' && <FerryManifestAdmin showBanner={false} />}
 
         {activeTab === 'dispatches' && <DispatchesAdmin />}
 
@@ -3510,7 +3698,6 @@ const App = () => {
                 const isPendingApproval = !approval || approval === 'PENDING';
                 const isSent = invoice === 'SENT';
                 const isPaid = invoice === 'PAID';
-                const isManualInvoiceRow = /manual\s+invoice/i.test(String(f.carrier || '')) || /manual[_\s]+invoice/i.test(String(f.tipo_paquete || ''));
                 const invoiceActions: AdminInvoiceAction[] = [
                   { id: 'view-invoice', label: 'View invoice', group: 'Invoice', onSelect: () => void openActualInvoice(f) },
                   { id: 'edit-add-ons', label: 'Edit invoice add-ons', group: 'Invoice', onSelect: () => handleAdminEditInvoiceAddOns(f) },
@@ -3538,9 +3725,12 @@ const App = () => {
                         overflowWrap: 'anywhere',
                       }}
                     >
-                      <button type="button" className="ga-client360-tracking" onClick={() => void abrirDetallePedido(f.id)} title={isManualInvoiceRow ? "Open manual invoice" : "Open invoice details"} aria-label={isManualInvoiceRow ? "Open manual invoice" : `Open invoice ${f.tracking}`}>
-                        {isManualInvoiceRow ? "Manual invoice" : `#${f.tracking}`}
+                      <button type="button" className="ga-client360-tracking" onClick={() => void abrirDetallePedido(f.id)} title="Open invoice details">
+                        #{f.tracking}
                       </button>
+                      <span style={{ display: 'block', marginTop: '0.25rem', color: '#7c3aed', fontSize: '0.78rem', fontWeight: 700 }}>
+                        {f.invoice_number || 'Invoice number pending'}
+                      </span>
                     </span>
                     <span
                       style={{
@@ -3858,7 +4048,7 @@ const App = () => {
                   </span>
                   <span style={{ color: '#475569', textTransform: 'capitalize', minWidth: 110 }}>{c.puerto || '-'}</span>
                   <span style={{ color: '#475569', minWidth: 120, display: 'grid', gap: '0.25rem' }}>
-                    <span>{c.tipo_cuenta || '-'}</span>
+                    <span>{adminAccountTypeLabel(c.tipo_cuenta, '-')}</span>
                   </span>
                   <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.35rem' }}>
                     <button
@@ -4078,7 +4268,7 @@ const App = () => {
                         display: 'inline-block',
                       }}
                     >
-                      {p.estado || '-'}
+                      {adminShipmentStatusLabel(p.estado, '-')}
                     </span>
                     <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.35rem' }} onClick={(event) => event.stopPropagation()}>
                       <button
@@ -4253,14 +4443,19 @@ const App = () => {
               <label htmlFor="admin-invoice-charge-type">Adjustment type</label>
               <select id="admin-invoice-charge-type" className="pa-input" value={invoiceAddOnType} onChange={(event) => setInvoiceAddOnType(event.target.value)}>
                 <option value="">Select an adjustment</option>
-                {ADMIN_INVOICE_ADJUSTMENT_OPTIONS.map((option) => <option key={option} value={option}>{option}</option>)}
+                <optgroup label="Invoice adjustments">
+                  {ADMIN_INVOICE_ADJUSTMENT_OPTIONS.map((option) => <option key={option} value={option}>{option}</option>)}
+                </optgroup>
+                <optgroup label="Additional charges">
+                  {INVOICE_ADDITIONAL_CHARGE_OPTIONS.map((option) => <option key={option} value={option}>{option}</option>)}
+                </optgroup>
               </select>
             </div>
             {invoiceAddOnType === "Discount" ? <div className="pa-field">
               <label htmlFor="admin-invoice-discount-code">Available discount</label>
               <select id="admin-invoice-discount-code" className="pa-input" value={invoiceDiscountCode} onChange={(event) => setInvoiceDiscountCode(event.target.value as keyof typeof INVOICE_DISCOUNTS)}>
                 <option value="">Select a discount</option>
-                {Object.entries(INVOICE_DISCOUNTS).map(([code, discount]) => <option key={code} value={code}>{discount.label} — {Math.round(discount.rate * 100)}%</option>)}
+                {Object.entries(INVOICE_DISCOUNTS).filter(([, discount]) => !("hidden" in discount && discount.hidden)).map(([code, discount]) => <option key={code} value={code}>{discount.label}</option>)}
               </select>
             </div> : <div className="pa-field">
               <label htmlFor="admin-invoice-charge-amount">Amount</label>
@@ -4305,7 +4500,7 @@ const App = () => {
               <div style={{ fontWeight: 700, color: '#334155', fontSize: '0.85rem', marginBottom: '0.45rem' }}>Additional charges</div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.4rem 0.75rem' }}>
                 <p style={{ margin: '0 0 0.6rem', color: '#64748b', fontSize: '0.78rem' }}>Select only the fees that apply and enter an amount for each one.</p>
-                {['Storage fees (daily)', ...MANUAL_INVOICE_CHARGE_OPTIONS].filter((charge, index, options) => options.indexOf(charge) === index).map((charge) => { const selected = Object.prototype.hasOwnProperty.call(manualInvoiceForm.charges, charge); return <label key={charge} style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '0.45rem', alignItems: 'center', color: '#475569', fontSize: '0.84rem' }}><input type="checkbox" checked={selected} onChange={(event) => setManualInvoiceForm((previous) => { const charges = { ...previous.charges }; if (event.target.checked) charges[charge] = charges[charge] || MANUAL_INVOICE_CHARGE_DEFAULTS[charge] || ''; else delete charges[charge]; return { ...previous, charges }; })} /><span>{charge}<input aria-label={`${charge} amount`} type="number" min="0.01" step="0.01" placeholder="Amount" disabled={!selected} value={manualInvoiceForm.charges[charge] || ''} onChange={(event) => setManualInvoiceForm((previous) => ({ ...previous, charges: { ...previous.charges, [charge]: event.target.value } }))} style={{ display: 'block', width: '100%', boxSizing: 'border-box', marginTop: '0.3rem', padding: '0.45rem 0.55rem', border: '1px solid #e2e8f0', borderRadius: '0.5rem' }} /></span></label>; })}
+                {MANUAL_INVOICE_CHARGE_OPTIONS.map((charge) => { const selected = Object.prototype.hasOwnProperty.call(manualInvoiceForm.charges, charge); return <label key={charge} style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '0.45rem', alignItems: 'center', color: '#475569', fontSize: '0.84rem' }}><input type="checkbox" checked={selected} onChange={(event) => setManualInvoiceForm((previous) => { const charges = { ...previous.charges }; if (event.target.checked) charges[charge] = charges[charge] || ''; else delete charges[charge]; return { ...previous, charges }; })} /><span>{charge}<input aria-label={`${charge} amount`} type="number" min="0.01" step="0.01" placeholder="Amount" disabled={!selected} value={manualInvoiceForm.charges[charge] || ''} onChange={(event) => setManualInvoiceForm((previous) => ({ ...previous, charges: { ...previous.charges, [charge]: event.target.value } }))} style={{ display: 'block', width: '100%', boxSizing: 'border-box', marginTop: '0.3rem', padding: '0.45rem 0.55rem', border: '1px solid #e2e8f0', borderRadius: '0.5rem' }} /></span></label>; })}
               </div>
             </div>
             <div style={{ marginTop: '1rem', paddingTop: '0.85rem', borderTop: '1px solid #e2e8f0' }}>
@@ -4503,12 +4698,13 @@ const App = () => {
           </div>
         </div>;
       })()}
-      {shipmentLabel && <CaribexLabelPrint label={shipmentLabel} onClose={() => setShipmentLabel(null)} mode="qr-reprint" labelSize="4x6" />}
+      {shipmentLabel && <CaribexLabelPrint label={shipmentLabel} onClose={() => setShipmentLabel(null)} mode="qr-reprint" labelSize={labelSize} />}
 
       {isPedidoDetalleOpen && (
         <ShipmentDetailsModal
           shipment={(pedidoDetalle || { id: "loading" }) as any}
           role="admin"
+          lastScannedAt={pedidoDetalle?.lastScannedAt ?? null}
           versionLabel={`Web shipments v${webTabVersion("pedidos")}`}
           loading={pedidoDetalleLoading && !pedidoDetalle}
           error={pedidoDetalleError}

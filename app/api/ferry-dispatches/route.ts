@@ -105,10 +105,30 @@ export async function GET(request: Request) {
     if (packageError) throw packageError;
 
     const manifestById = new Map(manifests.map((row) => [row.id, row]));
+    const priority = (entry: (typeof entries)[number]) => {
+      const manifest = manifestById.get(entry.manifiesto_id);
+      return [
+        manifest?.estado === "active" ? 1 : 0,
+        manifest?.ubicacion === "legacy" ? 0 : 1,
+        manifest?.semana_inicio ? Date.parse(manifest.semana_inicio) : 0,
+        entry.despachado_en ? Date.parse(entry.despachado_en) : 0,
+        String(entry.numero_reserva || "").trim() ? 1 : 0,
+      ];
+    };
+    const operationalEntries = Array.from(new Map(
+      [...entries].sort((left, right) => {
+        const leftPriority = priority(left);
+        const rightPriority = priority(right);
+        for (let index = 0; index < leftPriority.length; index += 1) {
+          if (rightPriority[index] !== leftPriority[index]) return rightPriority[index] - leftPriority[index];
+        }
+        return String(right.id).localeCompare(String(left.id));
+      }).map((entry) => [entry.paquete_id || entry.id, entry]),
+    ).values());
     const containerById = new Map((containers || []).map((row) => [row.id, row]));
     const packageById = new Map((packages || []).map((row) => [row.id, row]));
     return NextResponse.json({
-      dispatches: entries.map((entry) => {
+      dispatches: operationalEntries.map((entry) => {
         const manifest = manifestById.get(entry.manifiesto_id);
         const pkg = packageById.get(entry.paquete_id);
         return {

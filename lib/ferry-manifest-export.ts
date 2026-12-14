@@ -30,6 +30,7 @@ export const FERRY_PORT_STYLES = {
   la_ceiba: { prefix: "L", color: "2563EB" },
   utila: { prefix: "U", color: "DC2626" },
   guanaja: { prefix: "G", color: "16A34A" },
+  trujillo: { prefix: "TR", color: "0891B2" },
   san_pedro_sula: { prefix: "S", color: "D97706" },
   tegucigalpa: { prefix: "T", color: "7C3AED" },
 } as const;

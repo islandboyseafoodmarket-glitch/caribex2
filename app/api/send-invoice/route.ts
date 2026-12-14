@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { calculateWorkflowBilling } from "@/lib/workflow-billing";
-import { buildConsolidationFeeSummary, formatInvoiceServiceDate, getInvoiceServiceDate, parseInvoiceChargeLine } from "@/lib/invoice-pricing";
+import { formatInvoiceServiceDate, getInvoiceServiceDate, parseInvoiceChargeLine } from "@/lib/invoice-pricing";
 import { formatCustomerName } from "@/lib/customer-format";
 
 const RESEND_API_KEY = process.env.RESEND_API_KEY;
@@ -82,7 +82,7 @@ export async function POST(request: Request) {
       subject,
       clientName,
       clientNumber,
-      invoiceNumber,
+      invoiceNumber: requestedInvoiceNumber,
       tracking,
       typeLabel,
       contents,
@@ -90,6 +90,8 @@ export async function POST(request: Request) {
       tax,
       total,
       extraCharges,
+      isConsolidationBox,
+      consolidatedPackagesCount,
       serviceDate,
       customerInvoiceNote,
     } = body as {
@@ -105,6 +107,8 @@ export async function POST(request: Request) {
       tax: number;
       total: number;
       extraCharges?: string[];
+      isConsolidationBox?: boolean;
+      consolidatedPackagesCount?: number | null;
       serviceDate?: string | null;
       customerInvoiceNote?: string | null;
     };
@@ -123,7 +127,7 @@ export async function POST(request: Request) {
       );
     }
 
-    type InvoiceItem = { id?: string; tracking: string; typeLabel: string; contents?: string | null; dimensions?: string | null; isManualInvoice?: boolean; hideTracking?: boolean; subtotal: number; tax: number; total: number };
+    type InvoiceItem = { id?: string; tracking: string; typeLabel: string; contents?: string | null; dimensions?: string | null; isManualInvoice?: boolean; subtotal: number; tax: number; total: number };
     let invoiceItems: InvoiceItem[] = [{
       tracking,
       typeLabel,
@@ -135,19 +139,17 @@ export async function POST(request: Request) {
       total: Number(total) || 0,
     }];
     let resolvedServiceDate = serviceDate || null;
-    let resolvedInvoiceNumber = invoiceNumber || null;
+    let resolvedContainerDate: string | null = null;
     let groupedShipmentIds: string[] = [];
     let persistedExtraCharges: string[] = [];
     let parentBoxIds = new Set<string>();
-    let currentShipmentIsChild = false;
-    let groupedCurrentShipmentChildFee = false;
 
     // Invoices are grouped by customer and operational container. This keeps
     // one customer from receiving a separate email for every item in the same
-    // shipment/container while preserving billed totals and grouping child fees.
+    // shipment/container while preserving each item's tracking and charge.
     const { data: currentShipment } = await authClient
       .from("paquetes_registro")
-      .select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, numero_cliente_id, estado, billing_subtotal, billing_tax, billing_total, invoice_status, invoice_date, invoice_number, creado_en")
+      .select("id, tracking, nombre_paqueteria, tipo_paquete, invoice_date, contenido, numero_cliente_id, estado, billing_subtotal, billing_tax, billing_total, invoice_status, invoice_number, creado_en")
       .eq("tracking", tracking)
       .neq("estado", "Archivado")
       .order("creado_en", { ascending: false })
@@ -169,10 +171,9 @@ export async function POST(request: Request) {
           .select("parent_box_id, alto, ancho, largo, cargos_adicionales")
           .eq("paquete_id", currentShipment.id)
           .order("creado_en", { ascending: false })
-        .limit(1)
-        .maybeSingle(),
+          .limit(1)
+          .maybeSingle(),
       ]);
-      currentShipmentIsChild = Boolean(currentCheckin?.parent_box_id);
       persistedExtraCharges = String(currentCheckin?.cargos_adicionales || "")
         .split(",")
         .map((value) => value.trim())
@@ -184,16 +185,8 @@ export async function POST(request: Request) {
         ...invoiceItems[0],
         contents: currentShipment.contenido || null,
         dimensions: formatBoxMeasurements(currentShipment.tipo_paquete, currentCheckin),
-        isManualInvoice: /manual\s+invoice/i.test(String(currentShipment.nombre_paqueteria || "")),
+        isManualInvoice: /manual\s+invoice/i.test(String(currentShipment.nombre_paqueteria || "")) || String(currentShipment.tipo_paquete || "").toUpperCase() === "MANUAL_INVOICE",
       };
-      const isManualInvoice = invoiceItems[0].isManualInvoice || String(currentShipment.tipo_paquete || "").toUpperCase() === "MANUAL_INVOICE";
-      resolvedInvoiceNumber = currentShipment.invoice_number || invoiceNumber || null;
-      resolvedServiceDate = getInvoiceServiceDate({
-        isManualInvoice,
-        invoiceDate: currentShipment.invoice_date,
-        shipmentDate: serviceDate,
-        createdAt: currentShipment.creado_en,
-      });
       if (!Number.isFinite(currentStoredTotal) || currentStoredTotal <= 0) {
         const currentBilling = calculateWorkflowBilling({ ...currentShipment, ...currentCheckin });
         if (currentBilling) {
@@ -220,24 +213,15 @@ export async function POST(request: Request) {
           .maybeSingle();
         containerId = parentLink?.contenedor_id || null;
       }
-      let packageIds = [String(currentCheckin?.parent_box_id || currentShipment.id)];
       if (containerId) {
         const [{ data: container }, { data: links }] = await Promise.all([
           authClient.from("contenedores").select("creado_en").eq("id", containerId).limit(1).maybeSingle(),
           authClient.from("contenedor_paquetes").select("paquete_id").eq("contenedor_id", containerId).limit(5000),
         ]);
-        resolvedServiceDate = getInvoiceServiceDate({
-          isManualInvoice,
-          invoiceDate: currentShipment.invoice_date,
-          containerCreatedAt: container?.creado_en,
-          shipmentDate: serviceDate,
-          createdAt: currentShipment.creado_en,
-        });
-        packageIds = (links || []).map((link) => String(link.paquete_id || "")).filter(Boolean);
-        const parentPackageId = String(currentCheckin?.parent_box_id || "");
-        if (parentPackageId && !packageIds.includes(parentPackageId)) packageIds.push(parentPackageId);
-      }
-      if (packageIds.length) {
+        resolvedContainerDate = container?.creado_en || null;
+        resolvedServiceDate = resolvedServiceDate || resolvedContainerDate;
+        const packageIds = (links || []).map((link) => link.paquete_id).filter(Boolean);
+        if (packageIds.length) {
           const { data: directRows } = await authClient
             .from("paquetes_registro")
             .select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, numero_cliente_id, estado, billing_subtotal, billing_tax, billing_total")
@@ -250,8 +234,7 @@ export async function POST(request: Request) {
           const { data: childLinks } = directIds.length
             ? await authClient.from("paquetes_checkin").select("paquete_id, parent_box_id").in("parent_box_id", directIds).limit(5000)
             : { data: [] };
-          const consolidatedChildIds = new Set((childLinks || []).map((link) => String(link.paquete_id || "")).filter(Boolean));
-          const childIds = Array.from(consolidatedChildIds).filter((id) => !directIds.includes(id));
+          const childIds = Array.from(new Set((childLinks || []).map((link) => link.paquete_id).filter((id) => !directIds.includes(id))));
           const { data: childRows } = childIds.length
             ? await authClient
                 .from("paquetes_registro")
@@ -284,7 +267,7 @@ export async function POST(request: Request) {
               if (!latestCheckin.has(checkin.paquete_id)) latestCheckin.set(checkin.paquete_id, checkin);
             }
             const billingUpdates: Promise<unknown>[] = [];
-            const resolvedRows = rows.map((row) => {
+            invoiceItems = rows.map((row) => {
               const isCurrent = row.id === currentShipment.id;
               const checkin = latestCheckin.get(row.id) || null;
               const storedTotal = Number(row.billing_total);
@@ -301,45 +284,20 @@ export async function POST(request: Request) {
                 );
               }
               return {
-                isConsolidatedChild: consolidatedChildIds.has(String(row.id)),
-                checkin,
-                item: {
-                  id: row.id,
-                  tracking: row.tracking,
-                  typeLabel: row.tipo_paquete || "Shipment",
-                  contents: row.contenido || null,
-                  dimensions: formatBoxMeasurements(row.tipo_paquete, checkin),
-                  isManualInvoice: /manual\s+invoice/i.test(String(row.nombre_paqueteria || "")),
-                  subtotal: calculated?.subtotal ?? (Number(isCurrent && !Number(row.billing_subtotal) ? subtotal : row.billing_subtotal) || 0),
-                  tax: calculated?.tax ?? (Number(isCurrent && !Number(row.billing_tax) ? tax : row.billing_tax) || 0),
-                  total: calculated?.total ?? (Number(isCurrent && !Number(row.billing_total) ? total : row.billing_total) || 0),
-                },
+                id: row.id,
+                tracking: row.tracking,
+                typeLabel: childIds.includes(row.id) ? `Consolidated ${row.tipo_paquete || "Package"}` : row.tipo_paquete || "Shipment",
+                contents: row.contenido || null,
+                dimensions: formatBoxMeasurements(row.tipo_paquete, checkin),
+                isManualInvoice: /manual\s+invoice/i.test(String(row.nombre_paqueteria || "")) || String(row.tipo_paquete || "").toUpperCase() === "MANUAL_INVOICE",
+                subtotal: calculated?.subtotal ?? (Number(isCurrent && !Number(row.billing_subtotal) ? subtotal : row.billing_subtotal) || 0),
+                tax: calculated?.tax ?? (Number(isCurrent && !Number(row.billing_tax) ? tax : row.billing_tax) || 0),
+                total: calculated?.total ?? (Number(isCurrent && !Number(row.billing_total) ? total : row.billing_total) || 0),
               };
             });
             await Promise.all(billingUpdates);
-            const consolidatedChildren = resolvedRows.filter((row) => row.isConsolidatedChild);
-            const consolidationFee = buildConsolidationFeeSummary(consolidatedChildren.map(({ checkin }) => ({
-              cargos_adicionales: checkin?.cargos_adicionales,
-            })));
-            groupedCurrentShipmentChildFee = Boolean(
-              currentShipmentIsChild && consolidatedChildren.some((row) => String(row.item.id) === String(currentShipment.id)),
-            );
-            invoiceItems = [
-              ...resolvedRows.filter((row) => !row.isConsolidatedChild).map((row) => row.item),
-              ...(consolidatedChildren.length ? [{
-                id: `consolidation-fee-${currentShipment.id}`,
-                tracking: "",
-                typeLabel: `${consolidationFee?.description || "Consolidation fee"}${consolidationFee?.count ? ` × ${consolidationFee.count}` : ""}`,
-                contents: null,
-                dimensions: null,
-                isManualInvoice: false,
-                hideTracking: true,
-                subtotal: consolidatedChildren.reduce((sum, row) => sum + row.item.subtotal, 0),
-                tax: consolidatedChildren.reduce((sum, row) => sum + row.item.tax, 0),
-                total: consolidatedChildren.reduce((sum, row) => sum + row.item.total, 0),
-              }] : []),
-            ];
           }
+        }
       }
     }
     // Keep the parent BOX (and its tracking) ahead of consolidated children.
@@ -354,9 +312,18 @@ export async function POST(request: Request) {
     const invoiceSubtotal = invoiceItems.reduce((sum, item) => sum + item.subtotal, 0);
     const invoiceTax = invoiceItems.reduce((sum, item) => sum + item.tax, 0);
     const invoiceTotal = invoiceItems.reduce((sum, item) => sum + item.total, 0);
+    const invoiceSentAt = new Date().toISOString();
+    let invoiceNumber = currentShipment?.invoice_number || requestedInvoiceNumber || null;
+    if (!invoiceNumber && currentShipment && typeof clientNumber === "number") {
+      const { data: allocatedInvoiceNumber, error: allocationError } = await authClient.rpc("allocate_invoice_number", {
+        p_account_number: clientNumber,
+        p_invoice_date: invoiceSentAt,
+      });
+      if (allocationError || !allocatedInvoiceNumber) throw allocationError || new Error("Could not allocate invoice number");
+      invoiceNumber = String(allocatedInvoiceNumber);
+    }
 
     const safeClientName = escapeHtml(formatCustomerName(clientName, "-"));
-    const safeInvoiceNumber = resolvedInvoiceNumber ? escapeHtml(resolvedInvoiceNumber) : "";
     const normalizedCustomerNote = String(customerInvoiceNote || "").trim().replace(/\s+/g, " ").toLowerCase();
     const noteAlreadyShownUnderTracking = invoiceItems.some((item) => item.isManualInvoice) && Boolean(normalizedCustomerNote) && invoiceItems.some((item) =>
       String(item.contents || "").trim().replace(/\s+/g, " ").toLowerCase() === normalizedCustomerNote,
@@ -366,13 +333,18 @@ export async function POST(request: Request) {
       : "";
     const safeClientNumber =
       typeof clientNumber === "number" ? `#${clientNumber}` : "-";
-    const safeServiceDate = formatInvoiceServiceDate(resolvedServiceDate);
+    const safeServiceDate = formatInvoiceServiceDate(getInvoiceServiceDate({
+      isManualInvoice: invoiceItems.some((item) => item.isManualInvoice),
+      invoiceDate: currentShipment?.invoice_date || null,
+      containerCreatedAt: resolvedContainerDate,
+      shipmentDate: serviceDate,
+      createdAt: currentShipment?.creado_en || resolvedServiceDate,
+    }));
 
     const extrasList = (currentShipment
       ? persistedExtraCharges
       : Array.isArray(extraCharges) ? extraCharges : []
-    ).filter((value): value is string => typeof value === "string" && value.trim().length > 0)
-      .filter((value) => !(groupedCurrentShipmentChildFee && parseInvoiceChargeLine(value).description.trim().toLowerCase() === "consolidation fee"));
+    ).filter((value): value is string => typeof value === "string" && value.trim().length > 0);
     const displayExtraCharges = getDisplayExtraCharges(extrasList);
 
     const hasHandling = extrasList.some((label) => {
@@ -418,7 +390,7 @@ export async function POST(request: Request) {
         <td align="center">
           <table role="presentation" cellpadding="0" cellspacing="0" width="600" style="max-width:600px; width:100%; background-color:#020617; color:#f9fafb; border-radius:12px 12px 0 0; padding:16px 24px; font-size:13px; text-transform:uppercase; letter-spacing:0.08em;">
             <tr>
-              <td>Invoice</td>
+              <td>Invoice ${invoiceNumber ? escapeHtml(invoiceNumber) : ""}</td>
               <td align="right">Date of Service ${safeServiceDate}</td>
             </tr>
           </table>
@@ -446,8 +418,9 @@ export async function POST(request: Request) {
 
                 <div style="height:2px; background-color:#f97316; margin-bottom:20px;"></div>
 
-                <h1 style="font-size:20px; font-weight:700; margin:0 0 8px 0;">Invoice for ${safeClientName}</h1>
-                ${safeInvoiceNumber ? `<div style="font-size:13px; color:#4b5563; margin:0 0 20px 0;">Invoice number: ${safeInvoiceNumber}</div>` : `<div style="margin-bottom:20px;"></div>`}
+                <h1 style="font-size:20px; font-weight:700; margin:0 0 20px 0;">Invoice for ${safeClientName}${
+                  safeClientNumber !== "-" ? ` (${safeClientNumber})` : ""
+                }</h1>
                 ${safeCustomerInvoiceNote ? `<div style="margin:0 0 18px 0; padding:12px 14px; border:1px solid #dbeafe; border-radius:8px; background:#eff6ff; color:#1e3a8a;"><strong>Note</strong><div style="margin-top:4px;">${safeCustomerInvoiceNote}</div></div>` : ""}
 
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:24px; font-size:13px;">
@@ -459,6 +432,8 @@ export async function POST(request: Request) {
                     </td>
                     <td valign="top" style="padding-right:16px;">
                       <div style="font-weight:600; margin-bottom:6px;">Invoice details</div>
+                      <div>Invoice number</div>
+                      <div>${invoiceNumber ? escapeHtml(invoiceNumber) : "-"}</div>
                       <div>Subtotal</div>
                       <div>$${invoiceSubtotal.toFixed(2)}</div>
                     </td>
@@ -481,7 +456,7 @@ export async function POST(request: Request) {
                   </thead>
                   <tbody>
                     ${invoiceItems.filter((item) => !item.isManualInvoice).map((item) => `<tr style="border-bottom:1px solid #e5e7eb;">
-                      <td style="padding:8px 0;"><div>${escapeHtml(item.typeLabel)}${item.dimensions ? ` — ${escapeHtml(item.dimensions)}` : ""}</div>${item.contents && item.contents.trim().length > 0 ? `<div style="font-size:12px; color:#6b7280; font-style:italic;">${escapeHtml(item.contents)}</div>` : ""}${item.hideTracking || item.isManualInvoice ? "" : `<div style="font-size:11px; color:#6b7280;">Tracking: ${escapeHtml(item.tracking)}</div>`}</td>
+                      <td style="padding:8px 0;"><div>${escapeHtml(item.typeLabel)}${item.dimensions ? ` — ${escapeHtml(item.dimensions)}` : ""}</div>${item.contents && item.contents.trim().length > 0 ? `<div style="font-size:12px; color:#6b7280; font-style:italic;">${escapeHtml(item.contents)}</div>` : ""}${item.isManualInvoice ? "" : `<div style="font-size:11px; color:#6b7280;">Tracking: ${escapeHtml(item.tracking)}</div>`}</td>
                       <td align="right">$${item.subtotal.toFixed(2)}</td>
                       <td align="right">$${item.subtotal.toFixed(2)}</td>
                     </tr>`).join("")}
@@ -494,6 +469,15 @@ export async function POST(request: Request) {
                         )}</td><td align="right">$${amount.toFixed(2)}</td></tr>`;
                       })
                       .join("")}
+                    ${
+                      isConsolidationBox && typeof consolidatedPackagesCount === "number"
+                        ? `<tr style="border-bottom:1px solid #e5e7eb;"><td style="padding:8px 0;"><div>Consolidation box$${
+                            consolidatedPackagesCount > 0
+                              ? ` with ${consolidatedPackagesCount} packages`
+                              : ""
+                          }</div></td><td align="right">$0.00</td><td align="right">$0.00</td></tr>`
+                        : ""
+                    }
                   </tbody>
                 </table>
 
@@ -568,7 +552,7 @@ export async function POST(request: Request) {
     if (sentShipmentIds.length) {
       const { error: timestampError } = await authClient
         .from("paquetes_registro")
-        .update({ invoice_sent_at: new Date().toISOString() })
+        .update({ invoice_number: invoiceNumber, invoice_sent_at: invoiceSentAt })
         .in("id", sentShipmentIds)
         .is("invoice_sent_at", null);
       if (timestampError) throw timestampError;

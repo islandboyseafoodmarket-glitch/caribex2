@@ -24,7 +24,7 @@ function errorResponse(error: unknown) {
   return NextResponse.json({ error: message }, { status: scannerPermissionErrorStatus(message) });
 }
 
-const APP_PORTS = [FERRY_PORT.LA_CEIBA, FERRY_PORT.UTILA, FERRY_PORT.GUANAJA, FERRY_PORT.SAN_PEDRO_SULA, FERRY_PORT.TEGUCIGALPA] as const;
+const APP_PORTS = [FERRY_PORT.LA_CEIBA, FERRY_PORT.UTILA, FERRY_PORT.GUANAJA, FERRY_PORT.TRUJILLO, FERRY_PORT.SAN_PEDRO_SULA, FERRY_PORT.TEGUCIGALPA] as const;
 function parsePort(value: unknown): FerryPort | null {
   const normalized = normalizeFerryPort(value);
   return normalized && APP_PORTS.includes(normalized) ? normalized : null;

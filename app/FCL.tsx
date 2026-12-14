@@ -481,6 +481,7 @@ ${formData.additionalInfo}
                   <option value="roatan">Roatán</option>
                   <option value="utila">Utila</option>
                   <option value="guanaja">Guanaja</option>
+                  <option value="trujillo">Trujillo</option>
                   <option value="la-ceiba">La Ceiba</option>
                   <option value="tegucigalpa">Tegucigalpa</option>
                   <option value="san-pedro-sula">San Pedro Sula</option>
