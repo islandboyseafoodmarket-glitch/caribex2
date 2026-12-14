@@ -9,6 +9,13 @@ export type AdminUpdate = {
 
 export const RECENT_ADMIN_UPDATES: AdminUpdate[] = [
   {
+    date: "2026-12-14",
+    version: "Web Invoices v1.0.7",
+    area: "Invoices",
+    platform: "Admin and Staff web",
+    summary: "Aligned invoice dates, handling-fee labels, manual invoice items, and customer-facing invoice numbers across Admin and Staff.",
+  },
+  {
     date: "2026-12-06",
     version: "Web Ferry v1.0.8",
     area: "Ferry manifests",

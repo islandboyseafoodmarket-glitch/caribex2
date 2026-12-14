@@ -23,7 +23,7 @@ import ExpensesAdmin from "./ExpensesAdmin";
 import { formatStaffDateTime } from "../../lib/staff-date-format";
 import InvoicePreview, { type InvoicePreviewProps } from "../../components/InvoicePreview";
 import InvoiceViewModal, { type InvoiceViewData } from "../../components/InvoiceViewModal";
-import { BILLABLE_INVOICE_ITEMS, INVOICE_DISCOUNTS, SALES_TAX_RATE, formatCatalogCharge, roundMoney } from "../../lib/invoice-pricing";
+import { BILLABLE_INVOICE_ITEMS, INVOICE_DISCOUNTS, MANUAL_INVOICE_CHARGE_DEFAULTS, MANUAL_INVOICE_CHARGE_OPTIONS, SALES_TAX_RATE, formatCatalogCharge, getInvoiceServiceDate, getLocalDateInputValue, roundMoney } from "../../lib/invoice-pricing";
 import { INVOICE_FILTER_COLORS, tabColorStyle } from "../../lib/shipment-colors";
 import { FERRY_PORT_LABELS, FERRY_PORT_ORDER } from "../../lib/shipping-rules";
 import { isInvoiceOnlyShipment } from "../../lib/shipment-eligibility";
@@ -101,13 +101,6 @@ const ADMIN_INVOICE_ADJUSTMENT_OPTIONS = [
   "Consolidation fee ($2.5)",
   "Honduran imposed duty",
 ];
-const MANUAL_INVOICE_CHARGE_OPTIONS = [
-  "Handling fees",
-  "Fragile shipment ($25 per cubic foot)",
-  "Forklift charge ($100)",
-  "Miscellaneous fee ($10)",
-  "Consolidation fee ($2.5)",
-] as const;
 const PORTAL_EVENT_LABELS: Record<string, string> = {
   account_created: "Customer account created",
   portal_access_provisioned: "Portal access provisioned",
@@ -185,14 +178,14 @@ const shipmentStage = (status: string | null | undefined) => {
   return "RECEIVED";
 };
 
-const WEB_ADMIN_VERSION = "1.0.3";
+const WEB_ADMIN_VERSION = "1.0.4";
 const WEB_TAB_VERSIONS: Record<string, string> = {
   pedidos: SHIPMENTS_TAB_VERSION,
   finanzas: "1.0.4",
   expenses: "1.0.4",
   ferry: "1.0.8",
   dispatches: "1.0.7",
-  facturas: "1.0.6",
+  facturas: "1.0.7",
   track: "1.0.3",
 	  client360: CLIENT360_TAB_VERSION,
 	  incidencias: "1.0.3",
@@ -344,9 +337,12 @@ const App = () => {
     clienteEmail: string | null;
     carrier: string | null;
     tipo_paquete: string | null;
+    invoice_number: string | null;
+    invoice_date: string | null;
     contenido: string | null;
     puerto: string | null;
     creado_en: string | null;
+    containerCreatedAt: string | null;
     subtotal: number | null;
     tax: number | null;
     total: number | null;
@@ -490,6 +486,7 @@ const App = () => {
   const [manualInvoiceForm, setManualInvoiceForm] = useState({
     customerId: "",
     tracking: "",
+    invoiceDate: getLocalDateInputValue(),
     type: "PACKAGE" as "PACKAGE" | "BOX",
     description: "",
     height: "",
@@ -1600,7 +1597,7 @@ const App = () => {
     const { data, error } = await supabase
       .from("paquetes_registro")
       .select(
-        "id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, notas_imagenes, issue_status, billing_subtotal, billing_tax, billing_total, approval_status, invoice_status, payment_method, payment_notes, payment_reference, payment_date, invoice_sent_at, customer_invoice_note, cubic_feet, prepaid_review_required, prepaid_review_status, creado_en, numero_cliente:numero_cliente_id (id, numero_cliente, nombre, email, puerto)",
+        "id, tracking, nombre_paqueteria, tipo_paquete, invoice_number, invoice_date, contenido, notas, notas_imagenes, issue_status, billing_subtotal, billing_tax, billing_total, approval_status, invoice_status, payment_method, payment_notes, payment_reference, payment_date, invoice_sent_at, customer_invoice_note, cubic_feet, prepaid_review_required, prepaid_review_status, creado_en, numero_cliente:numero_cliente_id (id, numero_cliente, nombre, email, puerto)",
       )
       .or("estado.ilike.%descargado%,estado.ilike.%entregado%")
       .order("creado_en", { ascending: false });
@@ -1615,17 +1612,20 @@ const App = () => {
       const [{ data: links }, { data: containers }, { data: checkins }] = packageIds.length
         ? await Promise.all([
             supabase.from("contenedor_paquetes").select("paquete_id, contenedor_id").in("paquete_id", packageIds),
-            supabase.from("contenedores").select("id, codigo"),
+            supabase.from("contenedores").select("id, codigo, creado_en"),
             supabase.from("paquetes_checkin").select("paquete_id, problema, problema_notas, cargos_adicionales, creado_en").in("paquete_id", packageIds).order("creado_en", { ascending: false }),
           ])
         : [{ data: [] }, { data: [] }, { data: [] }];
-      const containerById = new Map((containers || []).map((container: any) => [container.id, container.codigo]));
+      const containerById = new Map((containers || []).map((container: any) => [container.id, container]));
       const containersByPackage = new Map<string, { ids: string[]; labels: string[] }>();
+      const containerDateByPackage = new Map<string, string>();
       (links || []).forEach((link: any) => {
+        const container = containerById.get(link.contenedor_id);
         const current = containersByPackage.get(link.paquete_id) || { ids: [], labels: [] };
         current.ids.push(link.contenedor_id);
-        current.labels.push(containerById.get(link.contenedor_id) || link.contenedor_id);
+        current.labels.push(container?.codigo || link.contenedor_id);
         containersByPackage.set(link.paquete_id, current);
+        if (!containerDateByPackage.has(link.paquete_id) && container?.creado_en) containerDateByPackage.set(link.paquete_id, container.creado_en);
       });
       const checkinByPackage = new Map<string, { problema?: boolean | null; problema_notas?: string | null; cargos_adicionales?: string | null }>();
       (checkins || []).forEach((checkin: any) => {
@@ -1641,6 +1641,9 @@ const App = () => {
         clienteEmail: row.numero_cliente?.email ?? null,
         puerto: row.numero_cliente?.puerto ?? null,
         creado_en: row.creado_en ?? null,
+        invoice_number: row.invoice_number ?? null,
+        invoice_date: row.invoice_date ?? null,
+        containerCreatedAt: containerDateByPackage.get(row.id) ?? null,
         carrier: (row.nombre_paqueteria as string) || null,
         tipo_paquete: (row.tipo_paquete as string) || null,
         contenido: (row.contenido as string) || null,
@@ -1676,7 +1679,7 @@ const App = () => {
     setIsManualInvoiceOpen(false);
     setManualInvoiceError(null);
     setManualInvoiceSaving(false);
-    setManualInvoiceForm({ customerId: "", tracking: "", type: "PACKAGE", description: "", height: "", width: "", length: "", weight: "", charges: {}, taxEnabled: true });
+    setManualInvoiceForm({ customerId: "", tracking: "", invoiceDate: getLocalDateInputValue(), type: "PACKAGE", description: "", height: "", width: "", length: "", weight: "", charges: {}, taxEnabled: true });
     setManualInvoiceCatalogItem("");
     setManualInvoiceCatalogQuantity("1");
     setManualInvoiceCatalogLines([]);
@@ -1743,6 +1746,7 @@ const App = () => {
             return item ? formatCatalogCharge(item, line.quantity) : null;
           }).filter((charge): charge is string => Boolean(charge))].join(", ") || null,
           custom_items: manualInvoiceCustomLines,
+          invoice_date: manualInvoiceForm.invoiceDate,
           tax_enabled: manualInvoiceForm.taxEnabled,
         }),
       });
@@ -1954,7 +1958,7 @@ const App = () => {
     const { data: checkin } = await supabase.from("paquetes_checkin").select("cargos_adicionales, consolidacion").eq("paquete_id", factura.id).order("creado_en", { ascending: false }).limit(1).maybeSingle();
     const extraCharges = String(checkin?.cargos_adicionales || "").split(",").map((item) => item.trim()).filter(Boolean);
     const { data: sessionData } = await supabase.auth.getSession();
-    const response = await fetch("/api/send-invoice", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${sessionData.session?.access_token || ""}` }, body: JSON.stringify({ to: factura.clienteEmail, subject: `Invoice for ${factura.clienteNombre || factura.tracking}`, clientName: factura.clienteNombre, clientNumber: factura.clienteNumero, tracking: factura.tracking, typeLabel: factura.tipo_paquete || "Shipment", contents: factura.contenido, customerInvoiceNote: factura.customer_invoice_note, subtotal: factura.subtotal || 0, tax: factura.tax || 0, total: factura.total || 0, extraCharges, isConsolidationBox: Boolean(checkin?.consolidacion) }) });
+    const response = await fetch("/api/send-invoice", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${sessionData.session?.access_token || ""}` }, body: JSON.stringify({ to: factura.clienteEmail, subject: `Invoice for ${factura.clienteNombre || "customer"}`, clientName: factura.clienteNombre, clientNumber: factura.clienteNumero, invoiceNumber: factura.invoice_number, tracking: factura.tracking, typeLabel: factura.tipo_paquete || "Shipment", contents: factura.contenido, customerInvoiceNote: factura.customer_invoice_note, subtotal: factura.subtotal || 0, tax: factura.tax || 0, total: factura.total || 0, extraCharges, isConsolidationBox: Boolean(checkin?.consolidacion), serviceDate: getInvoiceServiceDate({ isManualInvoice: String(factura.tipo_paquete || "").toUpperCase() === "MANUAL_INVOICE", invoiceDate: factura.invoice_date, containerCreatedAt: factura.containerCreatedAt, createdAt: factura.creado_en }) }) });
     const body = await response.json().catch(() => ({}));
     if (!response.ok) { alert(body.error || "Could not send invoice"); return; }
     await handleAdminChangeInvoiceStatus(factura, "SENT");
@@ -1966,7 +1970,7 @@ const App = () => {
     const template = document.getElementById("admin-invoice-print-template");
     if (!template) return;
     printWindow.document.open();
-    printWindow.document.write(`<!doctype html><html><head><title>Caribex Invoice ${invoicePrintData.tracking}</title><style>@page{size:auto;margin:14mm}body{font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#111827;margin:0;background:#fff}#invoice{max-width:820px;margin:0 auto;padding:12px}img{max-width:100%}table{width:100%;border-collapse:collapse}th,td{padding:6px 0}button{display:none}</style></head><body><main id="invoice">${template.innerHTML}</main><script>window.onload=function(){window.focus();window.print();}</script></body></html>`);
+    printWindow.document.write(`<!doctype html><html><head><title>Caribex Invoice ${invoicePrintData.invoiceNumber || invoicePrintData.tracking}</title><style>@page{size:auto;margin:14mm}body{font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#111827;margin:0;background:#fff}#invoice{max-width:820px;margin:0 auto;padding:12px}img{max-width:100%}table{width:100%;border-collapse:collapse}th,td{padding:6px 0}button{display:none}</style></head><body><main id="invoice">${template.innerHTML}</main><script>window.onload=function(){window.focus();window.print();}</script></body></html>`);
     printWindow.document.close();
     invoicePrintWindowRef.current = null;
     setInvoicePrintData(null);
@@ -1991,6 +1995,7 @@ const App = () => {
     setInvoicePrintData({
       clientName: factura.clienteNombre,
       clientNumber: factura.clienteNumero,
+      invoiceNumber: factura.invoice_number,
       tracking: factura.tracking,
       carrier: factura.carrier,
       typeLabel: factura.tipo_paquete || "Shipment",
@@ -2001,23 +2006,31 @@ const App = () => {
       billingSubtotal: factura.subtotal,
       billingTax: factura.tax,
       billingTotal: factura.total,
-      serviceDate: factura.creado_en,
+      serviceDate: getInvoiceServiceDate({ isManualInvoice: String(factura.tipo_paquete || "").toUpperCase() === "MANUAL_INVOICE", invoiceDate: factura.invoice_date, containerCreatedAt: factura.containerCreatedAt, createdAt: factura.creado_en }),
+      clientEmail: factura.clienteEmail,
+      invoiceStatus: factura.invoice_status,
+      paymentMethod: factura.payment_method,
+      paymentNotes: factura.payment_notes,
+      paymentReference: factura.payment_reference,
+      paymentDate: factura.payment_date,
+      invoiceSentAt: factura.invoice_sent_at,
+      lateFeeApplied: factura.late_fee_applied,
     });
   };
 
   const openInvoiceSummary = (factura: Factura) => {
     const ledger = paymentBalances[factura.id];
-    setTrackInvoiceSummary({ id: factura.id, tracking: factura.tracking, clientName: factura.clienteNombre, clientNumber: factura.clienteNumero, carrier: factura.carrier, typeLabel: factura.tipo_paquete || "Shipment", contents: factura.contenido, billingSubtotal: factura.subtotal, billingTax: factura.tax, billingTotal: factura.total, serviceDate: factura.creado_en, approvalStatus: factura.approval_status || "PENDING", paymentStatus: factura.invoice_status === "PAID" ? "Paid" : "Not paid", paidAmount: ledger?.paid ?? null, balanceAmount: ledger?.balance ?? null, container: factura.containerLabels?.filter(Boolean).join(", ") || "-" });
+    setTrackInvoiceSummary({ id: factura.id, tracking: factura.tracking, invoiceNumber: factura.invoice_number, clientName: factura.clienteNombre, clientNumber: factura.clienteNumero, carrier: factura.carrier, typeLabel: factura.tipo_paquete || "Shipment", contents: factura.contenido, billingSubtotal: factura.subtotal, billingTax: factura.tax, billingTotal: factura.total, serviceDate: getInvoiceServiceDate({ isManualInvoice: String(factura.tipo_paquete || "").toUpperCase() === "MANUAL_INVOICE", invoiceDate: factura.invoice_date, containerCreatedAt: factura.containerCreatedAt, createdAt: factura.creado_en }), approvalStatus: factura.approval_status || "PENDING", paymentStatus: factura.invoice_status === "PAID" ? "Paid" : "Not paid", paidAmount: ledger?.paid ?? null, balanceAmount: ledger?.balance ?? null, container: factura.containerLabels?.filter(Boolean).join(", ") || "-" });
   };
 
   const openActualInvoice = async (factura: Factura) => {
     setActualInvoicePreviewLoading(true);
-    setActualInvoicePreview({ clientName: factura.clienteNombre, clientNumber: factura.clienteNumero, clientEmail: factura.clienteEmail, tracking: factura.tracking, carrier: factura.carrier, typeLabel: factura.tipo_paquete || "Shipment", contents: factura.contenido, billingSubtotal: factura.subtotal, billingTax: factura.tax, billingTotal: factura.total, serviceDate: factura.creado_en, invoiceStatus: factura.invoice_status });
+    setActualInvoicePreview({ clientName: factura.clienteNombre, clientNumber: factura.clienteNumero, clientEmail: factura.clienteEmail, invoiceNumber: factura.invoice_number, tracking: factura.tracking, carrier: factura.carrier, typeLabel: factura.tipo_paquete || "Shipment", contents: factura.contenido, billingSubtotal: factura.subtotal, billingTax: factura.tax, billingTotal: factura.total, serviceDate: getInvoiceServiceDate({ isManualInvoice: String(factura.tipo_paquete || "").toUpperCase() === "MANUAL_INVOICE", invoiceDate: factura.invoice_date, containerCreatedAt: factura.containerCreatedAt, createdAt: factura.creado_en }), invoiceStatus: factura.invoice_status });
     const { data: checkin } = await supabase.from("paquetes_checkin").select("alto, ancho, largo, cargos_adicionales, consolidacion").eq("paquete_id", factura.id).order("creado_en", { ascending: false }).limit(1).maybeSingle();
     const { data: consolidated } = checkin?.consolidacion ? await supabase.from("paquetes_checkin").select("paquete_id").eq("parent_box_id", factura.id) : { data: [] as { paquete_id: string }[] };
     const consolidatedPackageCount = new Set((consolidated || []).map((child: any) => String(child.paquete_id || "")).filter(Boolean)).size;
     const dimensions = [checkin?.largo, checkin?.ancho, checkin?.alto].map(Number);
-    setActualInvoicePreview({ clientName: factura.clienteNombre, clientNumber: factura.clienteNumero, clientEmail: factura.clienteEmail, tracking: factura.tracking, carrier: factura.carrier, typeLabel: factura.tipo_paquete || "Shipment", boxSize: dimensions.every((value) => Number.isFinite(value) && value > 0) ? dimensions.join(" x ") : null, contents: factura.contenido, extraCharges: String(checkin?.cargos_adicionales || "").split(",").map((item) => item.trim()).filter(Boolean), isConsolidationBox: Boolean(checkin?.consolidacion), consolidatedPackagesCount: consolidatedPackageCount, billingSubtotal: factura.subtotal, billingTax: factura.tax, billingTotal: factura.total, serviceDate: factura.creado_en, invoiceStatus: factura.invoice_status, paymentMethod: factura.payment_method, paymentNotes: factura.payment_notes, paymentReference: factura.payment_reference, paymentDate: factura.payment_date, invoiceSentAt: factura.invoice_sent_at, lateFeeApplied: factura.late_fee_applied });
+    setActualInvoicePreview({ clientName: factura.clienteNombre, clientNumber: factura.clienteNumero, clientEmail: factura.clienteEmail, invoiceNumber: factura.invoice_number, tracking: factura.tracking, carrier: factura.carrier, typeLabel: factura.tipo_paquete || "Shipment", boxSize: dimensions.every((value) => Number.isFinite(value) && value > 0) ? dimensions.join(" x ") : null, contents: factura.contenido, extraCharges: String(checkin?.cargos_adicionales || "").split(",").map((item) => item.trim()).filter(Boolean), isConsolidationBox: Boolean(checkin?.consolidacion), consolidatedPackagesCount: consolidatedPackageCount, billingSubtotal: factura.subtotal, billingTax: factura.tax, billingTotal: factura.total, serviceDate: getInvoiceServiceDate({ isManualInvoice: String(factura.tipo_paquete || "").toUpperCase() === "MANUAL_INVOICE", invoiceDate: factura.invoice_date, containerCreatedAt: factura.containerCreatedAt, createdAt: factura.creado_en }), invoiceStatus: factura.invoice_status, paymentMethod: factura.payment_method, paymentNotes: factura.payment_notes, paymentReference: factura.payment_reference, paymentDate: factura.payment_date, invoiceSentAt: factura.invoice_sent_at, lateFeeApplied: factura.late_fee_applied });
     setActualInvoicePreviewLoading(false);
   };
 
@@ -3497,6 +3510,7 @@ const App = () => {
                 const isPendingApproval = !approval || approval === 'PENDING';
                 const isSent = invoice === 'SENT';
                 const isPaid = invoice === 'PAID';
+                const isManualInvoiceRow = /manual\s+invoice/i.test(String(f.carrier || '')) || /manual[_\s]+invoice/i.test(String(f.tipo_paquete || ''));
                 const invoiceActions: AdminInvoiceAction[] = [
                   { id: 'view-invoice', label: 'View invoice', group: 'Invoice', onSelect: () => void openActualInvoice(f) },
                   { id: 'edit-add-ons', label: 'Edit invoice add-ons', group: 'Invoice', onSelect: () => handleAdminEditInvoiceAddOns(f) },
@@ -3524,8 +3538,8 @@ const App = () => {
                         overflowWrap: 'anywhere',
                       }}
                     >
-                      <button type="button" className="ga-client360-tracking" onClick={() => void abrirDetallePedido(f.id)} title="Open invoice details">
-                        #{f.tracking}
+                      <button type="button" className="ga-client360-tracking" onClick={() => void abrirDetallePedido(f.id)} title={isManualInvoiceRow ? "Open manual invoice" : "Open invoice details"} aria-label={isManualInvoiceRow ? "Open manual invoice" : `Open invoice ${f.tracking}`}>
+                        {isManualInvoiceRow ? "Manual invoice" : `#${f.tracking}`}
                       </button>
                     </span>
                     <span
@@ -4279,8 +4293,8 @@ const App = () => {
                 </select>
               </div>
               <div className="pa-field">
-                <label htmlFor="manual-invoice-tracking">Tracking (optional)</label>
-                <input id="manual-invoice-tracking" className="pa-input" value={manualInvoiceForm.tracking} onChange={(event) => setManualInvoiceForm((previous) => ({ ...previous, tracking: event.target.value }))} placeholder="Auto-generated if blank" />
+                <label htmlFor="manual-invoice-date">Invoice date</label>
+                <input id="manual-invoice-date" className="pa-input" type="date" value={manualInvoiceForm.invoiceDate} onChange={(event) => setManualInvoiceForm((previous) => ({ ...previous, invoiceDate: event.target.value }))} />
               </div>
               <div className="pa-field" style={{ gridColumn: '1 / -1' }}>
                 <label htmlFor="manual-invoice-description">Notes (optional)</label>
@@ -4291,7 +4305,7 @@ const App = () => {
               <div style={{ fontWeight: 700, color: '#334155', fontSize: '0.85rem', marginBottom: '0.45rem' }}>Additional charges</div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.4rem 0.75rem' }}>
                 <p style={{ margin: '0 0 0.6rem', color: '#64748b', fontSize: '0.78rem' }}>Select only the fees that apply and enter an amount for each one.</p>
-                {['Storage fees (daily)', ...MANUAL_INVOICE_CHARGE_OPTIONS].filter((charge, index, options) => options.indexOf(charge) === index).map((charge) => { const selected = Object.prototype.hasOwnProperty.call(manualInvoiceForm.charges, charge); return <label key={charge} style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '0.45rem', alignItems: 'center', color: '#475569', fontSize: '0.84rem' }}><input type="checkbox" checked={selected} onChange={(event) => setManualInvoiceForm((previous) => { const charges = { ...previous.charges }; if (event.target.checked) charges[charge] = charges[charge] || ''; else delete charges[charge]; return { ...previous, charges }; })} /><span>{charge}<input aria-label={`${charge} amount`} type="number" min="0.01" step="0.01" placeholder="Amount" disabled={!selected} value={manualInvoiceForm.charges[charge] || ''} onChange={(event) => setManualInvoiceForm((previous) => ({ ...previous, charges: { ...previous.charges, [charge]: event.target.value } }))} style={{ display: 'block', width: '100%', boxSizing: 'border-box', marginTop: '0.3rem', padding: '0.45rem 0.55rem', border: '1px solid #e2e8f0', borderRadius: '0.5rem' }} /></span></label>; })}
+                {['Storage fees (daily)', ...MANUAL_INVOICE_CHARGE_OPTIONS].filter((charge, index, options) => options.indexOf(charge) === index).map((charge) => { const selected = Object.prototype.hasOwnProperty.call(manualInvoiceForm.charges, charge); return <label key={charge} style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '0.45rem', alignItems: 'center', color: '#475569', fontSize: '0.84rem' }}><input type="checkbox" checked={selected} onChange={(event) => setManualInvoiceForm((previous) => { const charges = { ...previous.charges }; if (event.target.checked) charges[charge] = charges[charge] || MANUAL_INVOICE_CHARGE_DEFAULTS[charge] || ''; else delete charges[charge]; return { ...previous, charges }; })} /><span>{charge}<input aria-label={`${charge} amount`} type="number" min="0.01" step="0.01" placeholder="Amount" disabled={!selected} value={manualInvoiceForm.charges[charge] || ''} onChange={(event) => setManualInvoiceForm((previous) => ({ ...previous, charges: { ...previous.charges, [charge]: event.target.value } }))} style={{ display: 'block', width: '100%', boxSizing: 'border-box', marginTop: '0.3rem', padding: '0.45rem 0.55rem', border: '1px solid #e2e8f0', borderRadius: '0.5rem' }} /></span></label>; })}
               </div>
             </div>
             <div style={{ marginTop: '1rem', paddingTop: '0.85rem', borderTop: '1px solid #e2e8f0' }}>
@@ -4331,7 +4345,7 @@ const App = () => {
               </div>
               {manualInvoiceCustomLines.length > 0 && <div style={{ display: 'grid', gap: '0.35rem', marginTop: '0.6rem' }}>{manualInvoiceCustomLines.map((line, index) => <div key={`${line.description}-${index}`} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', padding: '0.45rem 0.6rem', borderRadius: '0.5rem', background: '#f8fafc', color: '#475569', fontSize: '0.82rem' }}><span>{line.description} × {line.quantity} — ${(line.quantity * line.unitPrice).toFixed(2)}</span><button type="button" className="pa-close-btn" style={{ fontSize: '1rem' }} onClick={() => setManualInvoiceCustomLines((previous) => previous.filter((_, candidateIndex) => candidateIndex !== index))} aria-label={`Remove ${line.description}`}>×</button></div>)}</div>}
             </div>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginTop: '0.9rem', color: '#475569', fontSize: '0.84rem' }}><input type="checkbox" checked={manualInvoiceForm.taxEnabled} onChange={(event) => setManualInvoiceForm((previous) => ({ ...previous, taxEnabled: event.target.checked }))} /> Apply 15% sales tax</label>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginTop: '0.9rem', color: '#475569', fontSize: '0.84rem' }}><input type="checkbox" checked={manualInvoiceForm.taxEnabled} onChange={(event) => setManualInvoiceForm((previous) => ({ ...previous, taxEnabled: event.target.checked }))} /> Apply 15% handling fee</label>
             {manualInvoiceError && <p role="alert" style={{ margin: '0.9rem 0 0', color: '#b91c1c', fontSize: '0.84rem' }}>{manualInvoiceError}</p>}
             <div className="pa-modal-actions" style={{ marginTop: '1.1rem' }}>
               <button type="button" className="pa-secondary-btn" onClick={closeManualInvoice} disabled={manualInvoiceSaving}>Cancel</button>

@@ -6,6 +6,7 @@ import { supabase } from "../lib/supabaseClient";
 export type InvoiceViewData = {
   id: string;
   tracking: string;
+  invoiceNumber?: string | null;
   clientName?: string | null;
   clientNumber?: number | null;
   clientEmail?: string | null;
@@ -47,6 +48,7 @@ export default function InvoiceViewModal({ invoice, onClose, actions, onOpenShip
   const [packages, setPackages] = useState<InvoicePackage[]>([{ id: invoice.id, tracking: invoice.tracking, typeLabel: invoice.typeLabel, status: "-" }]);
   const [consolidationCount, setConsolidationCount] = useState(0);
   const [loading, setLoading] = useState(true);
+  const isManualInvoice = /manual[_\s]+invoice/i.test(String(invoice.typeLabel || ""));
 
   useEffect(() => {
     const controller = new AbortController();
@@ -100,6 +102,7 @@ export default function InvoiceViewModal({ invoice, onClose, actions, onOpenShip
         <div className="pa-modal-header" style={{ marginBottom: "1rem" }}><h2 id="invoice-view-modal-title" className="pa-modal-title">▣&nbsp; Invoice</h2><button type="button" className="pa-close-btn" onClick={onClose} aria-label="Close invoice">×</button></div>
         <div style={{ display: "grid", gridTemplateColumns: "minmax(110px, 145px) minmax(0,1fr)", gap: "0.55rem 1.2rem", fontSize: "1rem", padding: "0.25rem 0 1.1rem" }}>
           <span style={{ color: "#64748b" }}>Client</span><strong style={{ minWidth: 0, overflowWrap: "anywhere" }}>{invoice.clientName || "-"} {invoice.clientNumber != null ? ` (#${invoice.clientNumber})` : ""}</strong>
+          {invoice.invoiceNumber && <><span style={{ color: "#64748b" }}>Invoice number</span><strong>{invoice.invoiceNumber}</strong></>}
           <span style={{ color: "#64748b" }}>Status</span><strong>{approvalStatus}</strong>
           <span style={{ color: "#64748b" }}>Payment</span><strong style={{ color: paymentStatus.toUpperCase() === "PAID" ? "#166534" : "#64748b" }}>{paymentStatus}</strong>
           <span style={{ color: "#64748b" }}>Total</span><strong>{money(total)} <span style={{ fontWeight: 500, color: "#475569" }}>(subtotal {money(invoice.billingSubtotal)}, tax {money(invoice.billingTax)})</span></strong>
@@ -107,8 +110,8 @@ export default function InvoiceViewModal({ invoice, onClose, actions, onOpenShip
           <span style={{ color: "#64748b" }}>Container</span><strong style={{ minWidth: 0, overflowWrap: "anywhere" }}>{invoice.container || invoice.containerLabels?.filter(Boolean).join(", ") || "-"}</strong>
           <span style={{ color: "#64748b" }}>Created</span><strong>{dateTime(invoice.serviceDate)}</strong>
         </div>
-        <section style={{ borderTop: "1px solid #e2e8f0", paddingTop: "1rem" }}><h3 style={{ margin: "0 0 0.55rem", fontSize: "1.05rem" }}>Shipment on this invoice</h3>
-          {loading ? <p style={{ color: "#64748b", margin: 0 }}>Loading shipment…</p> : <div style={{ display: "grid", gap: "0.35rem" }}>{packages.map((item) => <div key={item.id} style={{ display: "grid", gridTemplateColumns: "minmax(0,1.8fr) minmax(0,1fr) minmax(0,1fr)", gap: "0.75rem", color: "#475569", padding: "0.2rem 0" }}><button type="button" style={{ minWidth: 0, border: 0, padding: 0, background: "transparent", textAlign: "left", color: "#2563eb", font: "inherit", cursor: "pointer", textDecoration: "underline", overflowWrap: "anywhere" }} onClick={() => onOpenShipment ? onOpenShipment(item.id) : onClose()}>{item.tracking}</button><span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{item.typeLabel}</span><span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{item.id === invoice.id && item.status === "-" ? "" : item.status}</span></div>)}{consolidationCount > 0 && <div style={{ color: "#475569", padding: "0.2rem 0" }}>Consolidation fee × {consolidationCount}</div>}</div>}
+        <section style={{ borderTop: "1px solid #e2e8f0", paddingTop: "1rem" }}><h3 style={{ margin: "0 0 0.55rem", fontSize: "1.05rem" }}>{isManualInvoice ? "Invoice item" : "Shipment on this invoice"}</h3>
+          {loading ? <p style={{ color: "#64748b", margin: 0 }}>Loading shipment…</p> : <div style={{ display: "grid", gap: "0.35rem" }}>{packages.map((item) => <div key={item.id} style={{ display: "grid", gridTemplateColumns: "minmax(0,1.8fr) minmax(0,1fr) minmax(0,1fr)", gap: "0.75rem", color: "#475569", padding: "0.2rem 0" }}><button type="button" aria-label={isManualInvoice ? "Open manual invoice" : `Open shipment ${item.tracking}`} style={{ minWidth: 0, border: 0, padding: 0, background: "transparent", textAlign: "left", color: "#2563eb", font: "inherit", cursor: "pointer", textDecoration: "underline", overflowWrap: "anywhere" }} onClick={() => onOpenShipment ? onOpenShipment(item.id) : onClose()}>{isManualInvoice ? "Manual invoice" : item.tracking}</button><span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{isManualInvoice ? "Manual invoice" : item.typeLabel}</span><span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{item.id === invoice.id && item.status === "-" ? "" : item.status}</span></div>)}{consolidationCount > 0 && <div style={{ color: "#475569", padding: "0.2rem 0" }}>Consolidation fee × {consolidationCount}</div>}</div>}
         </section>
         {actions && <div style={{ display: "flex", justifyContent: "flex-end", flexWrap: "wrap", gap: ".6rem", marginTop: "1rem", paddingTop: "1rem", borderTop: "1px solid #e2e8f0" }}>{actions}</div>}
       </div>

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { calculateWorkflowBilling } from "@/lib/workflow-billing";
-import { buildConsolidationFeeSummary, parseInvoiceChargeLine } from "@/lib/invoice-pricing";
+import { buildConsolidationFeeSummary, formatInvoiceServiceDate, getInvoiceServiceDate, parseInvoiceChargeLine } from "@/lib/invoice-pricing";
 import { formatCustomerName } from "@/lib/customer-format";
 
 const RESEND_API_KEY = process.env.RESEND_API_KEY;
@@ -82,6 +82,7 @@ export async function POST(request: Request) {
       subject,
       clientName,
       clientNumber,
+      invoiceNumber,
       tracking,
       typeLabel,
       contents,
@@ -96,6 +97,7 @@ export async function POST(request: Request) {
       subject: string;
       clientName?: string | null;
       clientNumber?: number | null;
+      invoiceNumber?: string | null;
       tracking: string;
       typeLabel: string;
       contents?: string | null;
@@ -133,6 +135,7 @@ export async function POST(request: Request) {
       total: Number(total) || 0,
     }];
     let resolvedServiceDate = serviceDate || null;
+    let resolvedInvoiceNumber = invoiceNumber || null;
     let groupedShipmentIds: string[] = [];
     let persistedExtraCharges: string[] = [];
     let parentBoxIds = new Set<string>();
@@ -144,7 +147,7 @@ export async function POST(request: Request) {
     // shipment/container while preserving billed totals and grouping child fees.
     const { data: currentShipment } = await authClient
       .from("paquetes_registro")
-      .select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, numero_cliente_id, estado, billing_subtotal, billing_tax, billing_total, invoice_status")
+      .select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, numero_cliente_id, estado, billing_subtotal, billing_tax, billing_total, invoice_status, invoice_date, invoice_number, creado_en")
       .eq("tracking", tracking)
       .neq("estado", "Archivado")
       .order("creado_en", { ascending: false })
@@ -183,6 +186,14 @@ export async function POST(request: Request) {
         dimensions: formatBoxMeasurements(currentShipment.tipo_paquete, currentCheckin),
         isManualInvoice: /manual\s+invoice/i.test(String(currentShipment.nombre_paqueteria || "")),
       };
+      const isManualInvoice = invoiceItems[0].isManualInvoice || String(currentShipment.tipo_paquete || "").toUpperCase() === "MANUAL_INVOICE";
+      resolvedInvoiceNumber = currentShipment.invoice_number || invoiceNumber || null;
+      resolvedServiceDate = getInvoiceServiceDate({
+        isManualInvoice,
+        invoiceDate: currentShipment.invoice_date,
+        shipmentDate: serviceDate,
+        createdAt: currentShipment.creado_en,
+      });
       if (!Number.isFinite(currentStoredTotal) || currentStoredTotal <= 0) {
         const currentBilling = calculateWorkflowBilling({ ...currentShipment, ...currentCheckin });
         if (currentBilling) {
@@ -215,7 +226,13 @@ export async function POST(request: Request) {
           authClient.from("contenedores").select("creado_en").eq("id", containerId).limit(1).maybeSingle(),
           authClient.from("contenedor_paquetes").select("paquete_id").eq("contenedor_id", containerId).limit(5000),
         ]);
-        resolvedServiceDate = resolvedServiceDate || container?.creado_en || null;
+        resolvedServiceDate = getInvoiceServiceDate({
+          isManualInvoice,
+          invoiceDate: currentShipment.invoice_date,
+          containerCreatedAt: container?.creado_en,
+          shipmentDate: serviceDate,
+          createdAt: currentShipment.creado_en,
+        });
         packageIds = (links || []).map((link) => String(link.paquete_id || "")).filter(Boolean);
         const parentPackageId = String(currentCheckin?.parent_box_id || "");
         if (parentPackageId && !packageIds.includes(parentPackageId)) packageIds.push(parentPackageId);
@@ -339,6 +356,7 @@ export async function POST(request: Request) {
     const invoiceTotal = invoiceItems.reduce((sum, item) => sum + item.total, 0);
 
     const safeClientName = escapeHtml(formatCustomerName(clientName, "-"));
+    const safeInvoiceNumber = resolvedInvoiceNumber ? escapeHtml(resolvedInvoiceNumber) : "";
     const normalizedCustomerNote = String(customerInvoiceNote || "").trim().replace(/\s+/g, " ").toLowerCase();
     const noteAlreadyShownUnderTracking = invoiceItems.some((item) => item.isManualInvoice) && Boolean(normalizedCustomerNote) && invoiceItems.some((item) =>
       String(item.contents || "").trim().replace(/\s+/g, " ").toLowerCase() === normalizedCustomerNote,
@@ -348,15 +366,7 @@ export async function POST(request: Request) {
       : "";
     const safeClientNumber =
       typeof clientNumber === "number" ? `#${clientNumber}` : "-";
-    const parsedServiceDate = resolvedServiceDate ? new Date(resolvedServiceDate) : null;
-    const safeServiceDate = parsedServiceDate && Number.isFinite(parsedServiceDate.getTime())
-      ? new Intl.DateTimeFormat("en-US", {
-          timeZone: "America/Tegucigalpa",
-          month: "2-digit",
-          day: "2-digit",
-          year: "numeric",
-        }).format(parsedServiceDate)
-      : "-";
+    const safeServiceDate = formatInvoiceServiceDate(resolvedServiceDate);
 
     const extrasList = (currentShipment
       ? persistedExtraCharges
@@ -436,9 +446,8 @@ export async function POST(request: Request) {
 
                 <div style="height:2px; background-color:#f97316; margin-bottom:20px;"></div>
 
-                <h1 style="font-size:20px; font-weight:700; margin:0 0 20px 0;">Invoice for ${safeClientName}${
-                  safeClientNumber !== "-" ? ` (${safeClientNumber})` : ""
-                }</h1>
+                <h1 style="font-size:20px; font-weight:700; margin:0 0 8px 0;">Invoice for ${safeClientName}</h1>
+                ${safeInvoiceNumber ? `<div style="font-size:13px; color:#4b5563; margin:0 0 20px 0;">Invoice number: ${safeInvoiceNumber}</div>` : `<div style="margin-bottom:20px;"></div>`}
                 ${safeCustomerInvoiceNote ? `<div style="margin:0 0 18px 0; padding:12px 14px; border:1px solid #dbeafe; border-radius:8px; background:#eff6ff; color:#1e3a8a;"><strong>Note</strong><div style="margin-top:4px;">${safeCustomerInvoiceNote}</div></div>` : ""}
 
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:24px; font-size:13px;">
@@ -471,10 +480,8 @@ export async function POST(request: Request) {
                     </tr>
                   </thead>
                   <tbody>
-                    ${invoiceItems.map((item) => item.isManualInvoice && extrasList.length > 0
-                      ? `<tr style="border-bottom:1px solid #e5e7eb;"><td style="padding:8px 0;"><div>Manual invoice</div><div style="font-size:11px; color:#6b7280;">Tracking: ${escapeHtml(item.tracking)}</div></td><td align="right"></td><td align="right"></td></tr>`
-                      : `<tr style="border-bottom:1px solid #e5e7eb;">
-                      <td style="padding:8px 0;"><div>${escapeHtml(item.typeLabel)}${item.dimensions ? ` — ${escapeHtml(item.dimensions)}` : ""}</div>${item.contents && item.contents.trim().length > 0 ? `<div style="font-size:12px; color:#6b7280; font-style:italic;">${escapeHtml(item.contents)}</div>` : ""}${item.hideTracking ? "" : `<div style="font-size:11px; color:#6b7280;">Tracking: ${escapeHtml(item.tracking)}</div>`}</td>
+                    ${invoiceItems.filter((item) => !item.isManualInvoice).map((item) => `<tr style="border-bottom:1px solid #e5e7eb;">
+                      <td style="padding:8px 0;"><div>${escapeHtml(item.typeLabel)}${item.dimensions ? ` — ${escapeHtml(item.dimensions)}` : ""}</div>${item.contents && item.contents.trim().length > 0 ? `<div style="font-size:12px; color:#6b7280; font-style:italic;">${escapeHtml(item.contents)}</div>` : ""}${item.hideTracking || item.isManualInvoice ? "" : `<div style="font-size:11px; color:#6b7280;">Tracking: ${escapeHtml(item.tracking)}</div>`}</td>
                       <td align="right">$${item.subtotal.toFixed(2)}</td>
                       <td align="right">$${item.subtotal.toFixed(2)}</td>
                     </tr>`).join("")}

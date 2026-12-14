@@ -68,7 +68,7 @@ import EscanerQRCaribex, { CaribexPayload } from "./escanerQR";
 import ConsolidacionPlayground from "./seleccion-etapas/consolidacion";
 
 import { supabase } from "../lib/supabaseClient";
-import { BILLABLE_INVOICE_ITEMS, HANDLING_FEE_RATE, roundMoney } from "../lib/invoice-pricing";
+import { BILLABLE_INVOICE_ITEMS, HANDLING_FEE_RATE, getInvoiceServiceDate, roundMoney } from "../lib/invoice-pricing";
 
 const EXTRA_CHARGE_OPTIONS = [
   "Storage fees (daily)",
@@ -152,6 +152,8 @@ type Package = {
   billing_subtotal?: number | null;
   billing_tax?: number | null;
   billing_total?: number | null;
+  invoice_number?: string | null;
+  invoice_date?: string | null;
   approval_status?: string | null;
   invoice_status?: string | null;
   invoice_sent_at?: string | null;
@@ -949,7 +951,7 @@ export default function GestionAlmacen() {
         ? invoicePackage.billing_total
         : subtotal + tax;
 
-    const subject = `Invoice for ${clientName || tracking}`;
+    const subject = `Invoice for ${clientName || "customer"}`;
 
     try {
       setIsSendingInvoiceEmail(true);
@@ -962,13 +964,14 @@ export default function GestionAlmacen() {
           subject,
           clientName,
           clientNumber,
+          invoiceNumber: invoicePackage.invoice_number,
           tracking,
           typeLabel,
           contents,
           subtotal,
           tax,
           total,
-          serviceDate: invoicePackage.containerCreatedAt ?? invoicePackage.horaFecha ?? null,
+          serviceDate: getInvoiceServiceDate({ isManualInvoice: invoicePackage.type === null && invoicePackage.carrier === "Manual Invoice", invoiceDate: invoicePackage.invoice_date, containerCreatedAt: invoicePackage.containerCreatedAt, shipmentDate: invoicePackage.horaFecha }),
           extraCharges: invoiceExtraCharges,
           isConsolidationBox: invoiceIsConsolidationBox,
           consolidatedPackagesCount: invoicePackage.consolidationCount ?? null,
@@ -1551,7 +1554,7 @@ export default function GestionAlmacen() {
     );
   };
 
-  const handleCreateManualInvoice = async (input: { customer_id: string; tracking: string; description: string; additional_charges: string | null; tax_enabled: boolean }) => {
+  const handleCreateManualInvoice = async (input: { customer_id: string; description: string; invoice_date: string; additional_charges: string | null; custom_items: { description: string; quantity: number; unitPrice: number }[] }) => {
     const { data: sessionData } = await supabase.auth.getSession();
     const response = await fetch("/api/staff-invoices", {
       method: "POST",
@@ -2306,7 +2309,7 @@ export default function GestionAlmacen() {
     const { data, error } = await supabase
       .from("paquetes_registro")
       .select(
-        "id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, notas_imagenes, registro, descargado, entregado_por, estado, hora_fecha, fecha_descargado, fecha_entregado, hora_entregado, numero_cliente_id, billing_subtotal, billing_tax, billing_total, approval_status, invoice_status, invoice_sent_at, payment_method, payment_date, payment_reference, payment_notes, issue_status",
+        "id, tracking, nombre_paqueteria, tipo_paquete, invoice_number, invoice_date, contenido, notas, notas_imagenes, registro, descargado, entregado_por, estado, hora_fecha, fecha_descargado, fecha_entregado, hora_entregado, numero_cliente_id, billing_subtotal, billing_tax, billing_total, approval_status, invoice_status, invoice_sent_at, payment_method, payment_date, payment_reference, payment_notes, issue_status",
       )
       .order("creado_en", { ascending: false });
 
@@ -2433,6 +2436,8 @@ export default function GestionAlmacen() {
           id: rowId,
           tracking: row.tracking,
           carrier: row.nombre_paqueteria || null,
+          invoice_number: row.invoice_number ?? null,
+          invoice_date: row.invoice_date ?? null,
           invoiceOnly: isInvoiceOnlyShipment(row),
           type: row.tipo_paquete === "BOX" || row.tipo_paquete === "PACKAGE" ? row.tipo_paquete : null,
           weight: 0,
@@ -4540,6 +4545,8 @@ const handlePackageCreated = (pkg: Package) => {
                 <InvoicePreview
                   clientName={invoicePackage.clienteNombre}
                 clientNumber={invoicePackage.numeroCliente ?? undefined}
+                clientEmail={invoicePackage.clienteEmail}
+                invoiceNumber={invoicePackage.invoice_number}
                 tracking={invoicePackage.tracking}
                 carrier={invoicePackage.carrier}
                 typeLabel={getCategoryLabel(invoicePackage.type, false)}
@@ -4549,9 +4556,16 @@ const handlePackageCreated = (pkg: Package) => {
                 isConsolidationBox={invoiceIsConsolidationBox}
                 consolidatedPackagesCount={invoicePackage.consolidatedChildrenTrackings?.length ?? invoicePackage.consolidationCount ?? 0}
                 billingSubtotal={invoicePackage.billing_subtotal ?? null}
-                billingTax={invoicePackage.billing_tax ?? null}
-                billingTotal={invoicePackage.billing_total ?? null}
-                  serviceDate={invoicePackage.containerCreatedAt ?? invoicePackage.horaFecha ?? null}
+                  billingTax={invoicePackage.billing_tax ?? null}
+                  billingTotal={invoicePackage.billing_total ?? null}
+                  serviceDate={getInvoiceServiceDate({ isManualInvoice: invoicePackage.type === null && invoicePackage.carrier === "Manual Invoice", invoiceDate: invoicePackage.invoice_date, containerCreatedAt: invoicePackage.containerCreatedAt, shipmentDate: invoicePackage.horaFecha })}
+                  invoiceStatus={invoicePackage.invoice_status}
+                  paymentMethod={invoicePackage.payment_method}
+                  paymentNotes={invoicePackage.payment_notes}
+                  paymentReference={invoicePackage.payment_reference}
+                  paymentDate={invoicePackage.payment_date}
+                  invoiceSentAt={invoicePackage.invoice_sent_at}
+                  lateFeeApplied={invoicePackage.late_fee_applied}
                 />
               </div>
             </div>

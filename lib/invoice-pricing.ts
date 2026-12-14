@@ -8,6 +8,68 @@ export const CUBIC_FOOT_RATE = 18;
 export const MINIMUM_PACKAGE_CHARGE = 15;
 export const CONSOLIDATION_UNIT_PRICE = 2.5;
 
+export const MANUAL_INVOICE_CHARGE_OPTIONS = [
+  "Handling fees",
+  "Fragile shipment",
+  "Forklift charge",
+  "Miscellaneous fee",
+  "Consolidation fee",
+] as const;
+export const MANUAL_INVOICE_CHARGE_DEFAULTS: Record<string, string> = {
+  "Fragile shipment": "25.00",
+  "Forklift charge": "100.00",
+  "Miscellaneous fee": "10.00",
+  "Consolidation fee": "2.50",
+};
+
+export function getLocalDateInputValue(date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+export function formatInvoiceServiceDate(value: string | null | undefined): string {
+  if (!value) return "-";
+  const dateOnly = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (dateOnly) return `${dateOnly[2]}/${dateOnly[3]}/${dateOnly[1]}`;
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return "-";
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Tegucigalpa",
+    month: "2-digit",
+    day: "2-digit",
+    year: "numeric",
+  }).format(date);
+}
+
+export function getInvoiceServiceDate(options: {
+  isManualInvoice: boolean;
+  invoiceDate?: string | null;
+  containerCreatedAt?: string | null;
+  shipmentDate?: string | null;
+  createdAt?: string | null;
+}): string | null {
+  if (options.isManualInvoice) {
+    return options.invoiceDate || options.createdAt || options.shipmentDate || null;
+  }
+  return options.containerCreatedAt || options.shipmentDate || options.createdAt || null;
+}
+
+export function invalidStaffInvoiceChargeLines(lines: string[]): string[] {
+  return lines.filter((line) => {
+    const parsed = parseInvoiceChargeLine(line);
+    const normalized = parsed.description.replace(/\s+/g, " ").trim().toLowerCase();
+    const preset = Object.entries(MANUAL_INVOICE_CHARGE_DEFAULTS).find(([label]) => label.toLowerCase() === normalized);
+    if (preset) return parsed.amount !== Number(preset[1]);
+    const quantityMatch = parsed.description.match(/^(.*?)\s*×\s*(\d+)$/);
+    const itemLabel = (quantityMatch?.[1] || parsed.description).trim().toLowerCase();
+    const quantity = quantityMatch ? Number(quantityMatch[2]) : 1;
+    const catalogItem = BILLABLE_INVOICE_ITEMS.find((item) => item.label.toLowerCase() === itemLabel);
+    return !catalogItem || quantity < 1 || parsed.amount !== roundMoney(catalogItem.unitPrice * quantity);
+  });
+}
+
 export const INVOICE_DISCOUNTS = {
   business_discount: { label: "Business Discount (10%)", scope: "invoice", rate: 0.10 },
   vip_discount: { label: "VIP Discount (25%)", scope: "invoice", rate: 0.25 },
@@ -80,13 +142,25 @@ export function formatCatalogCharge(item: BillableInvoiceItem, quantity: number)
   return `${item.label}${quantityLabel} (+$${amount.toFixed(2)})`;
 }
 
+const LEGACY_MANUAL_CHARGE_LABELS: Record<string, string> = {
+  "fragile shipment ($25 per cubic foot)": "Fragile shipment",
+  "forklift charge ($100)": "Forklift charge",
+  "miscellaneous fee ($10)": "Miscellaneous fee",
+  "consolidation fee ($2.5)": "Consolidation fee",
+};
+
+function normalizeInvoiceChargeDescription(description: string): string {
+  const trimmed = description.trim();
+  return LEGACY_MANUAL_CHARGE_LABELS[trimmed.toLowerCase()] || trimmed;
+}
+
 export function parseInvoiceChargeLine(label: string): { description: string; amount: number } {
   const value = String(label || "").trim();
   const amountMatch = value.match(/\s*\(([+-])\s*\$\s*([\d,]+(?:\.\d{1,2})?)\)\s*$/);
   if (amountMatch && amountMatch.index !== undefined) {
     const amount = Number(amountMatch[2].replaceAll(",", ""));
     return {
-      description: value.slice(0, amountMatch.index).trim() || value,
+      description: normalizeInvoiceChargeDescription(value.slice(0, amountMatch.index).trim() || value),
       amount: roundMoney(amountMatch[1] === "-" ? -amount : amount),
     };
   }
@@ -95,7 +169,7 @@ export function parseInvoiceChargeLine(label: string): { description: string; am
   if (legacyAmountMatch && legacyAmountMatch.index !== undefined) {
     const amount = Number(legacyAmountMatch[1].replaceAll(",", ""));
     return {
-      description: value.slice(0, legacyAmountMatch.index).trim() || value,
+      description: normalizeInvoiceChargeDescription(value.slice(0, legacyAmountMatch.index).trim() || value),
       amount: roundMoney(amount),
     };
   }

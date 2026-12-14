@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import { FileText, Plus } from "lucide-react";
-import { BILLABLE_INVOICE_ITEMS, formatCatalogCharge } from "../lib/invoice-pricing";
+import { BILLABLE_INVOICE_ITEMS, MANUAL_INVOICE_CHARGE_DEFAULTS, MANUAL_INVOICE_CHARGE_OPTIONS, formatCatalogCharge, getLocalDateInputValue } from "../lib/invoice-pricing";
 import InvoiceStatusTabs from "../components/InvoiceStatusTabs";
 import AdminInvoiceActions from "../components/AdminInvoiceActions";
 import { supabase } from "../lib/supabaseClient";
@@ -23,10 +23,14 @@ type PackageForInvoice = {
   billing_subtotal?: number | null;
   billing_tax?: number | null;
   billing_total?: number | null;
+  invoice_number?: string | null;
+  invoice_date?: string | null;
   approval_status?: string | null;
   invoice_status?: string | null;
   issue_status?: string | null;
   containerCode?: string | null;
+  containerCreatedAt?: string | null;
+  horaFecha?: string | null;
   payment_method?: string | null;
   payment_reference?: string | null;
   payment_date?: string | null;
@@ -48,7 +52,7 @@ type InvoicesStageProps = {
   onDeleteInvoice?: (pkg: PackageForInvoice) => void | Promise<void>;
   canReversePayments?: boolean;
   onApplyLateFee?: (pkg: PackageForInvoice) => void | Promise<void>;
-  onCreateManualInvoice?: (input: { customer_id: string; tracking: string; description: string; additional_charges: string | null; tax_enabled: boolean }) => void | Promise<void>;
+  onCreateManualInvoice?: (input: { customer_id: string; description: string; invoice_date: string; additional_charges: string | null; custom_items: { description: string; quantity: number; unitPrice: number }[] }) => void | Promise<void>;
 };
 
 const getClientName = (pkg: PackageForInvoice): string => {
@@ -108,9 +112,9 @@ const InvoicesStage: React.FC<InvoicesStageProps> = ({
   const [ledgerEntries, setLedgerEntries] = useState<Array<{ id: string; amount: number | string; method: string | null; reference: string | null; payment_date: string | null; entry_type: string }>>([]);
   const [ledgerLoading, setLedgerLoading] = useState(false);
   const [ledgerError, setLedgerError] = useState<string | null>(null);
-  const [manual, setManual] = useState({ customer_id: "", tracking: "", description: "", charges: {} as Record<string, string>, catalogLines: [] as { itemId: string; quantity: number }[], catalogItem: "", catalogQuantity: "1", taxEnabled: true });
+  const [manual, setManual] = useState({ customer_id: "", invoiceDate: getLocalDateInputValue(), description: "", charges: {} as Record<string, string>, catalogLines: [] as { itemId: string; quantity: number }[], catalogItem: "", catalogQuantity: "1", customLines: [] as { description: string; quantity: number; unitPrice: number }[], customDescription: "", customQuantity: "1", customPrice: "" });
   const customerOptions = useMemo(() => Array.from(new Map(packages.filter((p) => p.numeroClienteId).map((p) => [p.numeroClienteId, { id: p.numeroClienteId as string, label: `${p.clienteNombre || "Customer"} · ${p.numeroCliente || ""}` }])).values()), [packages]);
-  const operationalCharges = ["Handling fees", "Fragile shipment ($25 per cubic foot)", "Forklift charge ($100)", "Miscellaneous fee ($10)", "Consolidation fee ($2.5)"];
+  const operationalCharges = MANUAL_INVOICE_CHARGE_OPTIONS.filter((charge) => Boolean(MANUAL_INVOICE_CHARGE_DEFAULTS[charge]));
   const addCatalogLine = () => {
     const quantity = Math.floor(Number(manual.catalogQuantity));
     if (!manual.catalogItem || !Number.isFinite(quantity) || quantity < 1) return;
@@ -122,13 +126,35 @@ const InvoicesStage: React.FC<InvoicesStageProps> = ({
       return { ...previous, catalogLines, catalogItem: "", catalogQuantity: "1" };
     });
   };
+  const addCustomLine = () => {
+    const description = manual.customDescription.trim().replace(/,/g, " ");
+    const quantity = Math.floor(Number(manual.customQuantity));
+    const unitPrice = Number(manual.customPrice);
+    if (!description || !Number.isFinite(quantity) || quantity < 1 || !Number.isFinite(unitPrice) || unitPrice <= 0) return;
+    setManual((previous) => ({ ...previous, customLines: [...previous.customLines, { description, quantity, unitPrice: Number(unitPrice.toFixed(2)) }], customDescription: "", customQuantity: "1", customPrice: "" }));
+  };
   const submitManualInvoice = () => {
     const selectedQuantity = Math.floor(Number(manual.catalogQuantity));
     const pendingCatalogLines = manual.catalogItem && Number.isFinite(selectedQuantity) && selectedQuantity >= 1
       ? [...manual.catalogLines.filter((line) => line.itemId !== manual.catalogItem), { itemId: manual.catalogItem, quantity: selectedQuantity }]
       : manual.catalogLines;
+    const customDescription = manual.customDescription.trim().replace(/,/g, " ");
+    const customQuantity = Math.floor(Number(manual.customQuantity));
+    const customUnitPrice = Number(manual.customPrice);
+    const hasPartialCustomLine = Boolean(customDescription || manual.customPrice) && (!customDescription || !Number.isFinite(customQuantity) || customQuantity < 1 || !Number.isFinite(customUnitPrice) || customUnitPrice <= 0);
+    const pendingCustomLines = customDescription && !hasPartialCustomLine
+      ? [...manual.customLines, { description: customDescription, quantity: customQuantity, unitPrice: Number(customUnitPrice.toFixed(2)) }]
+      : manual.customLines;
     if (!manual.customer_id) {
       window.alert(isEs ? "Seleccione un cliente." : "Select a customer.");
+      return;
+    }
+    if (!manual.invoiceDate) {
+      window.alert(isEs ? "Seleccione una fecha de factura." : "Select an invoice date.");
+      return;
+    }
+    if (hasPartialCustomLine) {
+      window.alert(isEs ? "Complete la descripción, cantidad y precio del artículo personalizado." : "Complete the custom item's description, quantity, and price.");
       return;
     }
     const selectedCharges = Object.entries(manual.charges);
@@ -137,15 +163,15 @@ const InvoicesStage: React.FC<InvoicesStageProps> = ({
       window.alert(isEs ? "Ingrese un monto válido para cada cargo seleccionado." : "Enter a valid amount for each selected charge.");
       return;
     }
-    if (!selectedCharges.length && !pendingCatalogLines.length) {
-      window.alert(isEs ? "Seleccione un artículo del catálogo o un cargo operativo." : "Select a catalog item or operational extra.");
+    if (!selectedCharges.length && !pendingCatalogLines.length && !pendingCustomLines.length) {
+      window.alert(isEs ? "Seleccione un artículo del catálogo, cargo operativo o artículo personalizado." : "Select a catalog item, operational extra, or custom item.");
       return;
     }
     const catalogCharges = pendingCatalogLines.map((line) => {
       const item = BILLABLE_INVOICE_ITEMS.find((candidate) => candidate.id === line.itemId);
       return item ? formatCatalogCharge(item, line.quantity) : null;
     }).filter((charge): charge is string => Boolean(charge));
-    void onCreateManualInvoice?.({ customer_id: manual.customer_id, tracking: manual.tracking, description: manual.description, additional_charges: [...selectedCharges.map(([label, amount]) => `${label} (+$${Number(amount).toFixed(2)})`), ...catalogCharges].join(", ") || null, tax_enabled: manual.taxEnabled });
+    void onCreateManualInvoice?.({ customer_id: manual.customer_id, description: manual.description, invoice_date: manual.invoiceDate, additional_charges: [...selectedCharges.map(([label, amount]) => `${label} (+$${Number(amount).toFixed(2)})`), ...catalogCharges].join(", ") || null, custom_items: pendingCustomLines });
   };
 
   const openPayment = async (pkg: PackageForInvoice) => {
@@ -295,12 +321,13 @@ const InvoicesStage: React.FC<InvoicesStageProps> = ({
             <p style={{ margin: "0 0 1rem", color: "#64748b", fontSize: ".86rem" }}>{isEs ? "Crea una factura pendiente usando las mismas reglas de facturación del panel Admin." : "Create a pending invoice using the same billing rules as the Admin panel."}</p>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: ".75rem" }}>
               <div className="staff-invoice-modal-field"><label htmlFor="staff-manual-invoice-customer">Customer</label><select id="staff-manual-invoice-customer" value={manual.customer_id} onChange={(e) => setManual({ ...manual, customer_id: e.target.value })}><option value="">No customer selected</option>{customerOptions.map((customer) => <option key={customer.id} value={customer.id}>{customer.label}</option>)}</select></div>
-              <div className="staff-invoice-modal-field"><label htmlFor="staff-manual-invoice-tracking">Tracking (optional)</label><input id="staff-manual-invoice-tracking" value={manual.tracking} onChange={(e) => setManual({ ...manual, tracking: e.target.value })} placeholder="Auto-generated if blank" /></div>
+              <div className="staff-invoice-modal-field"><label htmlFor="staff-manual-invoice-date">Invoice date</label><input id="staff-manual-invoice-date" type="date" value={manual.invoiceDate} onChange={(e) => setManual({ ...manual, invoiceDate: e.target.value })} /></div>
               <div className="staff-invoice-modal-field" style={{ gridColumn: "1 / -1" }}><label htmlFor="staff-manual-invoice-description">Notes (optional)</label><input id="staff-manual-invoice-description" value={manual.description} onChange={(e) => setManual({ ...manual, description: e.target.value })} placeholder="Optional notes about this invoice" /></div>
             </div>
-            <div style={{ marginTop: ".85rem" }}><strong style={{ display: "block", marginBottom: ".45rem", color: "#334155", fontSize: ".85rem" }}>Additional charges</strong><p style={{ margin: "0 0 .6rem", color: "#64748b", fontSize: ".78rem" }}>Select only the fees that apply and enter an amount for each one.</p><div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: ".6rem .75rem" }}>{["Storage fees (daily)", ...operationalCharges].filter((charge, index, options) => options.indexOf(charge) === index).map((charge) => { const selected = Object.prototype.hasOwnProperty.call(manual.charges, charge); return <label key={charge} style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: ".45rem", alignItems: "center", color: "#475569", fontSize: ".84rem" }}><input type="checkbox" checked={selected} onChange={(e) => { const charges = { ...manual.charges }; if (e.target.checked) charges[charge] = charges[charge] || ""; else delete charges[charge]; setManual({ ...manual, charges }); }} /><span>{charge}<input aria-label={`${charge} amount`} type="number" min="0.01" step="0.01" placeholder="Amount" disabled={!selected} value={manual.charges[charge] || ""} onChange={(e) => setManual({ ...manual, charges: { ...manual.charges, [charge]: e.target.value } })} style={{ display: "block", width: "100%", boxSizing: "border-box", marginTop: ".3rem", padding: ".45rem .55rem", border: "1px solid #e2e8f0", borderRadius: ".5rem" }} /></span></label>; })}</div></div>
+            <div style={{ marginTop: ".85rem" }}><strong style={{ display: "block", marginBottom: ".45rem", color: "#334155", fontSize: ".85rem" }}>Additional charges</strong><p style={{ margin: "0 0 .6rem", color: "#64748b", fontSize: ".78rem" }}>Select applicable charges. Preset prices are fixed for Staff; only Admin can edit them.</p><div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: ".6rem .75rem" }}>{operationalCharges.map((charge) => { const selected = Object.prototype.hasOwnProperty.call(manual.charges, charge); const amount = MANUAL_INVOICE_CHARGE_DEFAULTS[charge]; return <label key={charge} style={{ display: "flex", gap: ".45rem", alignItems: "center", color: "#475569", fontSize: ".84rem" }}><input type="checkbox" checked={selected} onChange={(e) => { const charges = { ...manual.charges }; if (e.target.checked) charges[charge] = amount; else delete charges[charge]; setManual({ ...manual, charges }); }} /><span>{charge} — ${Number(amount).toFixed(2)}</span></label>; })}</div></div>
             <div style={{ marginTop: "1rem", paddingTop: ".85rem", borderTop: "1px solid #e2e8f0" }}><strong style={{ display: "block", marginBottom: ".45rem", color: "#334155", fontSize: ".85rem" }}>Catalog items</strong><div className="staff-invoice-catalog-grid"><div className="staff-invoice-modal-field"><label htmlFor="staff-manual-invoice-catalog-item">Catalog item</label><select id="staff-manual-invoice-catalog-item" value={manual.catalogItem} onChange={(e) => setManual({ ...manual, catalogItem: e.target.value })}><option value="">Select an item</option>{BILLABLE_INVOICE_ITEMS.map((item) => <option key={item.id} value={item.id}>{item.label} — ${item.unitPrice.toFixed(2)} / {item.unit}</option>)}</select></div><div className="staff-invoice-modal-field"><label htmlFor="staff-manual-invoice-catalog-quantity">Qty</label><input id="staff-manual-invoice-catalog-quantity" type="number" min="1" step="1" value={manual.catalogQuantity} onChange={(e) => setManual({ ...manual, catalogQuantity: e.target.value })} /></div><button type="button" className="ga-secondary-button" disabled={!manual.catalogItem} onClick={addCatalogLine}>Add item</button></div>{manual.catalogLines.length > 0 && <div style={{ display: "grid", gap: ".35rem", marginTop: ".6rem" }}>{manual.catalogLines.map((line) => { const item = BILLABLE_INVOICE_ITEMS.find((candidate) => candidate.id === line.itemId); if (!item) return null; return <div key={line.itemId} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: ".75rem", padding: ".45rem .6rem", borderRadius: ".5rem", background: "#f8fafc", color: "#475569", fontSize: ".82rem" }}><span>{formatCatalogCharge(item, line.quantity)}</span><button type="button" className="staff-invoice-modal-close" style={{ fontSize: "1rem" }} onClick={() => setManual({ ...manual, catalogLines: manual.catalogLines.filter((candidate) => candidate.itemId !== line.itemId) })} aria-label={`Remove ${item.label}`}>×</button></div>; })}</div>}</div>
-            <label style={{ display: "flex", gap: ".45rem", alignItems: "center", marginTop: ".9rem", color: "#475569", fontSize: ".84rem" }}><input type="checkbox" checked={manual.taxEnabled} onChange={(e) => setManual({ ...manual, taxEnabled: e.target.checked })} />Apply 15% handling fee</label>
+            <div style={{ marginTop: "1rem", paddingTop: ".85rem", borderTop: "1px solid #e2e8f0" }}><strong style={{ display: "block", marginBottom: ".45rem", color: "#334155", fontSize: ".85rem" }}>Custom line item</strong><div className="staff-invoice-catalog-grid" style={{ gridTemplateColumns: "minmax(180px, 1fr) 80px 110px auto" }}><div className="staff-invoice-modal-field"><label htmlFor="staff-manual-invoice-custom-description">Description</label><input id="staff-manual-invoice-custom-description" value={manual.customDescription} onChange={(e) => setManual({ ...manual, customDescription: e.target.value })} /></div><div className="staff-invoice-modal-field"><label htmlFor="staff-manual-invoice-custom-quantity">Qty</label><input id="staff-manual-invoice-custom-quantity" type="number" min="1" step="1" value={manual.customQuantity} onChange={(e) => setManual({ ...manual, customQuantity: e.target.value })} /></div><div className="staff-invoice-modal-field"><label htmlFor="staff-manual-invoice-custom-price">Unit price</label><input id="staff-manual-invoice-custom-price" type="number" min="0.01" step="0.01" value={manual.customPrice} onChange={(e) => setManual({ ...manual, customPrice: e.target.value })} /></div><button type="button" className="ga-secondary-button" onClick={addCustomLine} disabled={!manual.customDescription.trim() || !manual.customPrice}>Add item</button></div>{manual.customLines.length > 0 && <div style={{ display: "grid", gap: ".35rem", marginTop: ".6rem" }}>{manual.customLines.map((line, index) => <div key={`${line.description}-${index}`} style={{ display: "flex", justifyContent: "space-between", gap: ".75rem", padding: ".45rem .6rem", borderRadius: ".5rem", background: "#f8fafc", color: "#475569", fontSize: ".82rem" }}><span>{line.description} × {line.quantity} — ${(line.quantity * line.unitPrice).toFixed(2)}</span><button type="button" className="staff-invoice-modal-close" onClick={() => setManual({ ...manual, customLines: manual.customLines.filter((_, lineIndex) => lineIndex !== index) })} aria-label={`Remove ${line.description}`}>×</button></div>)}</div>}</div>
+            <p style={{ margin: ".9rem 0 0", color: "#475569", fontSize: ".84rem" }}>A 15% handling fee is applied to Staff invoices. Only Admin can turn it off.</p>
             <div className="staff-invoice-modal-actions"><button type="button" className="ga-secondary-button" onClick={() => setManualOpen(false)}>Cancel</button><button type="button" className="ga-primary-button" onClick={submitManualInvoice}>Create invoice</button></div>
           </div>
         </div>

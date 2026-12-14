@@ -1,13 +1,14 @@
 "use client";
 
 import React from "react";
-import { parseInvoiceChargeLine } from "../lib/invoice-pricing";
+import { formatInvoiceServiceDate, parseInvoiceChargeLine } from "../lib/invoice-pricing";
 import { formatCustomerName } from "../lib/customer-name";
 
 export type InvoicePreviewProps = {
   clientName?: string | null;
   clientNumber?: number | null;
   clientEmail?: string | null;
+  invoiceNumber?: string | null;
   port?: string | null;
   containerLabels?: string[];
   tracking: string;
@@ -32,15 +33,7 @@ export type InvoicePreviewProps = {
 };
 
 function formatServiceDate(value: string | null | undefined) {
-  if (!value) return "-";
-  const date = new Date(value);
-  if (!Number.isFinite(date.getTime())) return "-";
-  return new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/Tegucigalpa",
-    month: "2-digit",
-    day: "2-digit",
-    year: "numeric",
-  }).format(date);
+  return formatInvoiceServiceDate(value);
 }
 
 type DisplayExtraCharge = {
@@ -89,6 +82,7 @@ const InvoicePreview: React.FC<InvoicePreviewProps> = ({
   clientName,
   clientNumber,
   clientEmail,
+  invoiceNumber,
   port,
   containerLabels,
   tracking,
@@ -134,9 +128,7 @@ const InvoicePreview: React.FC<InvoicePreviewProps> = ({
   const displayExtraCharges = getDisplayExtraCharges(extrasList);
   const isBoxItem = /\b(box|caja)\b/i.test(typeLabel.trim());
   const isManualInvoice = /manual\s+invoice/i.test(carrier || "");
-  const itemLabel = isManualInvoice
-    ? "Manual invoice"
-    : isBoxItem && boxSize
+  const itemLabel = isBoxItem && boxSize
       ? `${typeLabel.trim()} — ${boxSize}`
       : typeLabel;
   const itemDetail = contents && contents.trim().length > 0 && contents.trim() !== tracking.trim() ? contents : null;
@@ -226,6 +218,7 @@ const InvoicePreview: React.FC<InvoicePreviewProps> = ({
         </div>
 
         <div style={{ textAlign: "right", fontSize: 12, color: "#4b5563", marginLeft: "auto" }}>
+          {invoiceNumber && <><div>Invoice number</div><div style={{ fontWeight: 600, marginBottom: 8 }}>{invoiceNumber}</div></>}
           <div>Date of service</div>
           <div style={{ fontWeight: 600 }}>{formatServiceDate(serviceDate)}</div>
         </div>
@@ -309,14 +302,7 @@ const InvoicePreview: React.FC<InvoicePreviewProps> = ({
             </tr>
           </thead>
           <tbody>
-            {isManualInvoice && extrasList.length > 0 ? <tr style={{ borderBottom: "1px solid #e5e7eb" }}>
-              <td style={{ padding: "8px 0" }}>
-                <div>{itemLabel}</div>
-                <div style={{ fontSize: 11, color: "#6b7280" }}>Tracking: {tracking}</div>
-              </td>
-              <td style={{ textAlign: "right" }}></td>
-              <td style={{ textAlign: "right" }}></td>
-            </tr> : <tr style={{ borderBottom: "1px solid #e5e7eb" }}>
+            {!isManualInvoice && <tr style={{ borderBottom: "1px solid #e5e7eb" }}>
               <td style={{ padding: "8px 0" }}>
                 <div>{itemLabel}</div>
                 <div
@@ -328,7 +314,7 @@ const InvoicePreview: React.FC<InvoicePreviewProps> = ({
                 >
                   {itemDetail || ""}
                 </div>
-                <div style={{ fontSize: 11, color: "#6b7280" }}>Tracking: {tracking}</div>
+                {!isManualInvoice && <div style={{ fontSize: 11, color: "#6b7280" }}>Tracking: {tracking}</div>}
               </td>
               <td style={{ textAlign: "right" }}>${baseAmount.toFixed(2)}</td>
               <td style={{ textAlign: "right" }}>${baseAmount.toFixed(2)}</td>
