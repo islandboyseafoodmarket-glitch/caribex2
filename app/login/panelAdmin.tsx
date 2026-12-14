@@ -335,6 +335,7 @@ const App = () => {
     id: string;
     tracking: string;
     invoice_number: string | null;
+    numero_cliente_id: string | null;
     clienteNumero: number | null;
     clienteNombre: string | null;
     clienteEmail: string | null;
@@ -367,6 +368,8 @@ const App = () => {
   };
 
   const [facturas, setFacturas] = useState<Factura[]>([]);
+  const [facturasLoaded, setFacturasLoaded] = useState(false);
+  const [facturasLoadError, setFacturasLoadError] = useState<string | null>(null);
   const facturasCount = facturas.length;
   type Lead = { id: string; nombre: string; email: string; telefono: string | null; mensaje: string; service_type: string | null; source: string | null; status: 'NEW' | 'CONTACTED' | 'CLOSED' | 'SPAM'; admin_notes: string | null; created_at: string };
   const [leads, setLeads] = useState<Lead[]>([]);
@@ -629,26 +632,26 @@ const App = () => {
     const controller = new AbortController();
     setPaymentsReady(false);
     setPaymentsError(null);
-    if (financeRows.length === 0) { setPaymentsLoading(false); setPaymentsReady(true); return () => controller.abort(); }
+    if (facturas.length === 0) { setPaymentBalances({}); setPaymentsLoading(false); setPaymentsReady(true); return () => controller.abort(); }
     setPaymentsLoading(true);
     const load = async () => {
       const { data } = await supabase.auth.getSession();
       const token = data.session?.access_token;
       if (!token) throw new Error("Your Admin session has expired. Please sign in again.");
       const next: Record<string, PaymentBalance> = {};
-      for (let offset = 0; offset < financeRows.length; offset += 200) {
-        const ids = financeRows.slice(offset, offset + 200).map((invoice) => invoice.id);
+      for (let offset = 0; offset < facturas.length; offset += 200) {
+        const ids = facturas.slice(offset, offset + 200).map((invoice) => invoice.id);
         const response = await fetch(`/api/admin/payments?invoice_ids=${encodeURIComponent(ids.join(","))}`, { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal, cache: "no-store" });
         const payload = await response.json();
         if (!response.ok) throw new Error(payload.error || "Could not load payment balances.");
         Object.entries(payload.summaries || {}).forEach(([id, raw]) => { const summary = raw as PaymentSummary; next[id] = { paid: Number(summary.paid), balance: Number(summary.balance) }; });
       }
-      if (financeRows.some((invoice) => !next[invoice.id] || !Number.isFinite(next[invoice.id].paid) || !Number.isFinite(next[invoice.id].balance))) throw new Error("Some invoice balances could not be verified.");
+      if (facturas.some((invoice) => !next[invoice.id] || !Number.isFinite(next[invoice.id].paid) || !Number.isFinite(next[invoice.id].balance))) throw new Error("Some invoice balances could not be verified.");
       if (!controller.signal.aborted) { setPaymentBalances(next); setPaymentsReady(true); }
     };
     void load().catch((failure) => { if (!controller.signal.aborted) setPaymentsError(failure instanceof Error ? failure.message : "Could not load payment balances."); }).finally(() => { if (!controller.signal.aborted) setPaymentsLoading(false); });
     return () => controller.abort();
-  }, [activeTab, financeRows, paymentReload]);
+  }, [activeTab, facturas, paymentReload]);
 
   const [pedidoFiltro, setPedidoFiltro] = useState("");
   const [pedidoEtapa, setPedidoEtapa] = useState("ALL");
@@ -1711,6 +1714,8 @@ const App = () => {
 
     if (error) {
       console.error("Error cargarFacturas", error);
+      setFacturasLoadError(error.message || "Invoices could not be loaded.");
+      setFacturasLoaded(true);
       return;
     }
 
@@ -1741,6 +1746,7 @@ const App = () => {
         id: row.id as string,
         tracking: (row.tracking as string) || "-",
         invoice_number: (row.invoice_number as string | null) ?? null,
+        numero_cliente_id: row.numero_cliente?.id ?? row.numero_cliente_id ?? null,
         clienteNumero: row.numero_cliente?.numero_cliente ?? null,
         clienteNombre: row.numero_cliente?.nombre ?? null,
         clienteEmail: row.numero_cliente?.email ?? null,
@@ -1775,6 +1781,8 @@ const App = () => {
       // En el panel admin mostramos todas las facturas posibles para paquetes descargados/entregados,
       // aunque todavía tengan montos en cero.
       setFacturas(mapped);
+      setFacturasLoadError(null);
+      setFacturasLoaded(true);
     }
   }, []);
   const closeManualInvoice = () => {
@@ -3259,7 +3267,7 @@ const App = () => {
         {adminNotice && <div style={{ margin: '0.75rem 0', padding: '0.75rem 1rem', borderRadius: '0.75rem', background: '#dcfce7', border: '1px solid #86efac', color: '#166534', display: 'flex', justifyContent: 'space-between' }}><span>{adminNotice}</span><button type="button" onClick={() => setAdminNotice(null)} style={{ border: 0, background: 'transparent', color: 'inherit', cursor: 'pointer', fontWeight: 700 }}>Dismiss</button></div>}
         {customerLoadError && <div role="alert" style={{ margin: '0.75rem 0', padding: '0.75rem 1rem', borderRadius: '0.75rem', background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b' }}>Customers could not be loaded: {customerLoadError}</div>}
 
-        {activeTab === 'crm' && <CrmAdmin clientes={clientes} pedidos={pedidos} facturas={facturas} paymentBalances={paymentBalances} onOpenShipmentDetails={abrirDetallePedido} onOpenInvoice={(invoiceId) => { const invoice = facturas.find((item) => item.id === invoiceId); if (invoice) void openActualInvoice(invoice); }} onCustomerUpdated={(customerId, contact) => setClientes((previous) => previous.map((customer) => customer.id === customerId ? { ...customer, ...contact } : customer))} />}
+        {activeTab === 'crm' && <CrmAdmin clientes={clientes} pedidos={pedidos} facturas={facturas} paymentBalances={paymentBalances} paymentBalancesReady={paymentsReady} paymentBalancesError={paymentsError} invoiceDataReady={facturasLoaded} invoiceDataError={facturasLoadError} onRetryPayments={() => setPaymentReload((current) => current + 1)} onRetryInvoices={() => { void cargarFacturas(); }} onOpenShipmentDetails={abrirDetallePedido} onOpenInvoice={(invoiceId) => { const invoice = facturas.find((item) => item.id === invoiceId); if (invoice) void openActualInvoice(invoice); }} onCustomerUpdated={(customerId, contact) => setClientes((previous) => previous.map((customer) => customer.id === customerId ? { ...customer, ...contact } : customer))} />}
 
         {activeTab === 'client360' && <Client360Admin clientes={clientes} pedidos={pedidos} facturas={facturas} paymentBalances={paymentBalances} latestPortalLogins={latestPortalLogins} onOpenShipmentDetails={abrirDetallePedido} />}
 
