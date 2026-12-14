@@ -20,7 +20,7 @@ const releaseNotes = [
   "The Android build uses native pan handling so the keyboard remains available without shrinking the workflow pages and dialogs.",
   "Scanner device metadata, app version, and heartbeat information continue to appear in Admin Scanner Devices.",
   "Android TypeScript checks and the full regression suite passed before the signed release build.",
-  "The updater now preserves the complete signed CDN URL so Android receives the APK bytes instead of a 403 response.",
+  "The updater compatibility endpoint ignores legacy cache-busting parameters and redirects to the complete signed CDN URL, so Android receives the APK bytes instead of a 403 response.",
   "A compatible 1.2.76 rollback APK is available with Android code 1302 and the original Caribex signing certificate.",
 ]
 
@@ -30,12 +30,12 @@ export async function GET() {
       app: "Caribex Warehouse Management",
       version: "1.2.77",
       version_code: 1301,
-      apk_url: "https://private-us-east-1.manuscdn.com/user_upload_by_module/session_file/310519663449196187/uKnPLRqQLGURceQK.apk?Expires=1797884130&Signature=j8zbFBz3mumWe1qYvOiVCUAJq4TDr3cHfVKQlsj3pMWkeLcx2RqXTyJEbMLAVFsybdC9juNNAtXqgv8L318HU2JCR32Qowh6iMkzVYae-85c9hBSokuHTsIF9PdeVE4pkTOY0y~q-wi3H0AexFOqPMKhjyGI92ngN2DzgJEIZMpVmCuCYTJFClL~34h9WaY6cN24xLQtRGqEfjdWdNyI5HX2P0e2MW5ch5gdFyNu~CsiZniyyp0WZRVh44hlU7r9J8qP7HFIfMR7AhU14b~FqeJ~31m6BN0mm4dBdha52-jUgwMZLxA3~a1mdYY6jrTWXnZ8SPngmT86WvWk~TS2ew__&Key-Pair-Id=K10M74EMLURLMC",
+      apk_url: "https://www.caribexlogisticsgroup.com/api/mobile-apk",
       filename: "Caribex-Warehouse-Management-1.2.77-1301-release.apk",
       apk_sha256: "197e76604c172fdd4c227497d2e51f88ea8371fe562ce9d65ea84f8e2c8ef01d",
       release_notes: releaseNotes,
       release_history: [
-        { version: "1.2.77", version_code: 1301, apk_url: "https://private-us-east-1.manuscdn.com/user_upload_by_module/session_file/310519663449196187/uKnPLRqQLGURceQK.apk?Expires=1797884130&Signature=j8zbFBz3mumWe1qYvOiVCUAJq4TDr3cHfVKQlsj3pMWkeLcx2RqXTyJEbMLAVFsybdC9juNNAtXqgv8L318HU2JCR32Qowh6iMkzVYae-85c9hBSokuHTsIF9PdeVE4pkTOY0y~q-wi3H0AexFOqPMKhjyGI92ngN2DzgJEIZMpVmCuCYTJFClL~34h9WaY6cN24xLQtRGqEfjdWdNyI5HX2P0e2MW5ch5gdFyNu~CsiZniyyp0WZRVh44hlU7r9J8qP7HFIfMR7AhU14b~FqeJ~31m6BN0mm4dBdha52-jUgwMZLxA3~a1mdYY6jrTWXnZ8SPngmT86WvWk~TS2ew__&Key-Pair-Id=K10M74EMLURLMC", apk_sha256: "197e76604c172fdd4c227497d2e51f88ea8371fe562ce9d65ea84f8e2c8ef01d", release_notes: releaseNotes },
+        { version: "1.2.77", version_code: 1301, apk_url: "https://www.caribexlogisticsgroup.com/api/mobile-apk", apk_sha256: "197e76604c172fdd4c227497d2e51f88ea8371fe562ce9d65ea84f8e2c8ef01d", release_notes: releaseNotes },
         { version: "1.2.76", version_code: 1300, apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/ibsojLuDSSaGHOXH.apk", apk_sha256: "0429c3e035cf6c8aa980f661018bb887f533d355fd1ee44eb48c67289c61e508", release_notes: releaseNotes },
         { version: "1.2.75", version_code: 1299, apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/RudwIbUgIMypyfaX.apk", apk_sha256: "5bbf0d703922e627fe38925825dc3ab681033e264e8da7332c994216a2717ab0", release_notes: releaseNotes },
         { version: "1.2.74", version_code: 1298, apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/IWnqkyMkyQrTydfN.apk", apk_sha256: "4f26990f112db6b55978df481d0486d60220f68163151dc054929ff70ce55237", release_notes: releaseNotes },
@@ -91,7 +91,7 @@ export async function GET() {
           app: "Caribex Warehouse Management",
           version: "1.2.76",
           version_code: 1302,
-          apk_url: "https://private-us-east-1.manuscdn.com/user_upload_by_module/session_file/310519663449196187/lJaFtQviJTFKEMvj.apk?Expires=1797884737&Signature=koBGQmldkK0b4877ZeCbHEL8HCWV3aqhnesSENfpWGMnC0oSU6sMYt6-5U8Cri60tf-BycWspuEQlEN6Panml87Gs0j2ilJtLX2o2T0hBxFJXLr7yIPKVxiBVaZ3~g93xVqzTmMX7Z7O1TQptOGihV4NrvOLlzexvgeokNb3I5nOMB4HojNpCrRPek~KItPFbuhR9B0b41ymnMckLKy9j2RofWs-Xi4oqiMfhPJcrLhvJa7Hq1sfQPPz9XH8T6C4ntRuJmi46DwKY-JGt7r~B7avqibZ~4kR1eiGnXO6qaO-aozQiNWxu-F38ImaVHMISyIR5Pzre-fzldNR34uJhA__&Key-Pair-Id=K10M74EMLURLMC",
+          apk_url: "https://www.caribexlogisticsgroup.com/api/mobile-apk?rollback=1",
           filename: "Caribex-Warehouse-Management-1.2.76-rollback-code-1302.apk",
           apk_sha256: "332b7481f9fe8b074995880a4bd934eef536303302db258a6381625e8b6c0fc4",
           release_notes: [
