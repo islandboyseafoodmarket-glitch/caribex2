@@ -53,6 +53,44 @@ function errorResponse(error: unknown) {
   return NextResponse.json({ error: message }, { status: scannerPermissionErrorStatus(message) });
 }
 
+function safeDiagnosticError(error: unknown) {
+  const errorName = error instanceof Error && /^[A-Za-z][A-Za-z0-9]{0,39}$/.test(error.name)
+    ? error.name
+    : "UnknownError";
+  const record = error && typeof error === "object" ? error as { code?: unknown } : null;
+  const errorCode = typeof record?.code === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(record.code)
+    ? record.code
+    : undefined;
+  return { errorName, ...(errorCode ? { errorCode } : {}) };
+}
+
+function beginReceivingRequest(request: Request) {
+  const requestId = crypto.randomUUID();
+  const method = request.method.toUpperCase();
+  const hasAuthorization = /^Bearer\s+\S+/i.test(request.headers.get("authorization") || "");
+  const hasScannerSessionHeader = Boolean(request.headers.get("x-scanner-session")?.trim());
+  console.info("[scanner-receiving] API request received", {
+    requestId,
+    method,
+    hasAuthorization,
+    hasScannerSessionHeader,
+  });
+  return { requestId, method };
+}
+
+function receivingErrorResponse(error: unknown, requestId: string, method: string, stage: string) {
+  const response = errorResponse(error);
+  response.headers.set("x-caribex-request-id", requestId);
+  console.error("[scanner-receiving] API request failed", {
+    requestId,
+    method,
+    stage,
+    status: response.status,
+    ...safeDiagnosticError(error),
+  });
+  return response;
+}
+
 function normalizeUspsTracking(tracking: string) {
   const value = tracking.trim().toUpperCase();
   // The number printed under USPS TRACKING # is the customer-facing number.
@@ -112,7 +150,7 @@ function parsePhotoUrls(value: unknown): string[] {
   return value.split(",").map((url) => url.trim()).filter(Boolean);
 }
 
-async function uploadPhotoFiles(supabase: SupabaseClient, shipmentId: string, photos: File[]) {
+async function uploadPhotoFiles(supabase: SupabaseClient, shipmentId: string, photos: File[], requestId: string) {
   const storage = supabase.storage.from("notas-imagenes");
   const storagePaths: string[] = [];
   const imageUrls: string[] = [];
@@ -155,14 +193,12 @@ async function uploadPhotoFiles(supabase: SupabaseClient, shipmentId: string, ph
   } catch (error) {
     if (storagePaths.length) {
       const { error: cleanupError } = await storage.remove(storagePaths);
-      if (cleanupError) {
-        console.error("[scanner-receiving] Partial photo cleanup failed", { message: cleanupError.message });
-      }
+      if (cleanupError) console.error("[scanner-receiving] Partial photo cleanup failed", { requestId, ...safeDiagnosticError(cleanupError) });
     }
     console.error("[scanner-receiving] Photo upload failed", {
-      message: error instanceof Error ? error.message : "Unexpected storage error",
-      shipmentId,
+      requestId,
       photoCount: photos.length,
+      ...safeDiagnosticError(error),
     });
     throw new Error(`Photo upload failed: ${error instanceof Error ? error.message : "Unexpected storage error"}`);
   }
@@ -182,18 +218,23 @@ async function findTrackingMatches(supabase: SupabaseClient, tracking: string, c
 }
 
 export async function GET(request: Request) {
+  const trace = beginReceivingRequest(request);
+  let diagnosticStage = "initialize_supabase";
   try {
     const supabase = adminClient();
     const params = new URL(request.url).searchParams;
     const search = params.get("search")?.trim() || "";
     const stage = params.get("stage") === "check_in" ? "check_in" : "received";
+    diagnosticStage = "authorize";
     await requireScannerPermission(request, supabase, stage === "check_in" ? "workflow_check_in" : "workflow_receiving");
     const statuses = stage === "check_in" ? CHECK_IN_STAGE_QUERY : RECEIVING_STAGE_QUERY;
+    diagnosticStage = "query_packages";
     let query = supabase.from("paquetes_registro").select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, notas_imagenes, registro, estado, hora_fecha, creado_en, numero_cliente_id, billing_subtotal, billing_tax, billing_total, invoice_status, approval_status, numero_cliente:numero_cliente_id (id, numero_cliente, nombre)").in("estado", statuses).order("creado_en", { ascending: false }).limit(1000);
     if (search) query = query.or(`tracking.ilike.%${search}%,nombre_paqueteria.ilike.%${search}%,contenido.ilike.%${search}%`);
     const { data, error } = await query;
     if (error) throw error;
     const ids = (data || []).map((row) => row.id);
+    diagnosticStage = "query_checkin_details";
     const { data: checkins, error: checkinError } = ids.length
       ? await supabase.from("paquetes_checkin").select("paquete_id, alto, ancho, largo, peso, cargos_adicionales, creado_en").in("paquete_id", ids).order("creado_en", { ascending: false })
       : { data: [], error: null };
@@ -214,15 +255,19 @@ export async function GET(request: Request) {
       packages = packages.filter((row) => `${row.tracking || ""} ${row.nombre_paqueteria || ""} ${row.contenido || ""}`.toLowerCase().includes(normalized) || (row.numero_cliente_id && customerIds.has(String(row.numero_cliente_id))));
     }
     return NextResponse.json({ stage, status_values: statuses, packages: packages.map((row) => ({ ...row, notas: removeUnknownOwnerMarker(row.notas || null, row.numero_cliente_id || null), checkin: checkinByPackage.get(String(row.id)) || null })) });
-  } catch (error) { return errorResponse(error); }
+  } catch (error) { return receivingErrorResponse(error, trace.requestId, trace.method, diagnosticStage); }
 }
 
 export async function POST(request: Request) {
+  const trace = beginReceivingRequest(request);
+  let diagnosticStage = "initialize_supabase";
   try {
     const supabase = adminClient();
+    diagnosticStage = "parse_request_body";
     const isMultipart = request.headers.get("content-type")?.toLowerCase().includes("multipart/form-data") || false;
     const body = isMultipart ? await request.formData() : await request.json();
     const value = (key: string) => isMultipart ? String(body.get(key) || "") : String(body?.[key] || "");
+    diagnosticStage = "authorize_request";
     const actor = await requireScannerPermission(request, supabase, value("stage") === "check_in" ? "workflow_check_in" : "workflow_receiving");
     const ownerUnknown = value("owner_unknown").toLowerCase() === "true";
     const noteText = value("note").trim();
@@ -254,6 +299,7 @@ export async function POST(request: Request) {
     if (!type) return NextResponse.json({ error: "Select Box or Package" }, { status: 400 });
     if (ownerUnknown && !noteText && photos.length === 0) return NextResponse.json({ error: "Unknown Owner requires an internal note or a photo" }, { status: 400 });
     if (photos.some((photo: File) => photo.size > 8 * 1024 * 1024)) return NextResponse.json({ error: "Each photo must be 8 MB or smaller", code: "PHOTO_TOO_LARGE" }, { status: 400 });
+    diagnosticStage = "check_existing_tracking";
     const existingMatches = await findTrackingMatches(supabase, tracking, carrier);
     if (existingMatches.length) {
       const canAttachPhoto = photos.length > 0 && existingMatches.length === 1 &&
@@ -268,9 +314,11 @@ export async function POST(request: Request) {
           .maybeSingle();
         if (readError) throw readError;
         if (existingPackage) {
-          const uploaded = await uploadPhotoFiles(supabase, String(existingPackage.id), photos);
+          diagnosticStage = "upload_photo_to_existing_shipment";
+          const uploaded = await uploadPhotoFiles(supabase, String(existingPackage.id), photos, trace.requestId);
           const priorUrls = parsePhotoUrls(existingPackage.notas_imagenes);
           const mergedUrls = [...priorUrls, ...uploaded.imageUrls.filter((url) => !priorUrls.includes(url))];
+          diagnosticStage = "save_existing_photo_metadata";
           const { data: updated, error: updateError } = await supabase
             .from("paquetes_registro")
             .update({ notas_imagenes: mergedUrls })
@@ -279,7 +327,7 @@ export async function POST(request: Request) {
             .single();
           if (updateError) {
             const { error: cleanupError } = await supabase.storage.from("notas-imagenes").remove(uploaded.storagePaths);
-            if (cleanupError) console.error("[scanner-receiving] Photo cleanup after shipment update failed", { message: cleanupError.message });
+            if (cleanupError) console.error("[scanner-receiving] Photo cleanup after shipment update failed", { requestId: trace.requestId, ...safeDiagnosticError(cleanupError) });
             throw updateError;
           }
           const { error: logError } = await supabase.from("staff_action_logs").insert({
@@ -294,7 +342,7 @@ export async function POST(request: Request) {
             success: true,
             details: { photo_count: uploaded.imageUrls.length, source: "scanner_workflow_app" },
           });
-          if (logError) console.error("[scanner-receiving] Photo attachment audit log failed", { message: logError.message });
+          if (logError) console.error("[scanner-receiving] Photo attachment audit log failed", { requestId: trace.requestId, ...safeDiagnosticError(logError) });
           return NextResponse.json({ package: updated, photo_uploaded: true });
         }
       }
@@ -307,6 +355,7 @@ export async function POST(request: Request) {
         matches: existingMatches.map((match) => ({ id: match.id, tracking: match.tracking, current_status: match.estado })),
       }, { status: 409 });
     }
+    diagnosticStage = "prepare_shipment_billing";
     const customerId = value("customer_id").trim() || null;
     const { data: allowanceCustomer } = customerId
       ? await supabase.from("numero_cliente").select("id, nombre, email, tipo_cuenta, prepaid_rate_per_cubic_foot, prepaid_allowance_cubic_feet, prepaid_used_cubic_feet, prepaid_notice_level").eq("id", customerId).maybeSingle()
@@ -326,10 +375,12 @@ export async function POST(request: Request) {
     const isPrepaidDeveloper = allowanceCustomer?.tipo_cuenta === "Developer / Builder — Prepaid";
     const reviewRequired = isPrepaidDeveloper ? allowance <= 0 || projected > allowance : allowance > 0 && projected > allowance;
     const note = [ownerUnknown ? "UNKNOWN OWNER - pending customer identification" : "", noteText].filter(Boolean).join("\n") || null;
+    diagnosticStage = "create_shipment_record";
     const { data, error } = await supabase.from("paquetes_registro").insert({ tracking, nombre_paqueteria: carrier, tipo_paquete: type, contenido: value("contents").trim() || null, notas: note, numero_cliente_id: customerId, registro: actor.name, estado: "Recibido", cubic_feet: cubicFeet, prepaid_review_required: reviewRequired, prepaid_review_status: reviewRequired ? "PENDING_ADMIN" : "NOT_REQUIRED", ...(billing ? { billing_subtotal: billing.subtotal, billing_tax: billing.tax, billing_total: billing.total } : {}) }).select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, notas_imagenes, registro, estado, hora_fecha, cubic_feet, prepaid_review_required, prepaid_review_status, billing_subtotal, billing_tax, billing_total").single();
     if (error) throw error;
     let savedPackage = data;
     if (Object.values(dimensions).some((dimension) => dimension !== null)) {
+      diagnosticStage = "save_shipment_dimensions";
       const { error: checkinError } = await supabase.from("paquetes_checkin").insert({ paquete_id: data.id, numero_cliente_id: customerId, ...dimensions });
       if (checkinError) throw checkinError;
     }
@@ -350,20 +401,26 @@ export async function POST(request: Request) {
       }
     }
     if (photos.length > 0) {
-      const uploaded = await uploadPhotoFiles(supabase, String(data.id), photos);
+      diagnosticStage = "upload_photo_to_new_shipment";
+      const uploaded = await uploadPhotoFiles(supabase, String(data.id), photos, trace.requestId);
       const { data: updated, error: imageError } = await supabase.from("paquetes_registro").update({ notas_imagenes: uploaded.imageUrls }).eq("id", data.id).select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, notas_imagenes, registro, estado, hora_fecha, cubic_feet, prepaid_review_required, prepaid_review_status, billing_subtotal, billing_tax, billing_total").single();
       if (imageError) throw imageError;
       savedPackage = updated;
     }
+    diagnosticStage = "write_receiving_audit_log";
     await supabase.from("staff_action_logs").insert({ actor_id: actor.user.id, actor_name: actor.name, actor_email: actor.user.email || null, actor_role: actor.role, action: "receiving_package_created", entity_type: "paquetes_registro", entity_id: data.id, tracking, success: true, details: { type, owner_unknown: ownerUnknown, customer_id: customerId, photo_uploaded: photos.length > 0, photo_count: photos.length, source: "scanner_workflow_app" } });
     return NextResponse.json({ package: savedPackage });
-  } catch (error) { return errorResponse(error); }
+  } catch (error) { return receivingErrorResponse(error, trace.requestId, trace.method, diagnosticStage); }
 }
 
 export async function PATCH(request: Request) {
+  const trace = beginReceivingRequest(request);
+  let diagnosticStage = "initialize_supabase";
   try {
     const supabase = adminClient();
+    diagnosticStage = "parse_request_body";
     const body = await request.json();
+    diagnosticStage = "authorize_request";
     const actor = await requireScannerPermission(request, supabase, body?.stage === "check_in" ? "workflow_check_in" : "workflow_receiving");
     const id = String(body?.id || "").trim();
     if (!id) return NextResponse.json({ error: "Package id is required" }, { status: 400 });
@@ -373,6 +430,7 @@ export async function PATCH(request: Request) {
     const updateCarrier = isCaribexManualTracking(updateTracking) ? "Caribex" : carrier;
     const update = { tracking: updateTracking, nombre_paqueteria: updateCarrier, tipo_paquete: body?.type === "BOX" ? "BOX" : "PACKAGE", contenido: String(body?.contents || "").trim() || null, notas: removeUnknownOwnerMarker(String(body?.note || "").trim() || null, customerId), numero_cliente_id: customerId };
     if (!update.tracking) return NextResponse.json({ error: "Tracking number is required" }, { status: 400 });
+    diagnosticStage = "read_existing_shipment";
     const { data: existingPackage, error: existingPackageError } = await supabase
       .from("paquetes_registro")
       .select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, numero_cliente_id")
@@ -426,9 +484,11 @@ export async function PATCH(request: Request) {
         if (String(existingCheckin?.[field] ?? "") !== String(checkinUpdate[field] ?? "")) changedFields.push(`checkin.${field}`);
       });
     }
+    diagnosticStage = "update_shipment_record";
     const { data, error } = await supabase.from("paquetes_registro").update({ ...update, ...billingFields }).eq("id", id).select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, registro, estado, hora_fecha, numero_cliente_id, billing_subtotal, billing_tax, billing_total").single();
     if (error) throw error;
     if (hasCheckinFields) {
+      diagnosticStage = "save_shipment_dimensions";
       const checkinPayload = {
         paquete_id: id,
         numero_cliente_id: customerId,
@@ -440,22 +500,30 @@ export async function PATCH(request: Request) {
       if (checkinResult.error) throw checkinResult.error;
     }
     if (changedFields.length) {
+      diagnosticStage = "write_receiving_audit_log";
       await supabase.from("staff_action_logs").insert({ actor_id: actor.user.id, actor_name: actor.name, actor_email: actor.user.email || null, actor_role: actor.role, action: "receiving_package_updated", entity_type: "paquetes_registro", entity_id: id, tracking: data.tracking, success: true, details: { changed_fields: changedFields, customer_id: customerId, source: "scanner_workflow_app" } });
     }
     return NextResponse.json({ package: data, changed: changedFields.length > 0, changed_fields: changedFields });
-  } catch (error) { return errorResponse(error); }
+  } catch (error) { return receivingErrorResponse(error, trace.requestId, trace.method, diagnosticStage); }
 }
 
 export async function DELETE(request: Request) {
+  const trace = beginReceivingRequest(request);
+  let diagnosticStage = "initialize_supabase";
   try {
     const supabase = adminClient();
+    diagnosticStage = "authorize_request";
     const actor = await requireScannerPermission(request, supabase, "shipment_delete_or_archive");
+    diagnosticStage = "validate_shipment_id";
     const id = new URL(request.url).searchParams.get("id")?.trim();
     if (!id) return NextResponse.json({ error: "Package id is required" }, { status: 400 });
+    diagnosticStage = "read_shipment_record";
     const { data: existing } = await supabase.from("paquetes_registro").select("tracking").eq("id", id).maybeSingle();
+    diagnosticStage = "delete_shipment_record";
     const { error } = await supabase.from("paquetes_registro").delete().eq("id", id);
     if (error) throw error;
+    diagnosticStage = "write_receiving_audit_log";
     await supabase.from("staff_action_logs").insert({ actor_id: actor.user.id, actor_name: actor.name, actor_email: actor.user.email || null, actor_role: actor.role, action: "receiving_package_deleted", entity_type: "paquetes_registro", entity_id: id, tracking: existing?.tracking || null, success: true, details: { source: "scanner_workflow_app" } });
     return NextResponse.json({ ok: true });
-  } catch (error) { return errorResponse(error); }
+  } catch (error) { return receivingErrorResponse(error, trace.requestId, trace.method, diagnosticStage); }
 }
