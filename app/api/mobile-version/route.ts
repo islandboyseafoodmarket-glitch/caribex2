@@ -4,6 +4,7 @@ import releaseHistory from "./release-history.json";
 export const dynamic = "force-dynamic";
 
 const releaseNotes = [
+  "Authorized staff with the Android private-note permission can view staff-only customer notes in Customer Lookup; creator identity and dates remain hidden in the scanner UI.",
   "Scanner error feedback now explicitly forces full player volume and unmuted playback when Scan sounds is enabled; the physical phone test must still confirm audibility.",
   "Admin Staff Activity now limits Package Scanned entries to scanner workflow sources, so unrelated activity is not shown as a stage scan.",
   "Startup queue reconciliation now clears completed unloads before the pending banner appears, so a lost response cannot leave a completed unload looking unfinished.",
@@ -29,11 +30,11 @@ export async function GET() {
   return NextResponse.json(
     {
       app: "Caribex Warehouse Management",
-      version: "1.2.78",
-      version_code: 1303,
+      version: "1.2.79",
+      version_code: 1305,
       apk_url: "https://www.caribexlogisticsgroup.com/api/mobile-apk",
-      filename: "Caribex-Warehouse-Management-1.2.78-1303-release.apk",
-      apk_sha256: "2d9f819b9241c660a26220500fe08aedfb4fb972afbb946ad06f874c6210f1d3",
+      filename: "Caribex-Warehouse-Management-1.2.79-1305-release.apk",
+      apk_sha256: "281974906602426f466c85b63219d2c95d9be0f9bcb9df6c318f76d9f12f4e1f",
       release_notes: releaseNotes,
       release_history: [
         { version: "1.2.78", version_code: 1303, apk_url: "https://www.caribexlogisticsgroup.com/api/mobile-apk", apk_sha256: "2d9f819b9241c660a26220500fe08aedfb4fb972afbb946ad06f874c6210f1d3", release_notes: releaseNotes },
