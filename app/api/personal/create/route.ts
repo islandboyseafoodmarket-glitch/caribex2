@@ -46,6 +46,7 @@ export async function POST(request: Request) {
           workflow_container_unloading: true,
           workflow_client_pickup: true,
           admin_customer_lookup: true,
+          customer_notes_read: false,
           admin_send_to_ferry: true,
           admin_update_ferry_booking: false,
           shipment_add_operational_fee: true,

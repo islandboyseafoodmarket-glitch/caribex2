@@ -23,7 +23,7 @@ function adminClient() {
 }
 
 async function requireStaff(request: Request, supabase: SupabaseClient) {
-  await requireScannerPermission(request, supabase, "workflow_client_pickup");
+  return requireScannerPermission(request, supabase, "workflow_client_pickup");
 }
 
 function errorResponse(error: unknown) {
@@ -43,7 +43,7 @@ export async function GET(request: Request) {
   };
   try {
     const supabase = adminClient();
-    await requireStaff(request, supabase);
+    const actor = await requireStaff(request, supabase);
     const url = requestUrl;
     const query = url.searchParams.get("query")?.trim() || "";
     const clientId = url.searchParams.get("client_id")?.trim() || "";
@@ -62,7 +62,7 @@ export async function GET(request: Request) {
     }
     if (query.length < 1 && !clientId) {
       debug("response", { status: 200, package_count: 0, duration_ms: Date.now() - requestStartedAt });
-      return liveJson({ client: null, packages: [], checked_at: new Date().toISOString(), request_id: requestId });
+      return liveJson({ client: null, packages: [], staff_notes: { items: [], count: 0, has_more: false }, checked_at: new Date().toISOString(), request_id: requestId });
     }
 
     const numeric = query.replace(/[^0-9]/g, "");
@@ -75,8 +75,26 @@ export async function GET(request: Request) {
     const client = clients?.[0] || null;
     if (!client) {
       debug("response", { status: 200, matched_client_count: clients?.length || 0, package_count: 0, duration_ms: Date.now() - requestStartedAt });
-      return liveJson({ client: null, packages: [], checked_at: new Date().toISOString(), request_id: requestId });
+      return liveJson({ client: null, packages: [], staff_notes: { items: [], count: 0, has_more: false }, checked_at: new Date().toISOString(), request_id: requestId });
     }
+
+    const canReadCustomerNotes = actor.permissions.customer_notes_read === true;
+    const { data: staffNotes, error: staffNotesError } = canReadCustomerNotes
+      ? await supabase
+        .from("crm_customer_notes")
+        .select("id, body, created_at, created_by_name")
+        .eq("customer_id", client.id)
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .limit(3)
+      : { data: [], error: null };
+    if (staffNotesError) throw staffNotesError;
+    const staffNoteItems = (staffNotes || []).map((note) => ({
+      id: note.id,
+      body: note.body,
+      created_at: note.created_at,
+      created_by_name: note.created_by_name,
+    }));
 
     const { data: allPackages, error: packageError } = await supabase
       .from("paquetes_registro")
@@ -188,7 +206,7 @@ export async function GET(request: Request) {
       shipment_diagnostics: diagnosticShipments,
       duration_ms: Date.now() - requestStartedAt,
     });
-    return liveJson({ client, packages, pickup_packages: pickupSet, view, checked_at: new Date().toISOString(), request_id: requestId, summary: { collected, total, pending: Math.max(total - collected, 0) } });
+    return liveJson({ client, packages, pickup_packages: pickupSet, view, staff_notes: { items: staffNoteItems, count: staffNoteItems.length, has_more: staffNoteItems.length === 3 }, checked_at: new Date().toISOString(), request_id: requestId, summary: { collected, total, pending: Math.max(total - collected, 0) } });
   } catch (error) {
     debug("error", { error_type: error instanceof Error ? error.name : "unknown", duration_ms: Date.now() - requestStartedAt });
     return errorResponse(error);
