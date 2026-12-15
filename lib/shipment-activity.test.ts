@@ -73,11 +73,11 @@ test("renders partial pickup as an operational shipment event", () => {
   };
 
   assert.equal(isMeaningfulShipmentActivity(event), true);
-  assert.equal(shipmentActivityActionLabel(event.action), "Partial pickup");
+  assert.equal(shipmentActivityActionLabel(event.action, false, event.details), "Partial pickup");
   assert.deepEqual(shipmentActivityChangeLines(event), [
     "Reason: Customer will return for the remaining packages",
   ]);
-  assert.equal(shipmentActivityActionLabel(event.action, true), "Retiro parcial");
+  assert.equal(shipmentActivityActionLabel(event.action, true, event.details), "Retiro parcial");
   assert.deepEqual(shipmentActivityChangeLines(event, true), [
     "Motivo del retiro parcial: Customer will return for the remaining packages",
   ]);

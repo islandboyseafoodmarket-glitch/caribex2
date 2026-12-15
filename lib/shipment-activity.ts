@@ -224,8 +224,10 @@ export function isMeaningfulShipmentActivity(event: ShipmentActivityEvent): bool
   return /(workflow|status|problem|issue|note|photo|invoice|discount|payment|customer|tracking)/.test(action);
 }
 
-export function shipmentActivityActionLabel(action: unknown, isEs = false): string {
+export function shipmentActivityActionLabel(action: unknown, isEs = false, details?: Record<string, any> | null): string {
   const value = String(action || "activity").toLowerCase();
+  if (value === "pickup_signature_saved" && details?.partial_pickup_reason) return isEs ? "Retiro parcial" : "Partial pickup";
+  if (value === "pickup_signature_saved") return isEs ? "Firma de retiro guardada" : "Pickup signature saved";
   const known = ACTION_LABELS[value];
   return known ? (isEs ? known.es : known.en) : String(action || "Activity").replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
