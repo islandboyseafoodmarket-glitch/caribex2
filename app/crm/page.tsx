@@ -1,0 +1,252 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import CrmAdmin from "../login/CrmAdmin";
+import type { PaymentBalance } from "../login/PaymentsAdmin";
+import CrmAccessGuard from "./CrmAccessGuard";
+import { supabase } from "../../lib/supabaseClient";
+import { isInvoiceOnlyShipment } from "../../lib/shipment-eligibility";
+
+type Customer = {
+  id: string;
+  nombre: string;
+  numero_cliente: number;
+  email: string | null;
+  telefono: string | null;
+  puerto: string | null;
+  tipo_cuenta: string | null;
+  creado_en: string | null;
+  auth_user_id?: string | null;
+};
+
+type Shipment = {
+  id: string;
+  tracking: string;
+  clienteNumero: number | null;
+  clienteNombre: string | null;
+  estado: string | null;
+  carrier: string | null;
+  tipo_paquete: string | null;
+  contenido: string | null;
+  numero_cliente_id: string | null;
+  hora_fecha: string | null;
+  problema: boolean;
+  problema_notas: string | null;
+};
+
+type Invoice = {
+  id: string;
+  tracking: string;
+  invoice_number: string | null;
+  numero_cliente_id: string | null;
+  clienteNumero: number | null;
+  clienteNombre: string | null;
+  clienteEmail: string | null;
+  carrier: string | null;
+  total: number | null;
+  invoice_status: string | null;
+  approval_status: string | null;
+  creado_en: string | null;
+  invoice_sent_at: string | null;
+};
+
+function CrmWorkspace() {
+  const router = useRouter();
+  const [clientes, setClientes] = useState<Customer[]>([]);
+  const [clientesReady, setClientesReady] = useState(false);
+  const [clientesError, setClientesError] = useState<string | null>(null);
+  const [pedidos, setPedidos] = useState<Shipment[]>([]);
+  const [pedidosReady, setPedidosReady] = useState(false);
+  const [pedidosError, setPedidosError] = useState<string | null>(null);
+  const [facturas, setFacturas] = useState<Invoice[]>([]);
+  const [invoiceDataReady, setInvoiceDataReady] = useState(false);
+  const [invoiceDataError, setInvoiceDataError] = useState<string | null>(null);
+  const [paymentBalances, setPaymentBalances] = useState<Record<string, PaymentBalance>>({});
+  const [paymentBalancesReady, setPaymentBalancesReady] = useState(false);
+  const [paymentBalancesError, setPaymentBalancesError] = useState<string | null>(null);
+
+  const loadCustomers = useCallback(async () => {
+    setClientesReady(false);
+    setClientesError(null);
+    try {
+      const initial = await supabase
+        .from("numero_cliente")
+        .select("id, nombre, numero_cliente, email, telefono, puerto, tipo_cuenta, creado_en, auth_user_id")
+        .order("creado_en", { ascending: false });
+      let rows = initial.data as unknown[] | null;
+      let error = initial.error;
+      if (error && /auth_user_id|column .* does not exist|schema cache/i.test(error.message || "")) {
+        const fallback = await supabase
+          .from("numero_cliente")
+          .select("id, nombre, numero_cliente, email, telefono, puerto, tipo_cuenta, creado_en")
+          .order("creado_en", { ascending: false });
+        rows = fallback.data as unknown[] | null;
+        error = fallback.error;
+      }
+      if (error) throw error;
+      setClientes((rows || []) as Customer[]);
+    } catch (error) {
+      setClientesError(error instanceof Error ? error.message : "Customer data could not be loaded.");
+    } finally {
+      setClientesReady(true);
+    }
+  }, []);
+
+  const loadShipments = useCallback(async () => {
+    setPedidosReady(false);
+    setPedidosError(null);
+    try {
+      const { data, error } = await supabase
+        .from("paquetes_registro")
+        .select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, estado, issue_status, numero_cliente_id, hora_fecha, numero_cliente:numero_cliente_id (id, numero_cliente, nombre)")
+        .order("creado_en", { ascending: false });
+      if (error) throw error;
+      const rows = ((data || []) as any[]).filter((row) => !isInvoiceOnlyShipment(row));
+      const packageIds = rows.map((row) => String(row.id)).filter(Boolean);
+      const checkinResult = packageIds.length
+        ? await supabase.from("paquetes_checkin").select("paquete_id, problema, problema_notas, creado_en").in("paquete_id", packageIds).order("creado_en", { ascending: false })
+        : { data: [], error: null };
+      if (checkinResult.error) throw checkinResult.error;
+      const checkinByPackage = new Map<string, { problema?: boolean | null; problema_notas?: string | null }>();
+      (checkinResult.data || []).forEach((row: any) => {
+        const id = String(row.paquete_id);
+        if (!checkinByPackage.has(id)) checkinByPackage.set(id, row);
+      });
+      setPedidos(rows.map((row) => ({
+        id: String(row.id),
+        tracking: String(row.tracking || "-"),
+        clienteNumero: row.numero_cliente?.numero_cliente ?? null,
+        clienteNombre: row.numero_cliente?.nombre ?? null,
+        estado: row.estado ?? null,
+        carrier: row.nombre_paqueteria ?? null,
+        tipo_paquete: row.tipo_paquete ?? null,
+        contenido: row.contenido ?? null,
+        numero_cliente_id: row.numero_cliente_id ?? row.numero_cliente?.id ?? null,
+        hora_fecha: row.hora_fecha ?? null,
+        problema: Boolean(checkinByPackage.get(String(row.id))?.problema),
+        problema_notas: checkinByPackage.get(String(row.id))?.problema_notas ?? null,
+      })));
+    } catch (error) {
+      setPedidosError(error instanceof Error ? error.message : "Shipment data could not be loaded.");
+    } finally {
+      setPedidosReady(true);
+    }
+  }, []);
+
+  const loadPaymentBalances = useCallback(async (invoiceIds: string[]) => {
+    setPaymentBalancesReady(false);
+    setPaymentBalancesError(null);
+    try {
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (sessionError || !token) throw new Error("Your session has expired. Sign in again and retry.");
+      if (invoiceIds.length === 0) {
+        setPaymentBalances({});
+        return;
+      }
+      const summaries: Record<string, PaymentBalance> = {};
+      for (let index = 0; index < invoiceIds.length; index += 200) {
+        const batch = invoiceIds.slice(index, index + 200);
+        const response = await fetch(`/api/admin/payments?invoice_ids=${encodeURIComponent(batch.join(","))}`, {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: "no-store",
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.error || "Payment balances could not be verified.");
+        Object.assign(summaries, payload.summaries || {});
+      }
+      setPaymentBalances(summaries);
+    } catch (error) {
+      setPaymentBalancesError(error instanceof Error ? error.message : "Payment balances could not be verified.");
+    } finally {
+      setPaymentBalancesReady(true);
+    }
+  }, []);
+
+  const loadInvoices = useCallback(async () => {
+    setInvoiceDataReady(false);
+    setInvoiceDataError(null);
+    try {
+      const { data, error } = await supabase
+        .from("paquetes_registro")
+        .select("id, tracking, invoice_number, nombre_paqueteria, billing_total, approval_status, invoice_status, invoice_sent_at, creado_en, numero_cliente_id, numero_cliente:numero_cliente_id (id, numero_cliente, nombre, email)")
+        .or("estado.ilike.%descargado%,estado.ilike.%entregado%")
+        .order("creado_en", { ascending: false });
+      if (error) throw error;
+      const mapped: Invoice[] = ((data || []) as any[]).map((row) => ({
+        id: String(row.id),
+        tracking: String(row.tracking || "-"),
+        invoice_number: row.invoice_number ?? null,
+        numero_cliente_id: row.numero_cliente?.id ?? row.numero_cliente_id ?? null,
+        clienteNumero: row.numero_cliente?.numero_cliente ?? null,
+        clienteNombre: row.numero_cliente?.nombre ?? null,
+        clienteEmail: row.numero_cliente?.email ?? null,
+        carrier: row.nombre_paqueteria ?? null,
+        total: row.billing_total == null || !Number.isFinite(Number(row.billing_total)) ? null : Number(row.billing_total),
+        invoice_status: row.invoice_status ?? null,
+        approval_status: row.approval_status ?? null,
+        creado_en: row.creado_en ?? null,
+        invoice_sent_at: row.invoice_sent_at ?? null,
+      }));
+      setFacturas(mapped);
+      await loadPaymentBalances(mapped.map((invoice) => invoice.id));
+    } catch (error) {
+      setFacturas([]);
+      setInvoiceDataError(error instanceof Error ? error.message : "Invoice data could not be loaded.");
+      await loadPaymentBalances([]);
+    } finally {
+      setInvoiceDataReady(true);
+    }
+  }, [loadPaymentBalances]);
+
+  useEffect(() => {
+    void Promise.all([loadCustomers(), loadShipments(), loadInvoices()]);
+  }, [loadCustomers, loadShipments, loadInvoices]);
+
+  const retryPaymentBalances = () => void loadPaymentBalances(facturas.map((invoice) => invoice.id));
+  const returnToPreviousWorkspace = () => {
+    if (typeof window !== "undefined" && window.history.length > 1) router.back();
+    else router.push("/gestion-almacen");
+  };
+
+  return (
+    <main style={{ minHeight: "100vh", padding: "1.25rem", background: "#f1f5f9" }}>
+      <div style={{ maxWidth: 1500, margin: "0 auto" }}>
+        <header style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem", flexWrap: "wrap", marginBottom: "1rem" }}>
+          <div>
+            <h1 style={{ margin: 0, color: "#123554", fontSize: "1.6rem" }}>Customer CRM</h1>
+            <p style={{ margin: ".3rem 0 0", color: "#64748b" }}>Search customers, review history, manage follow-ups, and update contact details.</p>
+          </div>
+          <div style={{ display: "flex", gap: ".5rem", flexWrap: "wrap" }}>
+            <button type="button" className="pa-secondary-btn" onClick={returnToPreviousWorkspace}>Back</button>
+            <a className="pa-primary-btn" href="/crm/follow-ups" style={{ display: "inline-flex", alignItems: "center", textDecoration: "none" }}>Global follow-up worklist</a>
+          </div>
+        </header>
+        <CrmAdmin
+          clientes={clientes}
+          pedidos={pedidos}
+          facturas={facturas}
+          clientesReady={clientesReady}
+          clientesError={clientesError}
+          onRetryClientes={() => void loadCustomers()}
+          pedidosReady={pedidosReady}
+          pedidosError={pedidosError}
+          onRetryPedidos={() => void loadShipments()}
+          paymentBalances={paymentBalances}
+          paymentBalancesReady={paymentBalancesReady}
+          paymentBalancesError={paymentBalancesError}
+          invoiceDataReady={invoiceDataReady}
+          invoiceDataError={invoiceDataError}
+          onRetryPayments={retryPaymentBalances}
+          onRetryInvoices={() => void loadInvoices()}
+          onCustomerUpdated={(customerId, contact) => setClientes((current) => current.map((customer) => customer.id === customerId ? { ...customer, ...contact } : customer))}
+        />
+      </div>
+    </main>
+  );
+}
+
+export default function CrmPage() {
+  return <CrmAccessGuard><CrmWorkspace /></CrmAccessGuard>;
+}

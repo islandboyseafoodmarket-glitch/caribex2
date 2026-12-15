@@ -39,6 +39,7 @@ import {
   CalendarDays,
   ScanLine,
   Ship,
+  ContactRound,
 } from "lucide-react";
 
 import StageReceived from "./StageReceived";
@@ -222,6 +223,7 @@ type StageId =
 type StaffPermissions = {
   shipment_workflow?: boolean;
   client360?: boolean;
+  crm?: boolean;
   invoices?: boolean;
   invoice_edit?: boolean;
   ferry_manifests?: boolean;
@@ -401,7 +403,7 @@ export default function GestionAlmacen() {
   const isEs = language === "es";
   const [currentUserName, setCurrentUserName] = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
-  const [staffPermissions, setStaffPermissions] = useState<StaffPermissions>({ shipment_workflow: true, client360: true, invoices: true, invoice_edit: false, ferry_manifests: false });
+  const [staffPermissions, setStaffPermissions] = useState<StaffPermissions>({ shipment_workflow: true, client360: true, crm: true, invoices: true, invoice_edit: false, ferry_manifests: false });
   const canEditInvoiceAddOns = isAdmin || staffPermissions.invoice_edit === true;
   const [isNextModalOpen, setIsNextModalOpen] = useState(false);
   const [isEditingCheckIn, setIsEditingCheckIn] = useState(false);
@@ -3906,6 +3908,16 @@ const handlePackageCreated = (pkg: Package) => {
           >
             <Users size={16} />
             <span>Client 360</span>
+          </button>}
+          {(isAdmin || staffPermissions.crm !== false) && <button
+            type="button"
+            className="ga-workspace-tab"
+            data-workspace="crm"
+            style={tabColorStyle(NAV_SECTION_COLORS.customers)}
+            onClick={() => router.push("/crm")}
+          >
+            <ContactRound size={16} />
+            <span>CRM</span>
           </button>}
           {STAGES.filter((stage) => stage.id !== "FACTURAS" || isAdmin || staffPermissions.invoices !== false).map((stage) => (
             <button

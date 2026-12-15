@@ -22,7 +22,7 @@ function adminClient() {
   return createClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } });
 }
 
-async function requireAdmin(request: Request, supabase: ReturnType<typeof adminClient>) {
+async function requireCrmActor(request: Request, supabase: ReturnType<typeof adminClient>) {
   const token = request.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim();
   if (!token) throw new CrmRouteError("Authentication is required", 401);
   const { data, error } = await supabase.auth.getUser(token);
@@ -33,11 +33,21 @@ async function requireAdmin(request: Request, supabase: ReturnType<typeof adminC
     .eq("id", data.user.id)
     .maybeSingle();
   if (adminError) throw adminError;
-  if (!admin) throw new CrmRouteError("Administrator access is required", 403);
+  if (admin) return { user: data.user, name: "Admin", role: "admin" as const };
+
+  const { data: staff, error: staffError } = await supabase
+    .from("personal")
+    .select("id, nombre, permissions")
+    .eq("id", data.user.id)
+    .maybeSingle();
+  if (staffError) throw staffError;
+  if (!staff) throw new CrmRouteError("CRM access is required", 403);
+  const permissions = staff.permissions as { crm?: boolean } | null;
+  if (permissions?.crm === false) throw new CrmRouteError("CRM access is disabled for this staff account", 403);
   // Match the shared staff-action-log convention and avoid trusting user-editable
   // profile metadata as the actor's audit identity. The verified user ID/email
   // remain attached to each CRM record.
-  return { user: data.user, name: "Admin" };
+  return { user: data.user, name: staff.nombre || "Staff", role: "staff" as const };
 }
 
 function errorResponse(error: unknown) {
@@ -45,7 +55,7 @@ function errorResponse(error: unknown) {
   if (error instanceof CrmRouteError) return NextResponse.json({ error: message }, { status: error.status });
   if (/CUSTOMER_NOT_FOUND|CRM_FOLLOWUP_NOT_FOUND/.test(message)) return NextResponse.json({ error: "Customer or follow-up task was not found" }, { status: 404 });
   if (/CUSTOMER_EMAIL_ALREADY_IN_USE/.test(message)) return NextResponse.json({ error: "That email address is already used by another customer" }, { status: 409 });
-  if (/ADMIN_ACTOR_REQUIRED|SERVICE_ROLE_REQUIRED/.test(message)) return NextResponse.json({ error: "Administrator access is required" }, { status: 403 });
+  if (/CRM_ACTOR_REQUIRED|ADMIN_ACTOR_REQUIRED|SERVICE_ROLE_REQUIRED/.test(message)) return NextResponse.json({ error: "CRM access is required" }, { status: 403 });
   if (/INVALID_|REQUIRED|must be/i.test(message)) return NextResponse.json({ error: message }, { status: 400 });
   console.error("Admin CRM API error:", message);
   return NextResponse.json({ error: "CRM request could not be completed" }, { status: 500 });
@@ -108,16 +118,15 @@ function validDateOnly(value: unknown) {
 export async function GET(request: Request) {
   try {
     const supabase = adminClient();
-    await requireAdmin(request, supabase);
+    await requireCrmActor(request, supabase);
     const url = new URL(request.url);
     if (url.searchParams.get("view") === "open_followups") {
       const offset = pageNumber(url.searchParams.get("offset"), 0, MAX_OFFSET, "offset");
       const limit = pageNumber(url.searchParams.get("limit"), MAX_PAGE_SIZE, MAX_PAGE_SIZE, "limit", 1);
       const { data, error, count } = await supabase
         .from("crm_customer_followups")
-        .select("id, customer_id, title, due_date, priority, status", { count: "exact" })
+        .select("id, customer_id, customer_name_snapshot, customer_account_number, title, details, due_date, priority, status, created_by, created_by_name, created_by_email, created_at, updated_at", { count: "exact" })
         .in("status", ["OPEN", "IN_PROGRESS"])
-        .not("customer_id", "is", null)
         .order("due_date", { ascending: true, nullsFirst: false })
         .order("id", { ascending: true })
         .range(offset, offset + limit - 1);
@@ -219,7 +228,7 @@ export async function GET(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const supabase = adminClient();
-    const actor = await requireAdmin(request, supabase);
+    const actor = await requireCrmActor(request, supabase);
     const body = await readJson(request);
     const action = String(body.action || "");
 
@@ -295,7 +304,7 @@ export async function PATCH(request: Request) {
 export async function POST(request: Request) {
   try {
     const supabase = adminClient();
-    const actor = await requireAdmin(request, supabase);
+    const actor = await requireCrmActor(request, supabase);
     const body = await readJson(request);
     const action = String(body.action || "");
     const customerId = requireUuid(body.customer_id, "customer_id");
