@@ -57,6 +57,32 @@ test("shows applied and removed invoice discounts with amounts", () => {
   assert.ok(shipmentActivityChangeLines(removed).some((line) => line.startsWith("Discount removed:")));
 });
 
+test("renders partial pickup as an operational shipment event", () => {
+  const event = {
+    action: "pickup_signature_saved",
+    actor_name: "Maria Lopez",
+    actor_email: "maria@example.com",
+    actor_role: "staff",
+    created_at: "2026-12-15T22:18:00.000Z",
+    details: {
+      signature_id: "signature-1",
+      partial_pickup_reason: "Customer will return for the remaining packages",
+      shipment_count: 1,
+      source: "client_pickup_session",
+    },
+  };
+
+  assert.equal(isMeaningfulShipmentActivity(event), true);
+  assert.equal(shipmentActivityActionLabel(event.action), "Partial pickup");
+  assert.deepEqual(shipmentActivityChangeLines(event), [
+    "Reason: Customer will return for the remaining packages",
+  ]);
+  assert.equal(shipmentActivityActionLabel(event.action, true), "Retiro parcial");
+  assert.deepEqual(shipmentActivityChangeLines(event, true), [
+    "Motivo del retiro parcial: Customer will return for the remaining packages",
+  ]);
+});
+
 test("shows customer assignment and tracking-number updates", () => {
   const event = makeDbLog("paquetes_registro", "UPDATE", {
     tracking: "TRACK-002",

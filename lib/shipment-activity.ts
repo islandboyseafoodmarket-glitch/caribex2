@@ -40,6 +40,7 @@ const FIELD_LABELS: Record<string, { en: string; es: string; money?: boolean; ph
 };
 
 const ACTION_LABELS: Record<string, { en: string; es: string }> = {
+  pickup_signature_saved: { en: "Partial pickup", es: "Retiro parcial" },
   workflow_status_change: { en: "Workflow status change", es: "Cambio de estado del flujo" },
   bulk_workflow_status_change: { en: "Bulk workflow status change", es: "Cambio masivo de estado del flujo" },
   receiving_package_created: { en: "Receiving package created", es: "Paquete recibido" },
@@ -137,7 +138,9 @@ export function shipmentActivityChangeLines(event: ShipmentActivityEvent, isEs =
 
   if (details.report_message) lines.push(`${isEs ? "Informe" : "Report"}: ${String(details.report_message)}`);
   if (details.app_version) lines.push(`${isEs ? "Versión de la aplicación" : "App version"}: ${String(details.app_version)}`);
-  if (details.signature_id) {
+  if (details.signature_id && details.partial_pickup_reason) {
+    lines.push(`${isEs ? "Motivo del retiro parcial" : "Reason"}: ${String(details.partial_pickup_reason)}`);
+  } else if (details.signature_id) {
     const count = Number(details.shipment_count || 1);
     lines.push(isEs ? `Firma de retiro guardada para ${count} envío${count === 1 ? "" : "s"} escaneado${count === 1 ? "" : "s"}` : `Pickup signature saved for ${count} scanned shipment${count === 1 ? "" : "s"}`);
   }
@@ -171,7 +174,7 @@ export function shipmentActivityChangeLines(event: ShipmentActivityEvent, isEs =
   }
   if (details.invoice_reason) lines.push(`${isEs ? "Factura" : "Invoice"}: ${String(details.invoice_reason)}`);
   if (details.container_code) lines.push(`${isEs ? "Contenedor" : "Container"}: ${String(details.container_code)}`);
-  if (details.partial_pickup_reason) lines.push(`${isEs ? "Motivo del retiro parcial" : "Partial pickup reason"}: ${String(details.partial_pickup_reason)}`);
+  if (details.partial_pickup_reason && !details.signature_id) lines.push(`${isEs ? "Motivo del retiro parcial" : "Reason"}: ${String(details.partial_pickup_reason)}`);
   if (Array.isArray(details.unscanned_tracking_numbers)) {
     lines.push(`${isEs ? "Seguimientos no escaneados" : "Unscanned tracking"}: ${details.unscanned_tracking_numbers.length ? details.unscanned_tracking_numbers.join(", ") : (isEs ? "Ninguno" : "None")}`);
   }
