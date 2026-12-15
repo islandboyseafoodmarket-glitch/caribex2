@@ -93,6 +93,7 @@ const DEFAULT_STAFF_PERMISSIONS: StaffPermissions = {
 
 const ADMIN_INVOICE_ADJUSTMENT_OPTIONS = ["Discount", "Customer credit"] as const;
 const MANUAL_INVOICE_CHARGE_OPTIONS = INVOICE_ADDITIONAL_CHARGE_OPTIONS;
+const PREPAID_CUSTOMER_ACCOUNT_TYPE = "Developer / Builder — Prepaid";
 const PORTAL_EVENT_LABELS: Record<string, string> = {
   account_created: "Customer account created",
   portal_access_provisioned: "Portal access provisioned",
@@ -286,6 +287,11 @@ const App = () => {
   };
   const [clientes, setClientes] = useState<Cliente[]>([]);
   const [customerLoadError, setCustomerLoadError] = useState<string | null>(null);
+  const prepaidCustomers = useMemo(
+    () => clientes.filter((customer) => customer.tipo_cuenta === PREPAID_CUSTOMER_ACCOUNT_TYPE),
+    [clientes],
+  );
+  const customersForActiveTab = activeTab === "prepaid" ? prepaidCustomers : clientes;
   type Pedido = {
     id: string;
     tracking: string;
@@ -1146,7 +1152,7 @@ const App = () => {
       if (signatureError) console.warn("Pickup signature history is unavailable for this shipment.", signatureError.message);
 
       if (!data) {
-        setPedidoDetalleError("No se encontró información detallada para este pedido.");
+        setPedidoDetalleError("Shipment details could not be found.");
       } else {
         const latestCheckin = (checkins || []).slice().sort((a: any, b: any) => String(b.creado_en || '').localeCompare(String(a.creado_en || '')))[0] || null;
         const ferryDispatch = (ferryEntries || []).find((entry: any) => entry.despachado_en || String(entry.numero_reserva || '').trim()) || null;
@@ -1214,7 +1220,7 @@ const App = () => {
     } catch (err: any) {
       console.error("Error cargando detalle de pedido", err);
       setPedidoDetalleError(
-        err?.message || "Ocurrió un error al cargar el detalle del pedido."
+        err?.message || "An error occurred while loading shipment details."
       );
     } finally {
       setPedidoDetalleLoading(false);
@@ -1253,7 +1259,7 @@ const App = () => {
     const label =
       pedido.clienteNumero != null && pedido.clienteNombre
         ? `#${pedido.clienteNumero} - ${pedido.clienteNombre}`
-        : "Sin cliente asignado";
+        : "No customer assigned";
     setPedidoClienteLabel(label);
     setPedidoCheckin(null);
     setPedidoCheckinId(null);
@@ -1334,14 +1340,14 @@ const App = () => {
   };
 
   const handleDeletePedido = async (pedidoId: string) => {
-    if (!window.confirm("¿Eliminar este pedido?")) return;
+    if (!window.confirm("Delete this shipment?")) return;
     const { error } = await supabase
       .from("paquetes_registro")
       .delete()
       .eq("id", pedidoId);
 
     if (error) {
-      alert(error.message || "No se pudo eliminar el pedido");
+      alert(error.message || "Could not delete the shipment");
       return;
     }
 
@@ -1354,7 +1360,7 @@ const App = () => {
 
     if (pedidoOriginal && pedidoOriginal.estado !== pedidoForm.estado) {
       const confirmado = window.confirm(
-        "Vas a cambiar el estado de este paquete desde el panel administrativo. Esto también cambiará la etapa en Gestión de almacén (por ejemplo, de Check In a En tránsito, o de En tránsito a Descargado). ¿Seguro que deseas continuar?",
+        "Changing this shipment status in Admin will also change its stage in Warehouse Management (for example, from Check In to In Transit, or from In Transit to Unloaded). Continue?",
       );
       if (!confirmado) {
         return;
@@ -1365,9 +1371,9 @@ const App = () => {
       const nuevoCliente = clientes.find((cliente) => cliente.id === pedidoForm.numero_cliente_id);
       const nuevoNombre = nuevoCliente
         ? `#${nuevoCliente.numero_cliente} - ${nuevoCliente.nombre}`
-        : "sin cliente asignado";
+        : "No customer assigned";
       const confirmado = window.confirm(
-        `Este cambio reasignará el shipment a ${nuevoNombre}. ¿Deseas continuar?`,
+        `This will reassign the shipment to ${nuevoNombre}. Continue?`,
       );
       if (!confirmado) return;
     }
@@ -1402,7 +1408,7 @@ const App = () => {
       .eq("id", pedidoEditId);
 
     if (error) {
-      alert(error.message || "No se pudo guardar el pedido");
+      alert(error.message || "Could not save the shipment");
       return;
     }
 
@@ -1438,7 +1444,7 @@ const App = () => {
           .eq("id", pedidoCheckinId);
 
         if (checkinError) {
-          alert(checkinError.message || "No se pudieron guardar los datos de Check In");
+          alert(checkinError.message || "Could not save the check-in details");
           return;
         }
       } else {
@@ -1447,7 +1453,7 @@ const App = () => {
           .insert(payload);
 
         if (insertError) {
-          alert(insertError.message || "No se pudieron guardar los datos de Check In");
+          alert(insertError.message || "Could not save the check-in details");
           return;
         }
       }
@@ -1573,10 +1579,10 @@ const App = () => {
   };
 
   const addPrepaidAllowance = async () => {
-    const customer = clientes.find((item) => item.id === prepaidCustomerId);
+    const customer = prepaidCustomers.find((item) => item.id === prepaidCustomerId);
     const amount = Number(prepaidAllowanceToAdd);
     if (!customer || !Number.isFinite(amount) || amount <= 0) {
-      alert("Select a customer and enter a cubic-foot amount greater than zero.");
+      alert("Select a prepaid customer and enter a cubic-foot amount greater than zero.");
       return;
     }
     setPrepaidAllowanceSaving(true);
@@ -1980,7 +1986,7 @@ const App = () => {
       .eq('id', factura.id);
 
     if (error) {
-      alert(error.message || 'No se pudo actualizar la aprobación de la factura');
+      alert(error.message || 'Could not update invoice approval');
       return;
     }
 
@@ -1997,7 +2003,7 @@ const App = () => {
       .eq('id', factura.id);
 
     if (error) {
-      alert(error.message || 'No se pudo actualizar el estado de la factura');
+      alert(error.message || 'Could not update the invoice status');
       return;
     }
 
@@ -2156,7 +2162,7 @@ const App = () => {
   };
 
   const handleRemoveAccess = async (id: string) => {
-    if (!window.confirm("¿Quitar acceso a este miembro de personal?")) return;
+    if (!window.confirm("Revoke this staff member’s access?")) return;
 
     try {
       const { data: sessionData } = await supabase.auth.getSession();
@@ -2169,18 +2175,18 @@ const App = () => {
 
       const json = await resp.json();
       if (!resp.ok) {
-        alert(json.error || "No se pudo remover el acceso");
+        alert(json.error || "Could not revoke access");
         return;
       }
 
       await cargarPersonal();
     } catch (err: any) {
-      alert(err?.message || "Error de red al remover acceso");
+      alert(err?.message || "Network error while revoking access");
     }
   };
 
   const handleDeleteUser = async (id: string) => {
-    if (!window.confirm("¿Eliminar completamente este usuario (personal + Auth)?")) return;
+    if (!window.confirm("Permanently delete this user (staff profile and authentication account)?")) return;
 
     try {
       const { data: sessionData } = await supabase.auth.getSession();
@@ -2193,18 +2199,18 @@ const App = () => {
 
       const json = await resp.json();
       if (!resp.ok) {
-        alert(json.error || "No se pudo eliminar el usuario");
+        alert(json.error || "Could not delete the user");
         return;
       }
 
       await cargarPersonal();
     } catch (err: any) {
-      alert(err?.message || "Error de red al eliminar usuario");
+      alert(err?.message || "Network error while deleting the user");
     }
   };
 
   const handleEliminarCliente = async (clienteId: string) => {
-    if (!window.confirm("¿Eliminar este cliente y todos sus pedidos?")) return;
+    if (!window.confirm("Delete this customer and all of their shipments?")) return;
 
     try {
       await supabase.from("paquetes_checkin").delete().eq("numero_cliente_id", clienteId);
@@ -2216,14 +2222,14 @@ const App = () => {
         .eq("id", clienteId);
 
       if (error) {
-        alert(error.message || "No se pudo eliminar el cliente");
+        alert(error.message || "Could not delete the customer");
         return;
       }
 
       await cargarClientes();
       await cargarPedidos();
     } catch (err: any) {
-      alert(err?.message || "Error de red al eliminar el cliente");
+      alert(err?.message || "Network error while deleting the customer");
     }
   };
 
@@ -2973,7 +2979,7 @@ const App = () => {
               alignItems: 'center',
               justifyContent: 'center',
             }}
-            title="Cerrar sesión"
+            title="Sign out"
           >
             <LogOut size={16} />
           </button>
@@ -3005,7 +3011,7 @@ const App = () => {
           {expandedNavGroups.customers && <div className="admin-sidebar-items">
             <button className={`admin-sidebar-item admin-sidebar-item--customers ${activeTab === 'crm' ? 'active' : ''}`} onClick={() => setActiveTab('crm')}><ContactRound /> CRM <span className="count-badge">{clientes.length}</span></button>
             <button className={`admin-sidebar-item admin-sidebar-item--customers ${activeTab === 'clientes' ? 'active' : ''}`} onClick={() => setActiveTab('clientes')}><UserPlus /> Customer # <span className="count-badge">{clientes.length}</span></button>
-            <button className={`admin-sidebar-item admin-sidebar-item--customers ${activeTab === 'prepaid' ? 'active' : ''}`} onClick={() => setActiveTab('prepaid')}><DollarSign /> Prepaid accounts <span className="count-badge">{clientes.filter((customer) => customer.tipo_cuenta === 'Developer / Builder — Prepaid').length}</span></button>
+            <button className={`admin-sidebar-item admin-sidebar-item--customers ${activeTab === 'prepaid' ? 'active' : ''}`} onClick={() => setActiveTab('prepaid')}><DollarSign /> Prepaid accounts <span className="count-badge">{prepaidCustomers.length}</span></button>
             <button className={`admin-sidebar-item admin-sidebar-item--customers ${activeTab === 'leads' ? 'active' : ''}`} onClick={() => setActiveTab('leads')}><UserPlus /> Leads <span className="count-badge">{leads.filter((lead) => lead.status === 'NEW').length}</span></button>
             <button className={`admin-sidebar-item admin-sidebar-item--customers ${activeTab === 'portal' ? 'active' : ''}`} onClick={() => setActiveTab('portal')}><Bell /> Portal alerts <span className="count-badge">{portalEvents.filter((event) => !event.success).length}</span></button>
           </div>}
@@ -3042,7 +3048,7 @@ const App = () => {
               {activeTab === 'operationsOverview'
                 ? 'Operations Overview'
               : activeTab === 'personal'
-                ? 'Listado de Personal'
+                ? 'Staff List'
                 : activeTab === 'activityLogs'
                   ? 'Staff Activity Logs'
                 : activeTab === 'updates'
@@ -3050,7 +3056,7 @@ const App = () => {
                 : activeTab === 'scannerDevices'
                   ? 'Active Scanner Devices'
                 : activeTab === 'clientes'
-                  ? 'Listado de Clientes'
+                  ? 'Customer List'
                 : activeTab === 'prepaid'
                   ? 'Prepaid Accounts'
                   : activeTab === 'crm'
@@ -3058,13 +3064,13 @@ const App = () => {
                   : activeTab === 'client360'
                     ? 'Client 360'
                   : activeTab === 'pedidos'
-                    ? 'Listado de Pedidos'
+                    ? 'Shipment List'
                   : activeTab === 'track'
                     ? 'Track Package'
                   : activeTab === 'incidencias'
-                    ? 'Paquetes con problemas'
+                    ? 'Shipments with Issues'
                   : activeTab === 'facturas'
-                      ? 'Panel de Facturas'
+                      ? 'Invoice Dashboard'
                       : activeTab === 'finanzas'
                         ? 'Payments'
                       : activeTab === 'expenses'
@@ -3085,7 +3091,7 @@ const App = () => {
               {activeTab === 'operationsOverview'
                 ? (operationsOverview ? `Server snapshot ${formatStaffDateTime(operationsOverview.generated_at)}` : 'Server-side operational metrics')
               : activeTab === 'personal'
-                ? `${personal.length} registro${personal.length === 1 ? '' : 's'} en esta categoría`
+                ? `${personal.length} staff member${personal.length === 1 ? '' : 's'}`
                 : activeTab === 'activityLogs'
                   ? `${staffActionLogs.length} recent staff events`
                 : activeTab === 'updates'
@@ -3093,21 +3099,21 @@ const App = () => {
                 : activeTab === 'scannerDevices'
                   ? `${scannerSessions.filter((session) => session.state === 'active').length} active, ${scannerSessions.filter((session) => session.state === 'idle').length} idle, ${scannerSessions.filter((session) => session.state === 'stale').length} stale`
                 : activeTab === 'clientes'
-                  ? `${clientes.length} registro${clientes.length === 1 ? '' : 's'} en esta categoría`
+                  ? `${clientes.length} customer${clientes.length === 1 ? '' : 's'}`
                 : activeTab === 'prepaid'
-                  ? `${clientes.filter((customer) => customer.tipo_cuenta === 'Developer / Builder — Prepaid').length} prepaid customer accounts`
+                  ? `${prepaidCustomers.length} prepaid customer accounts`
                   : activeTab === 'crm'
                     ? 'Customer search, invoice numbers, balances, and follow-up workspace'
                   : activeTab === 'client360'
                     ? 'Complete customer profile and operational history'
                   : activeTab === 'pedidos'
-                    ? `${pedidos.length} registro${pedidos.length === 1 ? '' : 's'} en esta categoría`
+                    ? `${pedidos.length} shipment${pedidos.length === 1 ? '' : 's'}`
                   : activeTab === 'track'
                     ? `${pedidos.length} shipments with complete history`
                   : activeTab === 'incidencias'
-                    ? `${pedidosConIncidencia.length} registro${pedidosConIncidencia.length === 1 ? '' : 's'} en esta categoría`
+                    ? `${pedidosConIncidencia.length} shipment${pedidosConIncidencia.length === 1 ? '' : 's'} with issues`
                       : activeTab === 'facturas'
-                        ? `${facturasFiltradas.length} registro${facturasFiltradas.length === 1 ? '' : 's'} en esta categoría`
+                        ? `${facturasFiltradas.length} invoice${facturasFiltradas.length === 1 ? '' : 's'}`
                       : activeTab === 'finanzas'
                         ? `${paymentRows.length} invoices with verified payment balances`
                       : activeTab === 'expenses'
@@ -3236,7 +3242,7 @@ const App = () => {
               }}
               onClick={() => setIsModalOpen(true)}
             >
-              + Agregar personal
+              + Add staff
             </button>
           )}
 
@@ -3257,7 +3263,7 @@ const App = () => {
               }}
               onClick={abrirModalNuevoCliente}
             >
-              + Agregar cliente
+              + Add customer
             </button>
           )}
         </div>
@@ -3494,8 +3500,8 @@ const App = () => {
                 minWidth: 520,
               }}
             >
-              <span style={{ minWidth: 130 }}>Nombre</span>
-              <span style={{ minWidth: 130 }}>Rol</span>
+              <span style={{ minWidth: 130 }}>Name</span>
+              <span style={{ minWidth: 130 }}>Role</span>
               <span style={{ textAlign: 'right', minWidth: 180 }}>Staff task access</span>
             </div>
 
@@ -3547,7 +3553,7 @@ const App = () => {
                     </button>
                     <button
                       type="button"
-                      title="Eliminar personal"
+                      title="Delete staff member"
                       style={{
                         width: '28px',
                         height: '28px',
@@ -3609,7 +3615,7 @@ const App = () => {
                 style={{ ...tabColorStyle(INVOICE_FILTER_COLORS.pending), ...(activeInvoiceTab === 'sinAprobar' ? { color: INVOICE_FILTER_COLORS.pending.color, backgroundColor: INVOICE_FILTER_COLORS.pending.background, borderColor: INVOICE_FILTER_COLORS.pending.border } : {}), minWidth: 120, fontSize: '0.8rem' }}
                 onClick={() => setActiveInvoiceTab('sinAprobar')}
               >
-                Sin aprobar
+                Pending approval
               </button>
               <button
                 type="button"
@@ -3617,7 +3623,7 @@ const App = () => {
                 style={{ ...tabColorStyle(INVOICE_FILTER_COLORS.approved), ...(activeInvoiceTab === 'aprobadas' ? { color: INVOICE_FILTER_COLORS.approved.color, backgroundColor: INVOICE_FILTER_COLORS.approved.background, borderColor: INVOICE_FILTER_COLORS.approved.border } : {}), minWidth: 120, fontSize: '0.8rem' }}
                 onClick={() => setActiveInvoiceTab('aprobadas')}
               >
-                Aprobadas
+                Approved
               </button>
               <button type="button" className={`tab-pill ${activeInvoiceTab === 'todas' ? 'active' : ''}`} style={{ ...tabColorStyle(INVOICE_FILTER_COLORS.all), ...(activeInvoiceTab === 'todas' ? { color: INVOICE_FILTER_COLORS.all.color, backgroundColor: INVOICE_FILTER_COLORS.all.background, borderColor: INVOICE_FILTER_COLORS.all.border } : {}), minWidth: 100, fontSize: '0.8rem' }} onClick={() => setActiveInvoiceTab('todas')}>All</button>
               <button type="button" className={`tab-pill ${activeInvoiceTab === 'problemas' ? 'active' : ''}`} style={{ ...tabColorStyle(INVOICE_FILTER_COLORS.problems), ...(activeInvoiceTab === 'problemas' ? { color: INVOICE_FILTER_COLORS.problems.color, backgroundColor: INVOICE_FILTER_COLORS.problems.background, borderColor: INVOICE_FILTER_COLORS.problems.border } : {}), minWidth: 110, fontSize: '0.8rem' }} onClick={() => setActiveInvoiceTab('problemas')}>Problems</button>
@@ -3627,7 +3633,7 @@ const App = () => {
                 style={{ ...tabColorStyle(INVOICE_FILTER_COLORS.sent), ...(activeInvoiceTab === 'enviadas' ? { color: INVOICE_FILTER_COLORS.sent.color, backgroundColor: INVOICE_FILTER_COLORS.sent.background, borderColor: INVOICE_FILTER_COLORS.sent.border } : {}), minWidth: 120, fontSize: '0.8rem' }}
                 onClick={() => setActiveInvoiceTab('enviadas')}
               >
-                Enviadas
+                Sent
               </button>
               <button
                 type="button"
@@ -3635,7 +3641,7 @@ const App = () => {
                 style={{ ...tabColorStyle(INVOICE_FILTER_COLORS.paid), ...(activeInvoiceTab === 'pagadas' ? { color: INVOICE_FILTER_COLORS.paid.color, backgroundColor: INVOICE_FILTER_COLORS.paid.background, borderColor: INVOICE_FILTER_COLORS.paid.border } : {}), minWidth: 120, fontSize: '0.8rem' }}
                 onClick={() => setActiveInvoiceTab('pagadas')}
               >
-                Pagadas
+                Paid
               </button>
             </div>
 
@@ -3655,12 +3661,12 @@ const App = () => {
               }}
             >
               <span style={{ minWidth: 180 }}>Tracking</span>
-              <span style={{ minWidth: 180 }}>Cliente / cuenta</span>
+              <span style={{ minWidth: 180 }}>Customer / account</span>
               <span style={{ minWidth: 140 }}>Carrier</span>
               <span style={{ minWidth: 90 }}>Total</span>
-              <span style={{ minWidth: 150 }}>Aprobación</span>
-              <span style={{ minWidth: 150 }}>Estado factura</span>
-              <span style={{ textAlign: 'left', minWidth: 500 }}>Acciones</span>
+              <span style={{ minWidth: 150 }}>Approval</span>
+              <span style={{ minWidth: 150 }}>Invoice status</span>
+              <span style={{ textAlign: 'left', minWidth: 500 }}>Actions</span>
             </div>
 
             <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
@@ -3671,19 +3677,19 @@ const App = () => {
 
                 const approvalLabel =
                   approval === 'APPROVED'
-                    ? 'Aprobada'
+                    ? 'Approved'
                     : approval === 'REJECTED'
-                      ? 'Rechazada'
-                      : 'Sin aprobar / Revisión';
+                      ? 'Rejected'
+                      : 'Not approved / Review';
 
                 const invoiceLabel =
                   invoice === 'PAID'
-                    ? 'Pagada'
+                    ? 'Paid'
                     : invoice === 'SENT'
-                      ? 'Enviada'
+                      ? 'Sent'
                       : invoice === 'OVERDUE'
-                        ? 'Vencida'
-                        : 'Pendiente';
+                        ? 'Overdue'
+                        : 'Pending';
 
                 const formatMoney = (v: number | null) => {
                   if (typeof v !== 'number' || Number.isNaN(v)) return '$0.00';
@@ -3736,7 +3742,7 @@ const App = () => {
                     >
                       <span style={{ display: 'block', fontWeight: 600 }}>{f.clienteNombre || '-'}</span>
                       <span style={{ display: 'block', marginTop: '0.2rem', color: '#64748b', fontSize: '0.8rem' }}>
-                        Cuenta: {f.clienteNumero != null ? `#${f.clienteNumero}` : '-'}
+                        Account: {f.clienteNumero != null ? `#${f.clienteNumero}` : '-'}
                       </span>
                     </span>
                     <span
@@ -3827,10 +3833,10 @@ const App = () => {
               }}
             >
               <span style={{ minWidth: 100 }}>Tracking</span>
-              <span style={{ minWidth: 140 }}>Cliente</span>
-              <span style={{ minWidth: 220 }}>Descripción del problema</span>
-              <span>Estado de incidencia</span>
-              <span style={{ textAlign: "right", minWidth: 120 }}>Acciones</span>
+              <span style={{ minWidth: 140 }}>Customer</span>
+              <span style={{ minWidth: 220 }}>Issue description</span>
+              <span>Issue status</span>
+              <span style={{ textAlign: "right", minWidth: 120 }}>Actions</span>
             </div>
 
             <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
@@ -3842,12 +3848,12 @@ const App = () => {
                 const urls = obtenerUrlsIncidencia(p);
                 const descripcion = p.problema_notas?.trim()
                   || (p.problema
-                    ? "Problema marcado"
+                    ? "Problem flagged"
                     : p.issue_status === "OPEN"
-                      ? "Incidencia abierta"
+                      ? "Issue open"
                       : urls.length > 0
-                        ? "Fotos de problema adjuntas"
-                        : "Problema reportado");
+                        ? "Issue photos attached"
+                        : "Problem reported");
 
                 return (
                   <li
@@ -3926,7 +3932,7 @@ const App = () => {
                       </button>
                       <button
                         type="button"
-                        title="Ver imágenes"
+                        title="View images"
                         style={{
                           width: 28,
                           height: 28,
@@ -3962,21 +3968,21 @@ const App = () => {
           </div>
         )}
 
-        {(activeTab === 'clientes' || activeTab === 'prepaid') && clientes.length > 0 && (
+        {(activeTab === 'clientes' || activeTab === 'prepaid') && (activeTab === 'prepaid' || clientes.length > 0) && (
           <div style={{ width: '100%', overflowX: 'auto' }}>
             {activeTab === 'prepaid' && <section style={{ marginBottom: '1.25rem', padding: '1rem 1.1rem', borderRadius: '0.9rem', border: '1px solid #bfdbfe', background: '#eff6ff' }}>
               <h3 style={{ margin: 0, color: '#1e3a8a' }}>Prepaid allowance</h3>
               <p style={{ margin: '0.35rem 0 0.8rem', color: '#475569' }}>Select a prepaid customer to view allowance usage, remaining cubic feet, and add more prepaid space.</p>
               <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap', alignItems: 'end' }}>
-                <label style={{ display: 'grid', gap: '0.25rem', minWidth: 280, flex: '1 1 300px' }}><span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#475569' }}>Prepaid customer</span><select value={prepaidCustomerId} onChange={(event) => setPrepaidCustomerId(event.target.value)} style={{ padding: '0.6rem 0.7rem', border: '1px solid #cbd5e1', borderRadius: '0.55rem', background: '#fff' }}><option value="">Select a customer</option>{clientes.filter((customer) => customer.tipo_cuenta === 'Developer / Builder — Prepaid').map((customer) => <option key={customer.id} value={customer.id}>#{customer.numero_cliente} — {customer.nombre}</option>)}</select></label>
-                {(() => { const customer = clientes.find((item) => item.id === prepaidCustomerId); const allowance = Number(customer?.prepaid_allowance_cubic_feet || 0); const used = Number(customer?.prepaid_used_cubic_feet || 0); const remaining = Math.max(0, allowance - used); return <>
+                <label style={{ display: 'grid', gap: '0.25rem', minWidth: 280, flex: '1 1 300px' }}><span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#475569' }}>Prepaid customer</span><select value={prepaidCustomerId} onChange={(event) => setPrepaidCustomerId(event.target.value)} style={{ padding: '0.6rem 0.7rem', border: '1px solid #cbd5e1', borderRadius: '0.55rem', background: '#fff' }}><option value="">Select a customer</option>{prepaidCustomers.map((customer) => <option key={customer.id} value={customer.id}>#{customer.numero_cliente} — {customer.nombre}</option>)}</select></label>
+                {(() => { const customer = prepaidCustomers.find((item) => item.id === prepaidCustomerId); const allowance = Number(customer?.prepaid_allowance_cubic_feet || 0); const used = Number(customer?.prepaid_used_cubic_feet || 0); const remaining = Math.max(0, allowance - used); return <>
                   <div style={{ padding: '0.45rem 0.7rem', background: '#fff', borderRadius: '0.55rem', minWidth: 105 }}><small style={{ color: '#64748b' }}>Allowance</small><strong style={{ display: 'block', color: '#1d4ed8' }}>{customer ? allowance.toFixed(2) : '—'} ft³</strong></div>
                   <div style={{ padding: '0.45rem 0.7rem', background: '#fff', borderRadius: '0.55rem', minWidth: 105 }}><small style={{ color: '#64748b' }}>Used</small><strong style={{ display: 'block', color: '#475569' }}>{customer ? used.toFixed(2) : '—'} ft³</strong></div>
                   <div style={{ padding: '0.45rem 0.7rem', background: '#fff', borderRadius: '0.55rem', minWidth: 105 }}><small style={{ color: '#64748b' }}>Remaining</small><strong style={{ display: 'block', color: remaining > 0 ? '#166534' : '#b45309' }}>{customer ? remaining.toFixed(2) : '—'} ft³</strong></div>
                 </>; })()}
                 <label style={{ display: 'grid', gap: '0.25rem', minWidth: 155 }}><span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#475569' }}>Add cubic feet</span><input type="number" min="0.01" step="0.01" value={prepaidAllowanceToAdd} onChange={(event) => setPrepaidAllowanceToAdd(event.target.value)} placeholder="e.g. 100" style={{ padding: '0.6rem 0.7rem', border: '1px solid #cbd5e1', borderRadius: '0.55rem' }} /></label>
-                <button type="button" className="pa-primary-btn" onClick={() => void addPrepaidAllowance()} disabled={prepaidAllowanceSaving || !prepaidCustomerId}>{prepaidAllowanceSaving ? 'Saving…' : 'Add allowance'}</button>
-                {(() => { const customer = clientes.find((item) => item.id === prepaidCustomerId); return customer?.tipo_cuenta === 'Developer / Builder — Prepaid' ? <button type="button" className="pa-secondary-btn" onClick={() => printPrepaidUsageReport(customer)}>PDF usage report</button> : null; })()}
+                <button type="button" className="pa-primary-btn" onClick={() => void addPrepaidAllowance()} disabled={prepaidAllowanceSaving || !prepaidCustomers.some((customer) => customer.id === prepaidCustomerId)}>{prepaidAllowanceSaving ? 'Saving…' : 'Add allowance'}</button>
+                {(() => { const customer = prepaidCustomers.find((item) => item.id === prepaidCustomerId); return customer ? <button type="button" className="pa-secondary-btn" onClick={() => printPrepaidUsageReport(customer)}>PDF usage report</button> : null; })()}
               </div>
             </section>}
             <div
@@ -3992,17 +3998,17 @@ const App = () => {
                 minWidth: 960,
               }}
             >
-              <span style={{ minWidth: 80 }}>Número</span>
-              <span style={{ minWidth: 140 }}>Nombre</span>
+              <span style={{ minWidth: 80 }}>Account #</span>
+              <span style={{ minWidth: 140 }}>Name</span>
               <span style={{ minWidth: 220 }}>Email</span>
-              <span style={{ minWidth: 120 }}>Teléfono</span>
-              <span style={{ minWidth: 110 }}>Puerto</span>
-              <span style={{ minWidth: 120 }}>Tipo cuenta</span>
-              <div style={{ display: 'flex', justifyContent: 'flex-end', minWidth: 80 }}>Acciones</div>
+              <span style={{ minWidth: 120 }}>Phone</span>
+              <span style={{ minWidth: 110 }}>Port</span>
+              <span style={{ minWidth: 120 }}>Account type</span>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', minWidth: 80 }}>Actions</div>
             </div>
 
             <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-              {clientes.map((c) => (
+              {customersForActiveTab.length > 0 ? customersForActiveTab.map((c) => (
                 <li
                   key={c.id}
                   style={{
@@ -4049,7 +4055,7 @@ const App = () => {
                   <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.35rem' }}>
                     <button
                       type="button"
-                      title="Editar cliente"
+                      title="Edit customer"
                       onClick={() => handleEditarCliente(c)}
                       style={{
                         width: '28px',
@@ -4068,7 +4074,7 @@ const App = () => {
                     </button>
                     <button
                       type="button"
-                      title="Eliminar cliente"
+                      title="Delete customer"
                       onClick={() => handleEliminarCliente(c.id)}
                       style={{
                         width: '28px',
@@ -4083,11 +4089,11 @@ const App = () => {
                         color: '#b91c1c',
                       }}
                     >
-                      <Trash2 size={16} />
+                    <Trash2 size={16} />
                     </button>
                   </div>
                 </li>
-              ))}
+              )) : <li style={{ padding: '1rem 0', color: '#64748b' }}>No prepaid customer accounts found.</li>}
             </ul>
           </div>
         )}
@@ -4184,9 +4190,9 @@ const App = () => {
               }}
             >
               <span style={{ minWidth: 200 }}>Tracking</span>
-              <span style={{ minWidth: 140 }}>Cliente</span>
-              <span style={{ minWidth: 120 }}>Estado</span>
-              <span style={{ textAlign: 'right', minWidth: 80 }}>Acciones</span>
+              <span style={{ minWidth: 140 }}>Customer</span>
+              <span style={{ minWidth: 120 }}>Status</span>
+              <span style={{ textAlign: 'right', minWidth: 80 }}>Actions</span>
             </div>
 
             <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
@@ -4269,7 +4275,7 @@ const App = () => {
                     <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.35rem' }} onClick={(event) => event.stopPropagation()}>
                       <button
                         type="button"
-                        title="Editar pedido"
+                        title="Edit shipment"
                         style={{
                           width: '28px',
                           height: '28px',
@@ -4288,7 +4294,7 @@ const App = () => {
                       </button>
                       <button
                         type="button"
-                        title="Eliminar pedido"
+                        title="Delete shipment"
                         style={{
                           width: '28px',
                           height: '28px',
@@ -4343,7 +4349,7 @@ const App = () => {
                   marginRight: "0.5rem",
                 }}
               >
-                {incidenciaTitulo || "Imágenes de incidencia"}
+                {incidenciaTitulo || "Issue images"}
               </h4>
               <button
                 type="button"
@@ -4412,7 +4418,7 @@ const App = () => {
                     <button type="button" onClick={() => setAdminPreviewPhoto(url)} title="Open photo" aria-label="Open issue photo" style={{ display: "block", width: "100%", padding: 0, border: 0, background: "transparent", cursor: "zoom-in" }}>
                       <Image
                         src={url}
-                        alt="Incidencia"
+                        alt="Issue photo"
                         width={800}
                         height={800}
                         unoptimized
@@ -4588,23 +4594,23 @@ const App = () => {
         <div className="ga-modal-backdrop" role="dialog" aria-modal="true">
           <div className="ga-modal" style={{ maxWidth: 420 }}>
             <div className="ga-modal-header">
-              <h4>Confirmar pago</h4>
+              <h4>Confirm payment</h4>
               <button
                 type="button"
                 className="ga-icon-button ga-icon-button-light"
                 onClick={() => setPendingPayInvoice(null)}
-                aria-label="Cerrar"
+                aria-label="Close"
               >
                 <span style={{ lineHeight: 1 }}>×</span>
               </button>
             </div>
             <div className="ga-modal-body">
               <p style={{ marginBottom: '0.5rem', fontSize: '0.9rem' }}>
-                {`¿Marcar como PAGADA la factura del tracking ${pendingPayInvoice.tracking}?`}
+                {`Mark the invoice for tracking ${pendingPayInvoice.tracking} as PAID?`}
               </p>
               {pendingPayInvoice.clienteNombre && (
                 <p style={{ margin: 0, fontSize: '0.85rem', color: '#6b7280' }}>
-                  Cliente: #{pendingPayInvoice.clienteNumero ?? '-'} - {pendingPayInvoice.clienteNombre}
+                  Customer: #{pendingPayInvoice.clienteNumero ?? '-'} - {pendingPayInvoice.clienteNombre}
                 </p>
               )}
               <div className="pa-field" style={{ marginTop: '1rem' }}>
@@ -4653,14 +4659,14 @@ const App = () => {
                 className="ga-secondary-button"
                 onClick={() => setPendingPayInvoice(null)}
               >
-                Cancelar
+                Cancel
               </button>
               <button
                 type="button"
                 className="ga-primary-button"
                 onClick={handleConfirmPayInvoice}
               >
-                Confirmar pago
+                Confirm payment
               </button>
             </div>
           </div>
@@ -4772,7 +4778,7 @@ const App = () => {
         <div className="pa-modal-overlay">
           <div className="pa-modal" style={{ maxWidth: "640px" }}>
             <div className="pa-modal-header">
-              <h4 className="pa-modal-title">Editar pedido</h4>
+              <h4 className="pa-modal-title">Edit shipment</h4>
               <button type="button" className="pa-close-btn" onClick={cerrarModalEditarPedido}>
                 ×
               </button>
@@ -4810,18 +4816,18 @@ const App = () => {
                   />
                 </div>
                 <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
-                  <label>Tipo de paquete</label>
+                  <label>Package type</label>
                   <select
                     className="pa-input"
                     value={pedidoForm.tipo_paquete}
                     onChange={(e) => handlePedidoFormChange("tipo_paquete", e.target.value)}
                   >
-                    <option value="BOX">Caja</option>
-                    <option value="PACKAGE">Paquete</option>
+                    <option value="BOX">Box</option>
+                    <option value="PACKAGE">Package</option>
                   </select>
                 </div>
                 <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
-                  <label>Estado</label>
+                  <label>Status</label>
                   <select
                     className="pa-input"
                     value={pedidoForm.estado}
@@ -4841,14 +4847,14 @@ const App = () => {
 
                       return options.map((opt) => (
                         <option key={opt} value={opt}>
-                          {opt}
+                          {adminShipmentStatusLabel(opt, opt)}
                         </option>
                       ));
                     })()}
                   </select>
                 </div>
                 <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
-                  <label>Contenido</label>
+                  <label>Contents</label>
                   <input
                     className="pa-input"
                     value={pedidoForm.contenido}
@@ -4856,7 +4862,7 @@ const App = () => {
                   />
                 </div>
                 <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
-                  <label>Notas</label>
+                  <label>Notes</label>
                   <input
                     className="pa-input"
                     value={pedidoForm.notas}
@@ -4871,7 +4877,7 @@ const App = () => {
                     onChange={(e) => {
                       handlePedidoFormChange("numero_cliente_id", e.target.value);
                       const selected = clientes.find((cliente) => cliente.id === e.target.value);
-                      setPedidoClienteLabel(selected ? `#${selected.numero_cliente} - ${selected.nombre}` : "Sin cliente asignado");
+                      setPedidoClienteLabel(selected ? `#${selected.numero_cliente} - ${selected.nombre}` : "No customer assigned");
                     }}
                   >
                     <option value="">Unassigned / owner unknown</option>
@@ -4907,29 +4913,29 @@ const App = () => {
                   }}
                 >
                   <div>
-                    <div style={{ fontWeight: 600, color: "#4b5563" }}>Registrado por</div>
+                    <div style={{ fontWeight: 600, color: "#4b5563" }}>Received by</div>
                     <div style={{ color: "#111827" }}>{pedidoForm.registro || "-"}</div>
                   </div>
                   <div>
-                    <div style={{ fontWeight: 600, color: "#4b5563" }}>Hora/fecha recibido</div>
+                    <div style={{ fontWeight: 600, color: "#4b5563" }}>Received date/time</div>
                     <div style={{ color: "#111827" }}>{formatStaffDateTime(pedidoForm.hora_fecha)}</div>
                   </div>
                   <div>
-                    <div style={{ fontWeight: 600, color: "#4b5563" }}>Descargado por</div>
+                    <div style={{ fontWeight: 600, color: "#4b5563" }}>Unloaded by</div>
                     <div style={{ color: "#111827" }}>{pedidoForm.descargado || "-"}</div>
                   </div>
                   <div>
-                    <div style={{ fontWeight: 600, color: "#4b5563" }}>Fecha/hora descargado</div>
+                    <div style={{ fontWeight: 600, color: "#4b5563" }}>Unloaded date/time</div>
                     <div style={{ color: "#111827" }}>
                       {pedidoForm.fecha_descargado || "-"} {pedidoForm.hora_descargado ? formatStaffDateTime(pedidoForm.hora_descargado) : ""}
                     </div>
                   </div>
                   <div>
-                    <div style={{ fontWeight: 600, color: "#4b5563" }}>Entregado por</div>
+                    <div style={{ fontWeight: 600, color: "#4b5563" }}>Delivered by</div>
                     <div style={{ color: "#111827" }}>{pedidoForm.entregado_por || "-"}</div>
                   </div>
                   <div>
-                    <div style={{ fontWeight: 600, color: "#4b5563" }}>Fecha/hora entregado</div>
+                    <div style={{ fontWeight: 600, color: "#4b5563" }}>Delivered date/time</div>
                     <div style={{ color: "#111827" }}>
                       {pedidoForm.fecha_entregado || "-"} {pedidoForm.hora_entregado ? formatStaffDateTime(pedidoForm.hora_entregado) : ""}
                     </div>
@@ -4964,7 +4970,7 @@ const App = () => {
                         color: "#374151",
                       }}
                     >
-                      Datos de Check In
+                      Check-in details
                     </div>
                     <div
                       style={{
@@ -4975,7 +4981,7 @@ const App = () => {
                       }}
                     >
                       <div>
-                        <div style={{ fontWeight: 600, color: "#4b5563" }}>Alto</div>
+                        <div style={{ fontWeight: 600, color: "#4b5563" }}>Height</div>
                         <input
                           className="pa-input"
                           type="number"
@@ -4986,7 +4992,7 @@ const App = () => {
                         />
                       </div>
                       <div>
-                        <div style={{ fontWeight: 600, color: "#4b5563" }}>Ancho</div>
+                        <div style={{ fontWeight: 600, color: "#4b5563" }}>Width</div>
                         <input
                           className="pa-input"
                           type="number"
@@ -4997,7 +5003,7 @@ const App = () => {
                         />
                       </div>
                       <div>
-                        <div style={{ fontWeight: 600, color: "#4b5563" }}>Largo</div>
+                        <div style={{ fontWeight: 600, color: "#4b5563" }}>Length</div>
                         <input
                           className="pa-input"
                           type="number"
@@ -5008,7 +5014,7 @@ const App = () => {
                         />
                       </div>
                       <div>
-                        <div style={{ fontWeight: 600, color: "#4b5563" }}>Peso</div>
+                        <div style={{ fontWeight: 600, color: "#4b5563" }}>Weight</div>
                         <input
                           className="pa-input"
                           type="number"
@@ -5019,7 +5025,7 @@ const App = () => {
                         />
                       </div>
                       <div>
-                        <div style={{ fontWeight: 600, color: "#4b5563" }}>Problema</div>
+                        <div style={{ fontWeight: 600, color: "#4b5563" }}>Issue</div>
                         <label style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
                           <input
                             type="checkbox"
@@ -5029,12 +5035,12 @@ const App = () => {
                             }
                           />
                           <span style={{ color: "#111827" }}>
-                            {pedidoCheckinForm.problema ? "Sí" : "No"}
+                            {pedidoCheckinForm.problema ? "Yes" : "No"}
                           </span>
                         </label>
                       </div>
                       <div>
-                        <div style={{ fontWeight: 600, color: "#4b5563" }}>Consolidación</div>
+                        <div style={{ fontWeight: 600, color: "#4b5563" }}>Consolidation</div>
                         <label style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
                           <input
                             type="checkbox"
@@ -5044,12 +5050,12 @@ const App = () => {
                             }
                           />
                           <span style={{ color: "#111827" }}>
-                            {pedidoCheckinForm.consolidacion ? "Sí" : "No"}
+                            {pedidoCheckinForm.consolidacion ? "Yes" : "No"}
                           </span>
                         </label>
                       </div>
                       <div style={{ gridColumn: "1 / -1" }}>
-                        <div style={{ fontWeight: 600, color: "#4b5563" }}>Notas de problema</div>
+                        <div style={{ fontWeight: 600, color: "#4b5563" }}>Issue notes</div>
                         <textarea
                           className="pa-input"
                           rows={2}
@@ -5060,7 +5066,7 @@ const App = () => {
                         />
                       </div>
                       <div style={{ gridColumn: "1 / -1" }}>
-                        <div style={{ fontWeight: 600, color: "#4b5563" }}>Cargos adicionales</div>
+                        <div style={{ fontWeight: 600, color: "#4b5563" }}>Additional charges</div>
                         <textarea
                           className="pa-input"
                           rows={2}
@@ -5084,7 +5090,7 @@ const App = () => {
                 }}
               >
                 <div style={{ display: "grid", gap: "0.35rem" }}>
-                  <label>Fecha descargado</label>
+                  <label>Unloaded date</label>
                   <input
                     type="date"
                     className="pa-input"
@@ -5093,7 +5099,7 @@ const App = () => {
                   />
                 </div>
                 <div style={{ display: "grid", gap: "0.35rem" }}>
-                  <label>Hora descargado</label>
+                  <label>Unloaded time</label>
                   <input
                     type="time"
                     className="pa-input"
@@ -5102,7 +5108,7 @@ const App = () => {
                   />
                 </div>
                 <div style={{ display: "grid", gap: "0.35rem" }}>
-                  <label>Fecha entregado</label>
+                  <label>Delivered date</label>
                   <input
                     type="date"
                     className="pa-input"
@@ -5111,7 +5117,7 @@ const App = () => {
                   />
                 </div>
                 <div style={{ display: "grid", gap: "0.35rem" }}>
-                  <label>Hora entregado</label>
+                  <label>Delivered time</label>
                   <input
                     type="time"
                     className="pa-input"
@@ -5128,14 +5134,14 @@ const App = () => {
                     className="pa-secondary-btn"
                     onClick={generarQrDesdeFormulario}
                   >
-                    Generar QR
+                    Generate QR code
                   </button>
                 </div>
                 {pedidoQrUrl && (
                   <div style={{ textAlign: "center" }}>
                     <Image
                       src={pedidoQrUrl}
-                      alt="QR pedido"
+                      alt="Shipment QR code"
                       width={200}
                       height={200}
                       unoptimized
@@ -5151,10 +5157,10 @@ const App = () => {
                   className="pa-secondary-btn"
                   onClick={cerrarModalEditarPedido}
                 >
-                  Cancelar
+                  Cancel
                 </button>
                 <button type="submit" className="pa-primary-btn">
-                  Guardar cambios
+                  Save changes
                 </button>
               </div>
             </form>
@@ -5166,7 +5172,7 @@ const App = () => {
         <div className="pa-modal-overlay">
           <div className="pa-modal">
             <div className="pa-modal-header">
-              <h4 className="pa-modal-title">Nuevo miembro de personal</h4>
+              <h4 className="pa-modal-title">Add staff member</h4>
               <button
                 type="button"
                 className="pa-close-btn"
@@ -5194,7 +5200,7 @@ const App = () => {
                   const json = await resp.json();
 
                   if (!resp.ok) {
-                    setModalError(json.error || "Error al crear el usuario");
+                    setModalError(json.error || "Could not create the user");
                     setSaving(false);
                     return;
                   }
@@ -5205,13 +5211,13 @@ const App = () => {
                   setSaving(false);
                   setIsModalOpen(false);
                 } catch (err: any) {
-                  setModalError(err?.message || "Error de red al crear el usuario");
+                  setModalError(err?.message || "Network error while creating the user");
                   setSaving(false);
                 }
               }}
             >
               <div className="pa-field">
-                <label htmlFor="pa-email">Correo electrónico</label>
+                <label htmlFor="pa-email">Email address</label>
                 <input
                   id="pa-email"
                   type="email"
@@ -5225,7 +5231,7 @@ const App = () => {
               </div>
 
               <div className="pa-field">
-                <label htmlFor="pa-nombre">Nombre del personal</label>
+                <label htmlFor="pa-nombre">Staff name</label>
                 <input
                   id="pa-nombre"
                   type="text"
@@ -5239,7 +5245,7 @@ const App = () => {
               </div>
 
               <div className="pa-field">
-                <label htmlFor="pa-password">Contraseña</label>
+                <label htmlFor="pa-password">Password</label>
                 <input
                   id="pa-password"
                   type="text"
@@ -5272,10 +5278,10 @@ const App = () => {
                   className="pa-secondary-btn"
                   onClick={() => setIsModalOpen(false)}
                 >
-                  Cancelar
+                  Cancel
                 </button>
                 <button type="submit" className="pa-primary-btn" disabled={saving}>
-                  {saving ? "Guardando..." : "Guardar"}
+                  {saving ? "Saving…" : "Save"}
                 </button>
               </div>
 
@@ -5322,7 +5328,7 @@ const App = () => {
           <div className="pa-modal">
             <div className="pa-modal-header">
               <h4 className="pa-modal-title">
-                {clienteEditandoId ? "Editar cliente" : "Nuevo cliente"}
+                {clienteEditandoId ? "Edit customer" : "Add customer"}
               </h4>
               <button
                 type="button"
@@ -5353,13 +5359,13 @@ const App = () => {
                     const { data: emailMatch, error: emailError } = await emailQuery.maybeSingle();
 
                     if (emailError) {
-                      setClienteModalError(emailError.message || "Error validando el correo");
+                      setClienteModalError(emailError.message || "Could not validate the email address");
                       setClienteSaving(false);
                       return;
                     }
 
                     if (emailMatch) {
-                      setClienteModalError("Este correo electrónico ya está registrado.");
+                      setClienteModalError("This email address is already registered.");
                       setClienteSaving(false);
                       return;
                     }
@@ -5380,7 +5386,7 @@ const App = () => {
                       .eq("id", clienteEditandoId);
 
                     if (error) {
-                      setClienteModalError(error.message || "Error al actualizar el cliente");
+                      setClienteModalError(error.message || "Could not update the customer");
                       setClienteSaving(false);
                       return;
                     }
@@ -5412,7 +5418,7 @@ const App = () => {
                       });
 
                     if (insertError) {
-                      setClienteModalError(insertError.message || "Error al crear el cliente");
+                      setClienteModalError(insertError.message || "Could not create the customer");
                       setClienteSaving(false);
                       return;
                     }
@@ -5421,13 +5427,13 @@ const App = () => {
                   await cargarClientes();
                   cerrarModalCliente();
                 } catch (err: any) {
-                  setClienteModalError(err?.message || "Error de red al guardar el cliente");
+                  setClienteModalError(err?.message || "Network error while saving the customer");
                   setClienteSaving(false);
                 }
               }}
             >
               <div className="pa-field">
-                <label htmlFor="cliente-nombre">Nombre completo</label>
+                <label htmlFor="cliente-nombre">Full name</label>
                 <input
                   id="cliente-nombre"
                   type="text"
@@ -5441,7 +5447,7 @@ const App = () => {
               </div>
 
               <div className="pa-field">
-                <label htmlFor="cliente-email">Correo electrónico</label>
+                <label htmlFor="cliente-email">Email address</label>
                 <input
                   id="cliente-email"
                   type="email"
@@ -5455,7 +5461,7 @@ const App = () => {
               </div>
 
               <div className="pa-field">
-                <label htmlFor="cliente-telefono">Teléfono</label>
+                <label htmlFor="cliente-telefono">Phone</label>
                 <input
                   id="cliente-telefono"
                   type="tel"
@@ -5469,7 +5475,7 @@ const App = () => {
               </div>
 
               <div className="pa-field">
-                <label htmlFor="cliente-puerto">Puerto / ubicación</label>
+                <label htmlFor="cliente-puerto">Port / location</label>
                 <input
                   id="cliente-puerto"
                   type="text"
@@ -5483,7 +5489,7 @@ const App = () => {
               </div>
 
               <div className="pa-field">
-                <label htmlFor="cliente-tipo">Tipo de cuenta</label>
+                <label htmlFor="cliente-tipo">Account type</label>
                 <select
                   id="cliente-tipo"
                   className="pa-input"
@@ -5493,7 +5499,7 @@ const App = () => {
                   }
                 >
                   <option value="Personal">Personal</option>
-                  <option value="Negocios">Negocios</option>
+                  <option value="Negocios">Business</option>
                   <option value="Developer / Builder — Prepaid">Prepaid</option>
                 </select>
               </div>
@@ -5540,10 +5546,10 @@ const App = () => {
                   className="pa-secondary-btn"
                   onClick={cerrarModalCliente}
                 >
-                  Cancelar
+                  Cancel
                 </button>
                 <button type="submit" className="pa-primary-btn" disabled={clienteSaving}>
-                  {clienteSaving ? "Guardando..." : clienteEditandoId ? "Actualizar" : "Guardar"}
+                  {clienteSaving ? "Saving…" : clienteEditandoId ? "Update" : "Save"}
                 </button>
               </div>
 
