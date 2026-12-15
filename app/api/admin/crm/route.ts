@@ -71,9 +71,28 @@ function requireUuid(value: unknown, fieldName: string) {
 }
 
 function optionalText(value: unknown, maxLength: number, fieldName: string) {
+  if (value !== null && typeof value !== "string") {
+    throw new CrmRouteError(`${fieldName} must be a string or null`, 400);
+  }
   const text = typeof value === "string" ? value.trim() : "";
   if (text.length > maxLength) throw new CrmRouteError(`${fieldName} must be ${maxLength} characters or fewer`, 400);
   return text || null;
+}
+
+const MAX_PAGE_SIZE = 100;
+const MAX_OFFSET = 2_147_483_647;
+
+function pageNumber(value: string | null, defaultValue: number, maximum: number, fieldName: string, minimum = 0) {
+  if (value === null || value === "") return defaultValue;
+  if (!/^\d+$/.test(value)) throw new CrmRouteError(`${fieldName} must be a non-negative integer`, 400);
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed)) throw new CrmRouteError(`${fieldName} is outside the supported range`, 400);
+  return Math.min(Math.max(parsed, minimum), maximum);
+}
+
+function pageMetadata(total: number, offset: number, limit: number, rowCount: number) {
+  const hasMore = offset + rowCount < total;
+  return { total, offset, limit, hasMore, nextOffset: hasMore ? offset + limit : null };
 }
 
 function validDateOnly(value: unknown) {
@@ -92,16 +111,22 @@ export async function GET(request: Request) {
     await requireAdmin(request, supabase);
     const url = new URL(request.url);
     if (url.searchParams.get("view") === "open_followups") {
-      const { data, error } = await supabase
+      const offset = pageNumber(url.searchParams.get("offset"), 0, MAX_OFFSET, "offset");
+      const limit = pageNumber(url.searchParams.get("limit"), MAX_PAGE_SIZE, MAX_PAGE_SIZE, "limit", 1);
+      const { data, error, count } = await supabase
         .from("crm_customer_followups")
-        .select("id, customer_id, title, due_date, priority, status")
+        .select("id, customer_id, title, due_date, priority, status", { count: "exact" })
         .in("status", ["OPEN", "IN_PROGRESS"])
         .not("customer_id", "is", null)
         .order("due_date", { ascending: true, nullsFirst: false })
-        .limit(500);
+        .order("id", { ascending: true })
+        .range(offset, offset + limit - 1);
       if (error) throw error;
-      return NextResponse.json({ followups: data || [] });
+      const followups = data || [];
+      const metadata = pageMetadata(count || 0, offset, limit, followups.length);
+      return NextResponse.json({ followups, ...metadata });
     }
+
     const customerId = requireUuid(url.searchParams.get("customer_id"), "customer_id");
     const { data: customer, error: customerError } = await supabase
       .from("numero_cliente")
@@ -111,49 +136,80 @@ export async function GET(request: Request) {
     if (customerError) throw customerError;
     if (!customer) throw new CrmRouteError("Customer not found", 404);
 
-    const [notesResult, followupsResult, contactHistoryResult] = await Promise.all([
-      supabase
-        .from("crm_customer_notes")
-        .select("id, customer_id, customer_name_snapshot, customer_account_number, body, created_by, created_by_name, created_by_email, created_at")
-        .eq("customer_id", customerId)
-        .order("created_at", { ascending: false })
-        .limit(100),
-      supabase
-        .from("crm_customer_followups")
-        .select("id, customer_id, customer_name_snapshot, customer_account_number, title, details, due_date, priority, status, created_by, created_by_name, created_by_email, created_at, updated_at, completed_at")
-        .eq("customer_id", customerId)
-        .order("created_at", { ascending: false })
-        .limit(100),
-      supabase
-        .from("staff_action_logs")
-        .select("id, actor_name, actor_email, action, details, created_at")
-        .eq("entity_type", "numero_cliente")
-        .eq("entity_id", customerId)
-        .eq("action", "crm_customer_contact_updated")
-        .order("created_at", { ascending: false })
-        .limit(50),
-    ]);
-    if (notesResult.error) throw notesResult.error;
-    if (followupsResult.error) throw followupsResult.error;
-    if (contactHistoryResult.error) throw contactHistoryResult.error;
+    const section = url.searchParams.get("section");
+    const validSections = ["notes", "followups", "followupEvents", "contactHistory"] as const;
+    if (section !== null && !validSections.includes(section as (typeof validSections)[number])) {
+      throw new CrmRouteError("Choose a valid customer history section", 400);
+    }
+    const sectionsToLoad = section
+      ? [section as (typeof validSections)[number]]
+      : [...validSections];
+    const historyQuery = (historySection: (typeof validSections)[number], pageOffset: number, pageLimit: number) => {
+      const rangeEnd = pageOffset + pageLimit - 1;
+      if (historySection === "notes") {
+        return supabase.from("crm_customer_notes")
+          .select("id, customer_id, customer_name_snapshot, customer_account_number, body, created_by, created_by_name, created_by_email, created_at", { count: "exact" })
+          .eq("customer_id", customerId).order("created_at", { ascending: false }).order("id", { ascending: false })
+          .range(pageOffset, rangeEnd);
+      }
+      if (historySection === "followups") {
+        return supabase.from("crm_customer_followups")
+          .select("id, customer_id, customer_name_snapshot, customer_account_number, title, details, due_date, priority, status, created_by, created_by_name, created_by_email, created_at, updated_at, completed_at", { count: "exact" })
+          .eq("customer_id", customerId).order("created_at", { ascending: false }).order("id", { ascending: false })
+          .range(pageOffset, rangeEnd);
+      }
+      if (historySection === "followupEvents") {
+        return supabase.from("crm_customer_followup_events")
+          .select("id, follow_up_id, customer_id, event_type, from_status, to_status, actor_id, actor_name, actor_email, details, created_at", { count: "exact" })
+          .eq("customer_id", customerId).order("created_at", { ascending: false }).order("id", { ascending: false })
+          .range(pageOffset, rangeEnd);
+      }
+      return supabase.from("staff_action_logs")
+        .select("id, actor_name, actor_email, action, details, created_at", { count: "exact" })
+        .eq("entity_type", "numero_cliente").eq("entity_id", customerId).eq("action", "crm_customer_contact_updated")
+        .order("created_at", { ascending: false }).order("id", { ascending: false })
+        .range(pageOffset, rangeEnd);
+    };
 
-    const followups = followupsResult.data || [];
-    const followupIds = followups.map((item) => item.id);
-    const eventsResult = followupIds.length
-      ? await supabase
-          .from("crm_customer_followup_events")
-          .select("id, follow_up_id, customer_id, event_type, from_status, to_status, actor_id, actor_name, actor_email, details, created_at")
-          .in("follow_up_id", followupIds)
-          .order("created_at", { ascending: false })
-          .limit(500)
-      : { data: [], error: null };
-    if (eventsResult.error) throw eventsResult.error;
+    if (section) {
+      const offset = pageNumber(url.searchParams.get("offset"), 0, MAX_OFFSET, "offset");
+      const limit = pageNumber(url.searchParams.get("limit"), 50, MAX_PAGE_SIZE, "limit", 1);
+      const result = await historyQuery(section as (typeof validSections)[number], offset, limit);
+      if (result.error) throw result.error;
+      const rows = result.data || [];
+      return NextResponse.json({
+        [section]: rows,
+        ...pageMetadata(result.count || 0, offset, limit, rows.length),
+      });
+    }
+
+    const legacyOffset = 0;
+    const legacyLimit = 50;
+    const [notesResult, followupsResult, eventsResult, contactHistoryResult] = await Promise.all(
+      sectionsToLoad.map((historySection) => historyQuery(historySection, legacyOffset, legacyLimit)),
+    );
+    for (const result of [notesResult, followupsResult, eventsResult, contactHistoryResult]) {
+      if (result.error) throw result.error;
+    }
+
+    const historyResults = {
+      notes: notesResult,
+      followups: followupsResult,
+      followupEvents: eventsResult,
+      contactHistory: contactHistoryResult,
+    };
+    const historyPages = Object.fromEntries(validSections.map((historySection) => {
+      const result = historyResults[historySection];
+      const rows = result.data || [];
+      return [historySection, pageMetadata(result.count || 0, legacyOffset, legacyLimit, rows.length)];
+    }));
 
     return NextResponse.json({
       notes: notesResult.data || [],
-      followups,
+      followups: followupsResult.data || [],
       followupEvents: eventsResult.data || [],
       contactHistory: contactHistoryResult.data || [],
+      historyPages,
     });
   } catch (error) {
     return errorResponse(error);
@@ -169,13 +225,33 @@ export async function PATCH(request: Request) {
 
     if (action === "update_contact") {
       const customerId = requireUuid(body.customer_id, "customer_id");
-      const contact = body.contact && typeof body.contact === "object" && !Array.isArray(body.contact)
-        ? body.contact as Record<string, unknown>
-        : {};
-      const name = typeof contact.nombre === "string" ? contact.nombre.trim() : "";
-      const email = optionalText(contact.email, 254, "Email");
-      const phone = optionalText(contact.telefono, 60, "Phone");
-      const port = optionalText(contact.puerto, 120, "Location");
+      if (body.contact !== undefined && (!body.contact || typeof body.contact !== "object" || Array.isArray(body.contact))) {
+        throw new CrmRouteError("Contact must be an object", 400);
+      }
+      const contact = (body.contact || {}) as Record<string, unknown>;
+      const { data: currentCustomer, error: customerError } = await supabase
+        .from("numero_cliente")
+        .select("id, nombre, email, telefono, puerto")
+        .eq("id", customerId)
+        .maybeSingle();
+      if (customerError) throw customerError;
+      if (!currentCustomer) throw new CrmRouteError("Customer not found", 404);
+
+      if (Object.prototype.hasOwnProperty.call(contact, "nombre") && typeof contact.nombre !== "string") {
+        throw new CrmRouteError("Customer name must be a string", 400);
+      }
+      const name = Object.prototype.hasOwnProperty.call(contact, "nombre")
+        ? (contact.nombre as string).trim()
+        : currentCustomer.nombre;
+      const email = Object.prototype.hasOwnProperty.call(contact, "email")
+        ? optionalText(contact.email, 254, "Email")
+        : currentCustomer.email;
+      const phone = Object.prototype.hasOwnProperty.call(contact, "telefono")
+        ? optionalText(contact.telefono, 60, "Phone")
+        : currentCustomer.telefono;
+      const port = Object.prototype.hasOwnProperty.call(contact, "puerto")
+        ? optionalText(contact.puerto, 120, "Location")
+        : currentCustomer.puerto;
       if (!name || name.length > 160) throw new CrmRouteError("Customer name is required and must be 160 characters or fewer", 400);
       if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new CrmRouteError("Enter a valid email address", 400);
 

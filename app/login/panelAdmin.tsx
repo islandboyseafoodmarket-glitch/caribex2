@@ -286,6 +286,7 @@ const App = () => {
     auth_user_id?: string | null;
   };
   const [clientes, setClientes] = useState<Cliente[]>([]);
+  const [clientesLoaded, setClientesLoaded] = useState(false);
   const [customerLoadError, setCustomerLoadError] = useState<string | null>(null);
   const prepaidCustomers = useMemo(
     () => clientes.filter((customer) => customer.tipo_cuenta === PREPAID_CUSTOMER_ACCOUNT_TYPE),
@@ -1522,6 +1523,9 @@ const App = () => {
   };
 
   const cargarClientes = useCallback(async () => {
+    setClientesLoaded(false);
+    setCustomerLoadError(null);
+    try {
     const initial = await supabase
       .from("numero_cliente")
       .select("id, nombre, numero_cliente, email, telefono, puerto, tipo_cuenta, prepaid_allowance_cubic_feet, prepaid_used_cubic_feet, prepaid_rate_per_cubic_foot, creado_en, auth_user_id")
@@ -1541,11 +1545,17 @@ const App = () => {
     if (error) {
       console.error("Error cargarClientes", error);
       setCustomerLoadError(error.message || "Could not load customers");
-      setClientes([]);
+      setClientesLoaded(true);
       return;
     }
     setCustomerLoadError(null);
     setClientes((data || []) as Cliente[]);
+    setClientesLoaded(true);
+    } catch (error) {
+      console.error("Error cargarClientes", error);
+      setCustomerLoadError(error instanceof Error ? error.message : "Could not load customers");
+      setClientesLoaded(true);
+    }
   }, []);
 
   const cerrarModalCliente = () => {
@@ -1627,6 +1637,7 @@ const App = () => {
   };
 
   const cargarPedidos = useCallback(async () => {
+    try {
     const { data, error } = await supabase
       .from("paquetes_registro")
       .select(
@@ -1706,6 +1717,11 @@ const App = () => {
       setPedidos(mapped);
       setPedidosLoaded(true);
       setPedidosLoadError(null);
+    }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Shipment data could not be loaded.";
+      setPedidosLoadError(message);
+      console.error("Error cargarPedidos", error);
     }
   }, []);
 
@@ -3273,7 +3289,7 @@ const App = () => {
         {adminNotice && <div style={{ margin: '0.75rem 0', padding: '0.75rem 1rem', borderRadius: '0.75rem', background: '#dcfce7', border: '1px solid #86efac', color: '#166534', display: 'flex', justifyContent: 'space-between' }}><span>{adminNotice}</span><button type="button" onClick={() => setAdminNotice(null)} style={{ border: 0, background: 'transparent', color: 'inherit', cursor: 'pointer', fontWeight: 700 }}>Dismiss</button></div>}
         {customerLoadError && <div role="alert" style={{ margin: '0.75rem 0', padding: '0.75rem 1rem', borderRadius: '0.75rem', background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b' }}>Customers could not be loaded: {customerLoadError}</div>}
 
-        {activeTab === 'crm' && <CrmAdmin clientes={clientes} pedidos={pedidos} facturas={facturas} paymentBalances={paymentBalances} paymentBalancesReady={paymentsReady} paymentBalancesError={paymentsError} invoiceDataReady={facturasLoaded} invoiceDataError={facturasLoadError} onRetryPayments={() => setPaymentReload((current) => current + 1)} onRetryInvoices={() => { void cargarFacturas(); }} onOpenShipmentDetails={abrirDetallePedido} onOpenInvoice={(invoiceId) => { const invoice = facturas.find((item) => item.id === invoiceId); if (invoice) void openActualInvoice(invoice); }} onCustomerUpdated={(customerId, contact) => setClientes((previous) => previous.map((customer) => customer.id === customerId ? { ...customer, ...contact } : customer))} />}
+        {activeTab === 'crm' && <CrmAdmin clientes={clientes} pedidos={pedidos} facturas={facturas} clientesReady={clientesLoaded} clientesError={customerLoadError} onRetryClientes={() => { void cargarClientes(); }} pedidosReady={pedidosLoaded} pedidosError={pedidosLoadError} onRetryPedidos={() => { void cargarPedidos(); }} paymentBalances={paymentBalances} paymentBalancesReady={paymentsReady} paymentBalancesError={paymentsError} invoiceDataReady={facturasLoaded} invoiceDataError={facturasLoadError} onRetryPayments={() => setPaymentReload((current) => current + 1)} onRetryInvoices={() => { void cargarFacturas(); }} onOpenShipmentDetails={abrirDetallePedido} onOpenInvoice={(invoiceId) => { const invoice = facturas.find((item) => item.id === invoiceId); if (invoice) void openActualInvoice(invoice); }} onCustomerUpdated={(customerId, contact) => setClientes((previous) => previous.map((customer) => customer.id === customerId ? { ...customer, ...contact } : customer))} />}
 
         {activeTab === 'client360' && <Client360Admin clientes={clientes} pedidos={pedidos} facturas={facturas} paymentBalances={paymentBalances} latestPortalLogins={latestPortalLogins} onOpenShipmentDetails={abrirDetallePedido} />}
 
