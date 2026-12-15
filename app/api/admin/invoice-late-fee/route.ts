@@ -33,6 +33,9 @@ function mapRpcError(error: { code?: string; message?: string }): ApiError {
   const message = String(error.message || "");
   if (/INVOICE_NOT_FOUND/i.test(message)) return apiError(404, "INVOICE_NOT_FOUND", "Invoice not found");
   if (/INVOICE_SENT_TIMESTAMP_REQUIRED/i.test(message)) return apiError(409, "INVOICE_SENT_TIMESTAMP_REQUIRED", "The invoice must be sent before a late fee can be applied");
+  if (/INVOICE_NOT_SEVEN_DAYS_OVERDUE/i.test(message)) return apiError(409, "INVOICE_NOT_SEVEN_DAYS_OVERDUE", "A late fee can be applied only after seven calendar days have passed since the invoice was sent");
+  if (/INVOICE_SENT_BEFORE_LATE_FEE_ROLLOUT/i.test(message)) return apiError(409, "INVOICE_SENT_BEFORE_LATE_FEE_ROLLOUT", "Late fees are not enabled for invoices sent before the automation rollout");
+  if (/INVOICE_LATE_FEE_AUTOMATION_CONFIG_MISSING/i.test(message)) return apiError(503, "INVOICE_LATE_FEE_AUTOMATION_CONFIG_MISSING", "Invoice late-fee automation is not configured");
   if (/INVOICE_ALREADY_PAID/i.test(message)) return apiError(409, "INVOICE_ALREADY_PAID", "A late fee cannot be applied to a paid invoice");
   if (/INVOICE_NO_OUTSTANDING_BALANCE/i.test(message)) return apiError(409, "INVOICE_NO_OUTSTANDING_BALANCE", "The invoice has no outstanding balance");
   if (/INVOICE_PAYMENT_BALANCE_MISSING/i.test(message)) return apiError(503, "INVOICE_PAYMENT_BALANCE_MISSING", "The invoice payment balance is unavailable; verify the payment-ledger migration");
@@ -44,7 +47,7 @@ function mapRpcError(error: { code?: string; message?: string }): ApiError {
 
   const code = String(error.code || "").toUpperCase();
   if (["42P01", "42703", "42883", "PGRST202", "PGRST205"].includes(code)
-      || /invoice_payment_balances|apply_invoice_late_fee|invoice_sent_at|does not exist/i.test(message)) {
+      || /invoice_payment_balances|invoice_late_fee_automation_config|apply_invoice_late_fee|invoice_sent_at|does not exist/i.test(message)) {
     return apiError(503, "INVOICE_LATE_FEE_MIGRATION_REQUIRED", "The invoice late-fee and payment-ledger migrations must be applied before this operation is available");
   }
   return apiError(500, "INVOICE_LATE_FEE_FAILED", "Could not apply the invoice late fee");
