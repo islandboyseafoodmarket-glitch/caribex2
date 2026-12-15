@@ -25,7 +25,7 @@ import {
 } from "lucide-react";
 import { formatPortName } from "../../lib/port-format";
 import { formatStaffDateTime } from "../../lib/staff-date-format";
-import { createCrmSearchTerms, hasCrmSearchTerms, matchesCrmSearch, packageNeedsFollowUp, resolveCrmInvoiceCustomerId } from "../../lib/crm-data";
+import { createCrmSearchTerms, hasCrmSearchTerms, matchesCrmSearch, resolveCrmInvoiceCustomerId, summarizeOpenCrmFollowUps } from "../../lib/crm-data";
 import InvoicePreview, { type InvoicePreviewProps } from "../../components/InvoicePreview";
 import PaymentLedgerDialog from "../../components/PaymentLedgerDialog";
 import CustomerScreenToggle from "../../components/CustomerScreenToggle";
@@ -448,7 +448,8 @@ export default function CrmAdmin({
     return map;
   }, [pedidos]);
 
-  const customersWithFollowUps = useMemo(() => new Set(openFollowUps.map((task) => task.customer_id)), [openFollowUps]);
+  const openFollowUpSummary = useMemo(() => summarizeOpenCrmFollowUps(openFollowUps), [openFollowUps]);
+  const customersWithFollowUps = openFollowUpSummary.customerIds;
   const searchTerms = useMemo(() => createCrmSearchTerms(customerSearch, invoiceSearch), [customerSearch, invoiceSearch]);
   const hasSearchQuery = hasCrmSearchTerms(searchTerms);
   const filteredCustomers = useMemo(() => {
@@ -462,7 +463,7 @@ export default function CrmAdmin({
         invoiceNumbers: invoices.map((invoice) => invoice.invoice_number),
       }, searchTerms);
       const unpaid = invoices.some(invoiceIsUnpaid);
-      const followUp = unpaid || customersWithFollowUps.has(customer.id) || packages.some((item) => packageNeedsFollowUp(item.problema, item.estado));
+      const followUp = customersWithFollowUps.has(customer.id);
       const queueMatch = queue === "ONE" || (queue === "UNPAID" && unpaid) || (queue === "FOLLOW_UP" && followUp);
       return customerMatch && queueMatch;
     });
@@ -481,11 +482,6 @@ export default function CrmAdmin({
   }, { invoiced: 0, paid: 0 as number | null, owed: 0 as number | null });
   const unpaidCount = selectedInvoices.filter(invoiceIsUnpaid).length;
   const waitingPickup = selectedPackages.filter((item) => /descargado|unloaded|ready/i.test(String(item.estado || ""))).length;
-  const customersNeedingFollowUp = clientes.filter((customer) => {
-    const unpaid = (invoicesByCustomer.get(customer.id) || []).some(invoiceIsUnpaid);
-    const problem = (packagesByCustomer.get(customer.id) || []).some((item) => packageNeedsFollowUp(item.problema, item.estado));
-    return unpaid || problem || customersWithFollowUps.has(customer.id);
-  }).length;
 
   useEffect(() => {
     let active = true;
@@ -839,10 +835,8 @@ export default function CrmAdmin({
   }, [records]);
   const activityLoadedCount = records.notes.length + records.followupEvents.length + records.contactHistory.length;
   const activityTotalCount = sectionPages.notes.total + sectionPages.followupEvents.total + sectionPages.contactHistory.total;
-  const followUpCountReady = clientesReady && !clientesError && invoiceDataReady && !invoiceDataError
-    && pedidosReady && !pedidosError && paymentBalancesReady && !paymentBalancesError
-    && !openFollowUpsLoading && !openFollowUpsError;
-  const searchRequiresPaymentBalances = queue === "UNPAID" || queue === "FOLLOW_UP";
+  const followUpCountReady = !openFollowUpsLoading && !openFollowUpsError;
+  const searchRequiresPaymentBalances = queue === "UNPAID";
   const customerSearchReady = clientesReady && !clientesError && invoiceDataReady && !invoiceDataError
     && pedidosReady && !pedidosError
     && (!searchRequiresPaymentBalances || paymentBalancesReady && !paymentBalancesError)
@@ -866,13 +860,14 @@ export default function CrmAdmin({
     {!invoiceDataReady && <div className="caribex-crm-loading" role="status">Loading invoice data…</div>}
     {paymentBalancesError && <div className="caribex-crm-feedback is-error" role="alert"><AlertCircle size={16} /> Payment balances could not be verified. {onRetryPayments && <button type="button" className="pa-secondary-btn" onClick={onRetryPayments}>Retry payment load</button>}</div>}
     {!paymentBalancesReady && !paymentBalancesError && <div className="caribex-crm-loading" role="status">Verifying payment balances…</div>}
-    {openFollowUpsLoading && <div className="caribex-crm-loading" role="status">Loading all open follow-up pages… Counts and Follow-ups results will be complete when loading finishes.</div>}
-    {openFollowUpsError && <div className="caribex-crm-feedback is-error" role="alert"><AlertCircle size={16} /> Follow-up queue could not be loaded; Follow-ups results and counts may be incomplete. <button type="button" className="pa-secondary-btn" onClick={() => setRefreshSequence((value) => value + 1)}>Retry follow-up load</button></div>}
+    {openFollowUpsLoading && <div className="caribex-crm-loading" role="status">Loading all open follow-up pages… The task count and results will be complete when loading finishes.</div>}
+    {openFollowUpsError && <div className="caribex-crm-feedback is-error" role="alert"><AlertCircle size={16} /> Open follow-up tasks could not be loaded; the task count and results may be incomplete. <button type="button" className="pa-secondary-btn" onClick={() => setRefreshSequence((value) => value + 1)}>Retry follow-up load</button></div>}
     <div className="caribex-crm-queuebar">
       <button type="button" className={queue === "ONE" ? "is-active" : ""} onClick={() => { setQueue("ONE"); clearCustomerSelection(); }}>One customer</button>
       <button type="button" className={queue === "UNPAID" ? "is-active" : ""} onClick={() => { setQueue("UNPAID"); clearCustomerSelection(); }}>Unpaid invoices <span>{paymentBalancesReady && !paymentBalancesError ? facturas.filter(invoiceIsUnpaid).length : "—"}</span></button>
-      <button type="button" className={queue === "FOLLOW_UP" ? "is-active" : ""} onClick={() => { setQueue("FOLLOW_UP"); clearCustomerSelection(); }}>Follow-ups <span>{followUpCountReady ? customersNeedingFollowUp : "—"}</span></button>
+      <button type="button" className={queue === "FOLLOW_UP" ? "is-active" : ""} onClick={() => { setQueue("FOLLOW_UP"); clearCustomerSelection(); }}>Follow-up tasks <span>{followUpCountReady ? openFollowUpSummary.taskCount : "—"}</span></button>
     </div>
+    {queue === "FOLLOW_UP" && <p role="note" style={{ margin: "-.35rem 0 1rem", color: "#64748b", fontSize: ".78rem" }}>This queue shows customers with an Open or In progress CRM task. Unpaid invoices and shipment issues are tracked separately.</p>}
 
     <div className="caribex-crm-searchbar">
       <label className="caribex-crm-invoice-search"><FileText size={17} /><span>Invoice number</span><input value={invoiceSearch} onChange={(event) => { setInvoiceSearch(event.target.value); clearCustomerSelection(); }} placeholder="Search invoice number" /></label>

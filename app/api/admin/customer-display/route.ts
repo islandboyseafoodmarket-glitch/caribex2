@@ -6,10 +6,12 @@ export const dynamic = "force-dynamic";
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const PAGE_SIZE = 500;
 const MAX_ROWS = 5000;
+const MAX_ACTIVE_CUSTOMERS = 12;
 
 type Actor = { user: { id: string }; role: "admin" | "staff" };
 type DbShipment = {
   id: string;
+  creado_en: string | null;
   tracking: string | null;
   estado: string | null;
   tipo_paquete: string | null;
@@ -21,6 +23,26 @@ type DbShipment = {
   hora_descargado: string | null;
   fecha_entregado: string | null;
   hora_entregado: string | null;
+};
+type QueueRow = { queue_id: number; customer_id: string; added_at: string };
+type QueueSummary = { active_customer_ids: string[]; waiting_customer_ids: string[]; waiting_count: number };
+type DisplayPackage = {
+  id: string;
+  tracking: string;
+  kind: string;
+  dimensions: string | null;
+  status: string;
+  stage: "FLORIDA" | "WAITING_CONTAINER" | "ON_CONTAINER" | "ROATAN_PICKUP" | "PICKED_UP" | "OTHER";
+  container_labels: string[];
+  last_scan_at: string | null;
+};
+type CustomerDisplay = {
+  queue_id: number;
+  customer_id: string;
+  added_at: string;
+  customer: { id: string; name: string; account_number: number | null; port: string | null };
+  packages: DisplayPackage[];
+  counts: { total: number; unloaded: number; pickedUp: number; earlierContainers: number };
 };
 
 class DisplayRouteError extends Error {
@@ -85,11 +107,12 @@ function latestScan(row: Record<string, unknown>, checkinCreatedAt: string | nul
     timestamp(checkinCreatedAt),
     timestamp(row.hora_fecha),
     timestamp(row.registro),
+    timestamp(row.creado_en),
   ].filter((value): value is string => Boolean(value));
   return candidates.sort((left, right) => new Date(right).getTime() - new Date(left).getTime())[0] || null;
 }
 
-function stageFor(row: DbShipment, hasContainer: boolean): "FLORIDA" | "WAITING_CONTAINER" | "ON_CONTAINER" | "ROATAN_PICKUP" | "PICKED_UP" | "OTHER" {
+function stageFor(row: DbShipment, hasContainer: boolean): DisplayPackage["stage"] {
   const status = normalizedStatus(row.estado);
   if (row.fecha_entregado || row.hora_entregado || ["entregado", "recogido", "delivered", "picked up", "collected"].some((value) => status.includes(value))) return "PICKED_UP";
   if (status.includes("descargado") || status.includes("unloaded") || status === "ready for pickup") return "ROATAN_PICKUP";
@@ -105,31 +128,61 @@ function dimensionsOf(row: Record<string, unknown> | undefined) {
 }
 
 function missingDisplayTable(error: { message?: string } | null) {
-  return Boolean(error?.message && /crm_customer_display_state|does not exist|schema cache/i.test(error.message));
+  return Boolean(error?.message && /crm_customer_display_(state|queue)|does not exist|schema cache/i.test(error.message));
 }
 
 function noStoreJson(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: { "Cache-Control": "no-store, max-age=0" } });
 }
 
-async function loadDisplayPayload(db: ReturnType<typeof adminClient>) {
-  const emptyCounts = { total: 0, florida: 0, waitingContainer: 0, onContainer: 0, roatanPickup: 0, pickedUp: 0, earlierContainers: 0 };
-  const { data: state, error: stateError } = await db.from("crm_customer_display_state").select("customer_id, updated_at").eq("id", "active").maybeSingle();
-  if (stateError) {
-    if (missingDisplayTable(stateError)) throw new DisplayRouteError("The customer TV screen is not configured yet. Apply the local customer-display migration first.", 503);
-    throw stateError;
-  }
-  const customerId = state?.customer_id ? String(state.customer_id) : null;
-  if (!customerId) return { customer_id: null, updated_at: state?.updated_at || null, customer: null, packages: [], earlier_packages: [], counts: emptyCounts };
+function queueSetupError() {
+  return new DisplayRouteError("The customer TV screen is not configured yet. Apply the local customer-display queue migration first.", 503);
+}
 
-  const { data: customer, error: customerError } = await db.from("numero_cliente").select("id, nombre, numero_cliente, puerto").eq("id", customerId).maybeSingle();
+async function getQueueRows(db: ReturnType<typeof adminClient>): Promise<QueueRow[]> {
+  const { count, error: countError } = await db.from("crm_customer_display_queue")
+    .select("queue_id", { count: "exact", head: true });
+  if (countError) {
+    if (missingDisplayTable(countError)) throw queueSetupError();
+    throw countError;
+  }
+  const rows: QueueRow[] = [];
+  for (let offset = 0; offset < (count || 0); offset += PAGE_SIZE) {
+    const { data, error } = await db.from("crm_customer_display_queue")
+      .select("queue_id, customer_id, added_at")
+      .order("queue_id", { ascending: true })
+      .range(offset, Math.min(offset + PAGE_SIZE, count || 0) - 1);
+    if (error) {
+      if (missingDisplayTable(error)) throw queueSetupError();
+      throw error;
+    }
+    rows.push(...((data || []) as QueueRow[]));
+  }
+  return rows;
+}
+
+function summarizeQueue(rows: QueueRow[]): QueueSummary {
+  return {
+    active_customer_ids: rows.slice(0, MAX_ACTIVE_CUSTOMERS).map((row) => String(row.customer_id)),
+    waiting_customer_ids: rows.slice(MAX_ACTIVE_CUSTOMERS).map((row) => String(row.customer_id)),
+    waiting_count: Math.max(0, rows.length - MAX_ACTIVE_CUSTOMERS),
+  };
+}
+
+async function loadCustomerDisplay(db: ReturnType<typeof adminClient>, queueRow: QueueRow): Promise<{ display: CustomerDisplay; allPickedUp: boolean; completeRead: boolean }> {
+  const customerId = String(queueRow.customer_id);
+  const { data: customer, error: customerError } = await db.from("numero_cliente")
+    .select("id, nombre, numero_cliente, puerto")
+    .eq("id", customerId)
+    .maybeSingle();
   if (customerError) throw customerError;
-  if (!customer) return { customer_id: null, updated_at: state?.updated_at || null, customer: null, packages: [], earlier_packages: [], counts: emptyCounts };
+  if (!customer) throw new Error(`Customer ${customerId} referenced by the display queue was not found`);
 
   const allRows: DbShipment[] = [];
+  let shipmentsTruncated = false;
   for (let offset = 0; offset < MAX_ROWS; offset += PAGE_SIZE) {
     const { data, error } = await db.from("paquetes_registro")
-      .select("id, tracking, estado, tipo_paquete, nombre_paqueteria, hora_fecha, registro, fecha_transito, fecha_descargado, hora_descargado, fecha_entregado, hora_entregado")
+      .select("id, creado_en, tracking, estado, tipo_paquete, nombre_paqueteria, hora_fecha, registro, fecha_transito, fecha_descargado, hora_descargado, fecha_entregado, hora_entregado")
       .eq("numero_cliente_id", customerId)
       .order("creado_en", { ascending: false })
       .range(offset, offset + PAGE_SIZE - 1);
@@ -137,11 +190,22 @@ async function loadDisplayPayload(db: ReturnType<typeof adminClient>) {
     const rows = (data || []) as DbShipment[];
     allRows.push(...rows);
     if (rows.length < PAGE_SIZE) break;
+    if (offset + rows.length >= MAX_ROWS) {
+      const { data: extraRows, error: extraError } = await db.from("paquetes_registro")
+        .select("id")
+        .eq("numero_cliente_id", customerId)
+        .order("creado_en", { ascending: false })
+        .range(MAX_ROWS, MAX_ROWS);
+      if (extraError) throw extraError;
+      shipmentsTruncated = Boolean(extraRows?.length);
+      break;
+    }
   }
+
+  // Invoice-only and archived shipments are intentionally excluded from display and pickup completion.
   const shipments = allRows.filter((row) => !isInvoiceOnlyShipment(row) && !isArchivedShipment(row));
   const packageIds = shipments.map((row) => row.id).filter(Boolean);
-
-  const checkins: Array<Record<string, any>> = [];
+  const checkins: Array<Record<string, unknown>> = [];
   for (let index = 0; index < packageIds.length; index += 200) {
     const batch = packageIds.slice(index, index + 200);
     const { data, error } = await db.from("paquetes_checkin")
@@ -150,9 +214,9 @@ async function loadDisplayPayload(db: ReturnType<typeof adminClient>) {
       .order("creado_en", { ascending: false })
       .limit(5000);
     if (error) throw error;
-    checkins.push(...(data || []));
+    checkins.push(...((data || []) as Array<Record<string, unknown>>));
   }
-  const checkinByPackage = new Map<string, Record<string, any>>();
+  const checkinByPackage = new Map<string, Record<string, unknown>>();
   checkins.forEach((row) => { if (!checkinByPackage.has(String(row.paquete_id))) checkinByPackage.set(String(row.paquete_id), row); });
 
   const links: Array<{ paquete_id: string; contenedor_id: string }> = [];
@@ -180,49 +244,82 @@ async function loadDisplayPayload(db: ReturnType<typeof adminClient>) {
     if (!current.includes(label)) labelsByPackage.set(id, [...current, label]);
   });
 
-  const displayedPackages = shipments.map((row) => {
+  const displayedPackages = shipments.map((row): DisplayPackage => {
     const id = String(row.id);
     const checkin = checkinByPackage.get(id);
     const containerLabels = labelsByPackage.get(id) || [];
-    const stage = stageFor(row, containerLabels.length > 0);
-    const lastScanAt = latestScan(row as unknown as Record<string, unknown>, checkin?.creado_en || null);
     return {
       id,
       tracking: String(row.tracking || "—"),
       kind: /\b(box|caja)\b/i.test(String(row.tipo_paquete || "")) ? "Box" : "Package",
       dimensions: dimensionsOf(checkin),
       status: row.estado || "Status not recorded",
-      stage,
+      stage: stageFor(row, containerLabels.length > 0),
       container_labels: containerLabels,
-      last_scan_at: lastScanAt,
-      earlier: stage === "PICKED_UP",
+      last_scan_at: latestScan(row as unknown as Record<string, unknown>, checkin?.creado_en ? String(checkin.creado_en) : null),
     };
   }).sort((left, right) => new Date(right.last_scan_at || 0).getTime() - new Date(left.last_scan_at || 0).getTime());
 
+  const pickedUpPackages = displayedPackages.filter((item) => item.stage === "PICKED_UP");
   const counts = {
     total: displayedPackages.length,
-    florida: displayedPackages.filter((item) => item.stage === "FLORIDA").length,
-    waitingContainer: displayedPackages.filter((item) => item.stage === "WAITING_CONTAINER").length,
-    onContainer: displayedPackages.filter((item) => item.stage === "ON_CONTAINER").length,
-    roatanPickup: displayedPackages.filter((item) => item.stage === "ROATAN_PICKUP").length,
-    pickedUp: displayedPackages.filter((item) => item.stage === "PICKED_UP").length,
-    earlierContainers: new Set(displayedPackages.filter((item) => item.earlier).flatMap((item) => item.container_labels.length ? item.container_labels : [`no-container:${item.id}`])).size,
+    unloaded: displayedPackages.filter((item) => item.stage === "ROATAN_PICKUP").length,
+    pickedUp: pickedUpPackages.length,
+    earlierContainers: new Set(pickedUpPackages.flatMap((item) => item.container_labels.length ? item.container_labels : [`no-container:${item.tracking}`])).size,
   };
   return {
-    customer_id: customerId,
-    updated_at: state?.updated_at || null,
-    customer: { id: customer.id, name: customer.nombre, account_number: customer.numero_cliente, port: customer.puerto },
-    packages: displayedPackages.filter((item) => !item.earlier),
-    earlier_packages: displayedPackages.filter((item) => item.earlier),
-    counts,
+    display: {
+      queue_id: Number(queueRow.queue_id),
+      customer_id: customerId,
+      added_at: String(queueRow.added_at),
+      customer: { id: String(customer.id), name: String(customer.nombre || ""), account_number: customer.numero_cliente == null ? null : Number(customer.numero_cliente), port: customer.puerto == null ? null : String(customer.puerto) },
+      packages: displayedPackages,
+      counts,
+    },
+    allPickedUp: displayedPackages.length > 0 && displayedPackages.every((item) => item.stage === "PICKED_UP"),
+    completeRead: !shipmentsTruncated,
   };
+}
+
+async function loadDisplayResponse(db: ReturnType<typeof adminClient>) {
+  const firstRows = await getQueueRows(db);
+  const initiallyActive = firstRows.slice(0, MAX_ACTIVE_CUSTOMERS);
+  const loaded = new Map<number, Awaited<ReturnType<typeof loadCustomerDisplay>>>();
+  for (const row of initiallyActive) loaded.set(Number(row.queue_id), await loadCustomerDisplay(db, row));
+
+  // Remove only fully picked-up customers after a complete shipment read; the next FIFO row then fills the slot.
+  for (const row of initiallyActive) {
+    const result = loaded.get(Number(row.queue_id));
+    if (!result?.allPickedUp || !result.completeRead) continue;
+    const { error } = await db.from("crm_customer_display_queue").delete()
+      .eq("queue_id", row.queue_id)
+      .eq("customer_id", row.customer_id);
+    if (error) {
+      if (missingDisplayTable(error)) throw queueSetupError();
+      throw error;
+    }
+  }
+
+  const currentRows = await getQueueRows(db);
+  const currentActive = currentRows.slice(0, MAX_ACTIVE_CUSTOMERS);
+  const customers: CustomerDisplay[] = [];
+  for (const row of currentActive) {
+    let result = loaded.get(Number(row.queue_id));
+    if (!result) {
+      result = await loadCustomerDisplay(db, row);
+      loaded.set(Number(row.queue_id), result);
+    }
+    customers.push(result.display);
+  }
+  return { customers, ...summarizeQueue(currentRows) };
 }
 
 export async function GET(request: Request) {
   try {
     const db = adminClient();
     await requireCrmActor(request, db);
-    return noStoreJson(await loadDisplayPayload(db));
+    if (new URL(request.url).searchParams.get("view") === "queue") return noStoreJson(summarizeQueue(await getQueueRows(db)));
+    return noStoreJson(await loadDisplayResponse(db));
   } catch (error) {
     const status = error instanceof DisplayRouteError ? error.status : 500;
     const message = error instanceof DisplayRouteError ? error.message : "Customer TV display could not be loaded.";
@@ -243,25 +340,42 @@ export async function POST(request: Request) {
     } catch {
       throw new DisplayRouteError("A valid JSON body is required", 400);
     }
+
+    const action = body.action;
+    if (action !== "add" && action !== "remove") throw new DisplayRouteError("Action must be 'add' or 'remove'", 400);
     const value = body.customer_id;
-    const customerId = value == null || value === "" ? null : typeof value === "string" ? value.trim() : "";
-    if (customerId !== null && !UUID_PATTERN.test(customerId)) throw new DisplayRouteError("A valid customer ID is required", 400);
-    if (customerId) {
-      const { data: customer, error } = await db.from("numero_cliente").select("id").eq("id", customerId).maybeSingle();
-      if (error) throw error;
+    const customerId = typeof value === "string" ? value.trim() : "";
+    if (!UUID_PATTERN.test(customerId)) throw new DisplayRouteError("A valid customer ID is required", 400);
+
+    if (action === "add") {
+      const { data: customer, error: customerError } = await db.from("numero_cliente").select("id").eq("id", customerId).maybeSingle();
+      if (customerError) throw customerError;
       if (!customer) throw new DisplayRouteError("Customer not found", 404);
+      const { error } = await db.from("crm_customer_display_queue").upsert({
+        customer_id: customerId,
+        added_by: actor.user.id,
+      }, { onConflict: "customer_id", ignoreDuplicates: true });
+      if (error) {
+        if (missingDisplayTable(error)) throw queueSetupError();
+        throw error;
+      }
+    } else {
+      const { data: queueRow, error: lookupError } = await db.from("crm_customer_display_queue")
+        .select("queue_id, customer_id")
+        .eq("customer_id", customerId)
+        .maybeSingle();
+      if (lookupError) {
+        if (missingDisplayTable(lookupError)) throw queueSetupError();
+        throw lookupError;
+      }
+      if (queueRow) {
+        const { error } = await db.from("crm_customer_display_queue").delete()
+          .eq("queue_id", queueRow.queue_id)
+          .eq("customer_id", customerId);
+        if (error) throw error;
+      }
     }
-    const { data, error } = await db.from("crm_customer_display_state").upsert({
-      id: "active",
-      customer_id: customerId,
-      updated_at: new Date().toISOString(),
-      updated_by: actor.user.id,
-    }, { onConflict: "id" }).select("customer_id, updated_at").single();
-    if (error) {
-      if (missingDisplayTable(error)) throw new DisplayRouteError("The customer TV screen is not configured yet. Apply the local customer-display migration first.", 503);
-      throw error;
-    }
-    return noStoreJson({ customer_id: data.customer_id || null, updated_at: data.updated_at });
+    return noStoreJson(summarizeQueue(await getQueueRows(db)));
   } catch (error) {
     const status = error instanceof DisplayRouteError ? error.status : 500;
     const message = error instanceof DisplayRouteError ? error.message : "Customer TV display could not be updated.";

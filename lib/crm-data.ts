@@ -67,7 +67,15 @@ export function matchesCrmSearch(
   return customerMatch && invoiceMatch;
 }
 
-export function packageNeedsFollowUp(hasIssue: boolean | null | undefined, status: string | null | undefined): boolean {
-  const normalizedStatus = String(status || "").trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-  return Boolean(hasIssue) || normalizedStatus.includes("descargado") || normalizedStatus.includes("unloaded");
+export type CrmFollowUpSummaryInput = {
+  customer_id: string | null;
+  status: string;
+};
+
+export function summarizeOpenCrmFollowUps(tasks: readonly CrmFollowUpSummaryInput[]) {
+  const openTasks = tasks.filter((task) => task.status === "OPEN" || task.status === "IN_PROGRESS");
+  const customerIds = new Set(openTasks
+    .map((task) => task.customer_id)
+    .filter((customerId): customerId is string => typeof customerId === "string" && customerId.length > 0));
+  return { taskCount: openTasks.length, customerIds };
 }

@@ -278,10 +278,7 @@ function CrmWorkspace() {
   }, [loadCustomers, loadShipments, loadInvoices]);
 
   const retryPaymentBalances = () => void loadPaymentBalances(facturas.map((invoice) => invoice.id));
-  const returnToPreviousWorkspace = () => {
-    if (typeof window !== "undefined" && window.history.length > 1) router.back();
-    else router.push("/gestion-almacen");
-  };
+  const returnToPreviousWorkspace = () => router.replace("/gestion-almacen");
 
   return (
     <main style={{ minHeight: "100vh", padding: "1.25rem", background: "#f1f5f9" }}>
@@ -293,7 +290,7 @@ function CrmWorkspace() {
           </div>
           <div style={{ display: "flex", gap: ".5rem", flexWrap: "wrap" }}>
             <span style={{ display: "inline-flex", alignItems: "center", border: "1px solid #bfdbfe", borderRadius: "999px", background: "#eff6ff", color: "#1d4ed8", padding: ".3rem .65rem", fontSize: ".74rem", fontWeight: 800 }}>CRM v{CRM_TAB_VERSION}</span>
-            <button type="button" className="pa-secondary-btn" onClick={returnToPreviousWorkspace}>Back</button>
+            <button type="button" className="pa-secondary-btn" onClick={returnToPreviousWorkspace}>Back to Admin</button>
             <a className="pa-primary-btn" href="/crm/follow-ups" style={{ display: "inline-flex", alignItems: "center", textDecoration: "none" }}>Global follow-up worklist</a>
           </div>
         </header>

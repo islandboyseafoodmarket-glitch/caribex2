@@ -4,8 +4,8 @@ import {
   createCrmSearchTerms,
   hasCrmSearchTerms,
   matchesCrmSearch,
-  packageNeedsFollowUp,
   resolveCrmInvoiceCustomerId,
+  summarizeOpenCrmFollowUps,
 } from "./crm-data.ts";
 
 const customers = [
@@ -78,9 +78,13 @@ test("two valid search fields are combined and customer search includes tracking
   }, terms), false);
 });
 
-test("Follow-ups includes shipment issues and downloaded/unloaded statuses in either language", () => {
-  assert.equal(packageNeedsFollowUp(true, "Received"), true);
-  assert.equal(packageNeedsFollowUp(false, "Paquete descargado"), true);
-  assert.equal(packageNeedsFollowUp(false, "Shipment unloaded"), true);
-  assert.equal(packageNeedsFollowUp(false, "In transit"), false);
+test("Follow-ups counts only open or in-progress CRM task rows", () => {
+  const summary = summarizeOpenCrmFollowUps([
+    { customer_id: "customer-a", status: "OPEN" },
+    { customer_id: "customer-a", status: "IN_PROGRESS" },
+    { customer_id: "customer-b", status: "COMPLETED" },
+    { customer_id: null, status: "CANCELLED" },
+  ]);
+  assert.equal(summary.taskCount, 2);
+  assert.deepEqual(Array.from(summary.customerIds), ["customer-a"]);
 });

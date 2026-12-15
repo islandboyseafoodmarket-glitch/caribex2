@@ -393,6 +393,7 @@ const isReceivedStatus = (status?: string | null) => {
 export default function GestionAlmacen() {
   const router = useRouter();
   const [packages, setPackages] = useState<Package[]>([]);
+  const [language, setLanguage] = useState<"es" | "en">("en");
 
   const [activeStage, setActiveStage] = useState<StageId>("RECIBIDO_FLORIDA");
   const [activeWarehouseTab, setActiveWarehouseTab] = useState<"stages" | "client360" | "labels" | "ferry" | "dispatches">("stages");
@@ -402,7 +403,55 @@ export default function GestionAlmacen() {
   const [client360DateFilter, setClient360DateFilter] = useState("ALL");
   const [selectedClient360Id, setSelectedClient360Id] = useState<string | null>(null);
 
-  const [language, setLanguage] = useState<"es" | "en">("en");
+  const crmReturnStateKey = "caribex-admin-return-from-crm";
+  useEffect(() => {
+    try {
+      const rawState = window.sessionStorage.getItem(crmReturnStateKey);
+      if (!rawState) return;
+      window.sessionStorage.removeItem(crmReturnStateKey);
+      const saved = JSON.parse(rawState) as Record<string, unknown>;
+      if (typeof saved.activeStage === "string" && STAGES.some((stage) => stage.id === saved.activeStage)) {
+        setActiveStage(saved.activeStage as StageId);
+      }
+      const warehouseTabs = ["stages", "client360", "labels", "ferry", "dispatches"] as const;
+      if (typeof saved.activeWarehouseTab === "string" && warehouseTabs.includes(saved.activeWarehouseTab as (typeof warehouseTabs)[number])) {
+        setActiveWarehouseTab(saved.activeWarehouseTab as (typeof warehouseTabs)[number]);
+      }
+      if (typeof saved.client360Search === "string") setClient360Search(saved.client360Search);
+      if (typeof saved.client360StatusFilter === "string") setClient360StatusFilter(saved.client360StatusFilter);
+      if (typeof saved.client360BalanceFilter === "string") setClient360BalanceFilter(saved.client360BalanceFilter);
+      if (typeof saved.client360DateFilter === "string") setClient360DateFilter(saved.client360DateFilter);
+      if (typeof saved.selectedClient360Id === "string" || saved.selectedClient360Id === null) {
+        setSelectedClient360Id(saved.selectedClient360Id as string | null);
+      }
+      if (saved.language === "en" || saved.language === "es") setLanguage(saved.language);
+    } catch {
+      try {
+        window.sessionStorage.removeItem(crmReturnStateKey);
+      } catch {
+        // Ignore unavailable browser storage.
+      }
+    }
+  }, []);
+
+  const openCrm = () => {
+    try {
+      window.sessionStorage.setItem(crmReturnStateKey, JSON.stringify({
+        activeStage,
+        activeWarehouseTab,
+        client360Search,
+        client360StatusFilter,
+        client360BalanceFilter,
+        client360DateFilter,
+        selectedClient360Id,
+        language,
+      }));
+    } catch {
+      // Navigation still works if browser storage is unavailable.
+    }
+    router.push("/crm");
+  };
+
   const isEs = language === "es";
   const [currentUserName, setCurrentUserName] = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -3919,7 +3968,7 @@ const handlePackageCreated = (pkg: Package) => {
             className="ga-workspace-tab"
             data-workspace="crm"
             style={tabColorStyle(NAV_SECTION_COLORS.customers)}
-            onClick={() => router.push("/crm")}
+            onClick={openCrm}
           >
             <ContactRound size={16} />
             <span>CRM</span>

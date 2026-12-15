@@ -129,6 +129,7 @@ function FollowUpWorklist() {
             <p style={{ margin: ".3rem 0 0", color: "#64748b" }}>Open and in-progress CRM tasks, ordered by due date. “Created by” identifies the task creator; tasks do not yet have a separate assignee field.</p>
           </div>
           <div style={{ display: "flex", gap: ".5rem", flexWrap: "wrap" }}>
+            <button type="button" className="pa-secondary-btn" onClick={() => router.replace("/gestion-almacen")}>Back to Admin</button>
             <button type="button" className="pa-secondary-btn" onClick={() => router.push("/crm")}>Customer CRM</button>
             <button type="button" className="pa-secondary-btn" disabled={loading} onClick={() => setRefreshKey((value) => value + 1)}>{loading ? "Refreshing…" : "Refresh"}</button>
           </div>
