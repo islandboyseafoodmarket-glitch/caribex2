@@ -21,21 +21,23 @@ const releaseNotes = [
   "Scanner device metadata, app version, and heartbeat information continue to appear in Admin Scanner Devices.",
   "Android TypeScript checks and the full regression suite passed before the signed release build.",
   "The updater compatibility endpoint ignores legacy cache-busting parameters and redirects to the complete signed CDN URL, so Android receives the APK bytes instead of a 403 response.",
-  "A compatible 1.2.76 rollback APK is available with Android code 1302 and the original Caribex signing certificate.",
+  "Android release 1.2.78 is signed with the existing Caribex certificate and includes the active-stage Refresh and Customer Lookup navigation safeguards.",
+  "A compatible 1.2.77 rollback APK is available with Android code 1304 and the original Caribex signing certificate. Because Android requires monotonically increasing version codes, a later forward release after this rollback must use code 1305 or higher.",
 ]
 
 export async function GET() {
   return NextResponse.json(
     {
       app: "Caribex Warehouse Management",
-      version: "1.2.77",
-      version_code: 1301,
+      version: "1.2.78",
+      version_code: 1303,
       apk_url: "https://www.caribexlogisticsgroup.com/api/mobile-apk",
-      filename: "Caribex-Warehouse-Management-1.2.77-1301-release.apk",
-      apk_sha256: "197e76604c172fdd4c227497d2e51f88ea8371fe562ce9d65ea84f8e2c8ef01d",
+      filename: "Caribex-Warehouse-Management-1.2.78-1303-release.apk",
+      apk_sha256: "2d9f819b9241c660a26220500fe08aedfb4fb972afbb946ad06f874c6210f1d3",
       release_notes: releaseNotes,
       release_history: [
-        { version: "1.2.77", version_code: 1301, apk_url: "https://www.caribexlogisticsgroup.com/api/mobile-apk", apk_sha256: "197e76604c172fdd4c227497d2e51f88ea8371fe562ce9d65ea84f8e2c8ef01d", release_notes: releaseNotes },
+        { version: "1.2.78", version_code: 1303, apk_url: "https://www.caribexlogisticsgroup.com/api/mobile-apk", apk_sha256: "2d9f819b9241c660a26220500fe08aedfb4fb972afbb946ad06f874c6210f1d3", release_notes: releaseNotes },
+        { version: "1.2.77", version_code: 1301, release_notes: ["Previous 1.2.77 production payload before the 1.2.78 navigation release."] },
         { version: "1.2.76", version_code: 1300, apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/ibsojLuDSSaGHOXH.apk", apk_sha256: "0429c3e035cf6c8aa980f661018bb887f533d355fd1ee44eb48c67289c61e508", release_notes: releaseNotes },
         { version: "1.2.75", version_code: 1299, apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/RudwIbUgIMypyfaX.apk", apk_sha256: "5bbf0d703922e627fe38925825dc3ab681033e264e8da7332c994216a2717ab0", release_notes: releaseNotes },
         { version: "1.2.74", version_code: 1298, apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/IWnqkyMkyQrTydfN.apk", apk_sha256: "4f26990f112db6b55978df481d0486d60220f68163151dc054929ff70ce55237", release_notes: releaseNotes },
@@ -89,14 +91,14 @@ export async function GET() {
       rollback_releases: [
         {
           app: "Caribex Warehouse Management",
-          version: "1.2.76",
-          version_code: 1302,
+          version: "1.2.77",
+          version_code: 1304,
           apk_url: "https://www.caribexlogisticsgroup.com/api/mobile-apk?rollback=1",
-          filename: "Caribex-Warehouse-Management-1.2.76-rollback-code-1302.apk",
-          apk_sha256: "332b7481f9fe8b074995880a4bd934eef536303302db258a6381625e8b6c0fc4",
+          filename: "Caribex-Warehouse-Management-1.2.77-rollback-code-1304.apk",
+          apk_sha256: "6f6eb3a7d8919addd7138fe5f8669957169cc1b31cbfda7f60b3e4834f52e927",
           release_notes: [
-          "v1.2.76 is the previous application payload republished with Android code 1302 so phones on 1.2.77/code 1301 can install it as a rollback.",
-          "This rolls back the phone app only, not the server database. A later forward installation must use Android code greater than 1302.",
+          "v1.2.77 is the previous application payload republished with Android code 1304 so phones on 1.2.78/code 1303 can install it as a rollback.",
+          "This rolls back the phone app only, not the server database. A later forward installation must use Android code 1305 or higher.",
           ],
         },
       ],
