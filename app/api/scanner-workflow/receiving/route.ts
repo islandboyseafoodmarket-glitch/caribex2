@@ -4,6 +4,7 @@ import { CHECK_IN_STAGE_QUERY, RECEIVING_STAGE_QUERY } from "@/lib/shipping-rule
 import { calculateWorkflowBilling } from "@/lib/workflow-billing";
 import { getInvoicePricingSettings } from "@/lib/invoice-settings-server";
 import { formatCustomerName } from "@/lib/customer-format";
+import { caribexManualLabelOwnerMatches, caribexManualLabelOwnerMismatchMessage } from "@/lib/caribex-manual-label-owner";
 import { requireScannerPermission, requireScannerActor, scannerPermissionErrorStatus } from "@/lib/scanner-permissions";
 
 function escapeHtml(value: unknown) {
@@ -49,6 +50,9 @@ function errorResponse(error: unknown) {
       error: "This tracking number is already registered and cannot be received a second time.",
       code: "DUPLICATE_TRACKING",
     }, { status: 409 });
+  }
+  if (databaseError.code === "23514" && /This Caribex label is assigned to/i.test(message)) {
+    return NextResponse.json({ error: message, code: "MANUAL_LABEL_CUSTOMER_MISMATCH" }, { status: 409 });
   }
   return NextResponse.json({ error: message }, { status: scannerPermissionErrorStatus(message) });
 }
@@ -101,6 +105,26 @@ function normalizeUspsTracking(tracking: string) {
 
 function isCaribexManualTracking(tracking: string) {
   return /^\d{5}-2026-CARIBEX$/i.test(tracking.trim());
+}
+
+async function getManualLabelCustomerMismatch(supabase: SupabaseClient, tracking: string, customerId: string | null) {
+  if (!isCaribexManualTracking(tracking)) return null;
+
+  const { data: label, error: labelError } = await supabase
+    .from("caribex_manual_labels")
+    .select("account_number, destination_port")
+    .ilike("tracking", tracking)
+    .maybeSingle();
+  if (labelError) throw labelError;
+  if (!label || (label.account_number == null && label.destination_port == null)) return null;
+
+  const { data: customer, error: customerError } = customerId
+    ? await supabase.from("numero_cliente").select("numero_cliente, puerto").eq("id", customerId).maybeSingle()
+    : { data: null, error: null };
+  if (customerError) throw customerError;
+  return caribexManualLabelOwnerMatches(label, customer)
+    ? null
+    : caribexManualLabelOwnerMismatchMessage(label);
 }
 
 function trackingCandidates(tracking: string, carrier = "") {
@@ -357,6 +381,10 @@ export async function POST(request: Request) {
     }
     diagnosticStage = "prepare_shipment_billing";
     const customerId = value("customer_id").trim() || null;
+    const ownerMismatch = await getManualLabelCustomerMismatch(supabase, tracking, customerId);
+    if (ownerMismatch) {
+      return NextResponse.json({ error: ownerMismatch, code: "MANUAL_LABEL_CUSTOMER_MISMATCH" }, { status: 409 });
+    }
     const { data: allowanceCustomer } = customerId
       ? await supabase.from("numero_cliente").select("id, nombre, email, tipo_cuenta, prepaid_rate_per_cubic_foot, prepaid_allowance_cubic_feet, prepaid_used_cubic_feet, prepaid_notice_level").eq("id", customerId).maybeSingle()
       : { data: null };
@@ -440,6 +468,10 @@ export async function PATCH(request: Request) {
     if (!existingPackage) return NextResponse.json({ error: "Package not found" }, { status: 404 });
     if (actor.role !== "admin" && String(existingPackage.numero_cliente_id || "") !== String(customerId || "")) {
       return NextResponse.json({ error: "Staff cannot reassign a shipment to a different customer." }, { status: 403 });
+    }
+    const ownerMismatch = await getManualLabelCustomerMismatch(supabase, updateTracking, customerId);
+    if (ownerMismatch) {
+      return NextResponse.json({ error: ownerMismatch, code: "MANUAL_LABEL_CUSTOMER_MISMATCH" }, { status: 409 });
     }
     const existingMatches = await findTrackingMatches(supabase, update.tracking, carrier, id);
     if (existingMatches.length) {
