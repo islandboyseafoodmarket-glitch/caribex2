@@ -1,1 +1,1 @@
-export const CLIENT360_TAB_VERSION = "1.0.6";
+export const CLIENT360_TAB_VERSION = "1.0.7";

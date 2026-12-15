@@ -30,6 +30,7 @@ import { FERRY_PORT_LABELS, FERRY_PORT_ORDER } from "../../lib/shipping-rules";
 import { isInvoiceOnlyShipment } from "../../lib/shipment-eligibility";
 import { CARIBEX_LABEL_TAB_VERSION } from "../../lib/caribex-label-version";
 import { CLIENT360_TAB_VERSION } from "../../lib/client360-version";
+import { CRM_TAB_VERSION } from "../../lib/crm-version";
 import { SHIPMENTS_TAB_VERSION } from "../../lib/shipments-version";
 import { RECENT_ADMIN_UPDATES } from "../../lib/admin-updates";
 import ShipmentDetailsModal from "../../components/ShipmentDetailsModal";
@@ -193,10 +194,10 @@ const WEB_TAB_VERSIONS: Record<string, string> = {
   expenses: "1.0.4",
   ferry: "1.0.10",
   dispatches: "1.0.7",
-  facturas: "1.0.6",
+  facturas: "1.0.7",
   track: "1.0.3",
 	  client360: CLIENT360_TAB_VERSION,
-	  crm: "1.0.0",
+	  crm: CRM_TAB_VERSION,
 	  incidencias: "1.0.3",
 	  clientes: "1.0.4",
 	  prepaid: "1.0.4",
@@ -261,6 +262,17 @@ const TRACK_STAGE_STYLES: Record<string, { color: string; background: string; bo
 
 const App = () => {
   const router = useRouter();
+  const [isAdmin, setIsAdmin] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      const { data: authData, error: authError } = await supabase.auth.getUser();
+      if (authError || !authData.user) return;
+      const { data: admin, error } = await supabase.from("administradores").select("id").eq("id", authData.user.id).maybeSingle();
+      if (active && !error) setIsAdmin(Boolean(admin));
+    })();
+    return () => { active = false; };
+  }, []);
   const [activeTab, setActiveTab] = useState<
     'personal' | 'clientes' | 'prepaid' | 'client360' | 'crm' | 'pedidos' | 'track' | 'incidencias' | 'facturas' | 'finanzas' | 'expenses' | 'leads' | 'portal' | 'ferry' | 'dispatches' | 'containers' | 'labels' | 'reports' | 'activityLogs' | 'updates' | 'scannerDevices' | 'operationsOverview' | 'invoiceSettings'
   >('pedidos');
@@ -319,10 +331,12 @@ const App = () => {
     descargado?: string | null;
     entregado_por?: string | null;
     hora_fecha?: string | null;
+    fecha_transito?: string | null;
     fecha_descargado?: string | null;
     hora_descargado?: string | null;
     fecha_entregado?: string | null;
     hora_entregado?: string | null;
+    invoice_number?: string | null;
     // Campos de Check In / dimensiones y problemas
     alto?: number | null;
     ancho?: number | null;
@@ -1645,7 +1659,7 @@ const App = () => {
     const { data, error } = await supabase
       .from("paquetes_registro")
       .select(
-        "id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, notas_imagenes, estado, invoice_status, issue_status, cubic_feet, prepaid_review_required, prepaid_review_status, numero_cliente:numero_cliente_id (id, numero_cliente, nombre, email, telefono), numero_cliente_id, registro, descargado, entregado_por, hora_fecha, fecha_descargado, hora_descargado, fecha_entregado, hora_entregado",
+        "id, tracking, invoice_number, nombre_paqueteria, tipo_paquete, contenido, notas, notas_imagenes, estado, invoice_status, issue_status, cubic_feet, prepaid_review_required, prepaid_review_status, numero_cliente:numero_cliente_id (id, numero_cliente, nombre, email, telefono), numero_cliente_id, registro, descargado, entregado_por, hora_fecha, fecha_transito, fecha_descargado, hora_descargado, fecha_entregado, hora_entregado",
       )
       .order("creado_en", { ascending: false });
 
@@ -1663,7 +1677,7 @@ const App = () => {
         ? await Promise.all([
             supabase.from("contenedor_paquetes").select("paquete_id, contenedor_id").in("paquete_id", packageIds),
             supabase.from("contenedores").select("id, codigo"),
-            supabase.from("paquetes_checkin").select("paquete_id, parent_box_id, consolidacion, problema, problema_notas, creado_en").in("paquete_id", packageIds).order("creado_en", { ascending: false }),
+            supabase.from("paquetes_checkin").select("paquete_id, parent_box_id, consolidacion, problema, problema_notas, creado_en, largo, ancho, alto").in("paquete_id", packageIds).order("creado_en", { ascending: false }),
           ])
         : [{ data: [] }, { data: [] }, { data: [] }];
       const containerById = new Map((containers || []).map((container: any) => [String(container.id), String(container.codigo || container.id)]));
@@ -1674,7 +1688,7 @@ const App = () => {
         labelsByPackage.set(String(link.paquete_id), labels);
       });
       const insideBoxIds = new Set((checkins || []).filter((row: any) => row.parent_box_id).map((row: any) => String(row.paquete_id)));
-      const checkinByPackage = new Map<string, { problema?: boolean | null; problema_notas?: string | null }>();
+      const checkinByPackage = new Map<string, { problema?: boolean | null; problema_notas?: string | null; creado_en?: string | null; largo?: number | null; ancho?: number | null; alto?: number | null }>();
       (checkins || []).forEach((row: any) => {
         const packageId = String(row.paquete_id);
         if (!checkinByPackage.has(packageId)) checkinByPackage.set(packageId, row);
@@ -1699,9 +1713,6 @@ const App = () => {
         problema_notas: checkinByPackage.get(String(row.id))?.problema_notas || null,
         issue_status: row.issue_status || null,
         cubic_feet: row.cubic_feet ?? null,
-        alto: row.alto ?? null,
-        ancho: row.ancho ?? null,
-        largo: row.largo ?? null,
         peso: row.peso ?? null,
         prepaid_review_required: Boolean(row.prepaid_review_required),
         prepaid_review_status: row.prepaid_review_status || null,
@@ -1710,10 +1721,16 @@ const App = () => {
         descargado: row.descargado || null,
         entregado_por: row.entregado_por || null,
         hora_fecha: row.hora_fecha || null,
+        fecha_transito: row.fecha_transito || null,
         fecha_descargado: row.fecha_descargado || null,
         hora_descargado: row.hora_descargado || null,
         fecha_entregado: row.fecha_entregado || null,
         hora_entregado: row.hora_entregado || null,
+        checkin_created_at: checkinByPackage.get(String(row.id))?.creado_en || null,
+        largo: checkinByPackage.get(String(row.id))?.largo ?? null,
+        ancho: checkinByPackage.get(String(row.id))?.ancho ?? null,
+        alto: checkinByPackage.get(String(row.id))?.alto ?? null,
+        invoice_number: row.invoice_number || null,
         insideBox: insideBoxIds.has(String(row.id)),
         containerLabels: labelsByPackage.get(String(row.id)) || [],
       }));
@@ -3293,7 +3310,7 @@ const App = () => {
         {adminNotice && <div style={{ margin: '0.75rem 0', padding: '0.75rem 1rem', borderRadius: '0.75rem', background: '#dcfce7', border: '1px solid #86efac', color: '#166534', display: 'flex', justifyContent: 'space-between' }}><span>{adminNotice}</span><button type="button" onClick={() => setAdminNotice(null)} style={{ border: 0, background: 'transparent', color: 'inherit', cursor: 'pointer', fontWeight: 700 }}>Dismiss</button></div>}
         {customerLoadError && <div role="alert" style={{ margin: '0.75rem 0', padding: '0.75rem 1rem', borderRadius: '0.75rem', background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b' }}>Customers could not be loaded: {customerLoadError}</div>}
 
-        {activeTab === 'crm' && <CrmAdmin clientes={clientes} pedidos={pedidos} facturas={facturas} clientesReady={clientesLoaded} clientesError={customerLoadError} onRetryClientes={() => { void cargarClientes(); }} pedidosReady={pedidosLoaded} pedidosError={pedidosLoadError} onRetryPedidos={() => { void cargarPedidos(); }} paymentBalances={paymentBalances} paymentBalancesReady={paymentsReady} paymentBalancesError={paymentsError} invoiceDataReady={facturasLoaded} invoiceDataError={facturasLoadError} onRetryPayments={() => setPaymentReload((current) => current + 1)} onRetryInvoices={() => { void cargarFacturas(); }} onOpenShipmentDetails={abrirDetallePedido} onOpenInvoice={(invoiceId) => { const invoice = facturas.find((item) => item.id === invoiceId); if (invoice) void openActualInvoice(invoice); }} onCustomerUpdated={(customerId, contact) => setClientes((previous) => previous.map((customer) => customer.id === customerId ? { ...customer, ...contact } : customer))} />}
+        {activeTab === 'crm' && <CrmAdmin clientes={clientes} pedidos={pedidos} facturas={facturas} clientesReady={clientesLoaded} clientesError={customerLoadError} onRetryClientes={() => { void cargarClientes(); }} pedidosReady={pedidosLoaded} pedidosError={pedidosLoadError} onRetryPedidos={() => { void cargarPedidos(); }} paymentBalances={paymentBalances} paymentBalancesReady={paymentsReady} paymentBalancesError={paymentsError} invoiceDataReady={facturasLoaded} invoiceDataError={facturasLoadError} onRetryPayments={() => setPaymentReload((current) => current + 1)} onRetryInvoices={() => { void cargarFacturas(); }} onOpenShipmentDetails={abrirDetallePedido} isAdmin={isAdmin} onCustomerUpdated={(customerId, contact) => setClientes((previous) => previous.map((customer) => customer.id === customerId ? { ...customer, ...contact } : customer))} />}
 
         {activeTab === 'client360' && <Client360Admin clientes={clientes} pedidos={pedidos} facturas={facturas} paymentBalances={paymentBalances} latestPortalLogins={latestPortalLogins} onOpenShipmentDetails={abrirDetallePedido} />}
 

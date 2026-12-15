@@ -66,3 +66,8 @@ export function matchesCrmSearch(
 
   return customerMatch && invoiceMatch;
 }
+
+export function packageNeedsFollowUp(hasIssue: boolean | null | undefined, status: string | null | undefined): boolean {
+  const normalizedStatus = String(status || "").trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  return Boolean(hasIssue) || normalizedStatus.includes("descargado") || normalizedStatus.includes("unloaded");
+}

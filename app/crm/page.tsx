@@ -6,6 +6,7 @@ import CrmAdmin from "../login/CrmAdmin";
 import type { PaymentBalance } from "../login/PaymentsAdmin";
 import CrmAccessGuard from "./CrmAccessGuard";
 import { supabase } from "../../lib/supabaseClient";
+import { CRM_TAB_VERSION } from "../../lib/crm-version";
 import { isInvoiceOnlyShipment } from "../../lib/shipment-eligibility";
 
 type Customer = {
@@ -31,6 +32,19 @@ type Shipment = {
   contenido: string | null;
   numero_cliente_id: string | null;
   hora_fecha: string | null;
+  registro?: string | null;
+  fecha_transito?: string | null;
+  fecha_descargado?: string | null;
+  hora_descargado?: string | null;
+  fecha_entregado?: string | null;
+  hora_entregado?: string | null;
+  checkin_created_at?: string | null;
+  largo?: number | null;
+  ancho?: number | null;
+  alto?: number | null;
+  invoice_number?: string | null;
+  notas?: string | null;
+  containerLabels?: string[];
   problema: boolean;
   problema_notas: string | null;
 };
@@ -44,11 +58,20 @@ type Invoice = {
   clienteNombre: string | null;
   clienteEmail: string | null;
   carrier: string | null;
+  tipo_paquete?: string | null;
+  contenido?: string | null;
+  subtotal?: number | null;
+  tax?: number | null;
   total: number | null;
   invoice_status: string | null;
   approval_status: string | null;
   creado_en: string | null;
   invoice_sent_at: string | null;
+  payment_method?: string | null;
+  payment_reference?: string | null;
+  payment_notes?: string | null;
+  payment_date?: string | null;
+  customer_invoice_note?: string | null;
 };
 
 function CrmWorkspace() {
@@ -65,6 +88,18 @@ function CrmWorkspace() {
   const [paymentBalances, setPaymentBalances] = useState<Record<string, PaymentBalance>>({});
   const [paymentBalancesReady, setPaymentBalancesReady] = useState(false);
   const [paymentBalancesError, setPaymentBalancesError] = useState<string | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      const { data: authData, error: authError } = await supabase.auth.getUser();
+      if (authError || !authData.user) return;
+      const { data: admin, error } = await supabase.from("administradores").select("id").eq("id", authData.user.id).maybeSingle();
+      if (active && !error) setIsAdmin(Boolean(admin));
+    })();
+    return () => { active = false; };
+  }, []);
 
   const loadCustomers = useCallback(async () => {
     setClientesReady(false);
@@ -99,19 +134,35 @@ function CrmWorkspace() {
     try {
       const { data, error } = await supabase
         .from("paquetes_registro")
-        .select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, estado, issue_status, numero_cliente_id, hora_fecha, numero_cliente:numero_cliente_id (id, numero_cliente, nombre)")
+        .select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, estado, issue_status, numero_cliente_id, hora_fecha, registro, fecha_transito, fecha_descargado, hora_descargado, fecha_entregado, hora_entregado, invoice_number, numero_cliente:numero_cliente_id (id, numero_cliente, nombre)")
         .order("creado_en", { ascending: false });
       if (error) throw error;
       const rows = ((data || []) as any[]).filter((row) => !isInvoiceOnlyShipment(row));
       const packageIds = rows.map((row) => String(row.id)).filter(Boolean);
       const checkinResult = packageIds.length
-        ? await supabase.from("paquetes_checkin").select("paquete_id, problema, problema_notas, creado_en").in("paquete_id", packageIds).order("creado_en", { ascending: false })
+        ? await supabase.from("paquetes_checkin").select("paquete_id, problema, problema_notas, creado_en, largo, ancho, alto").in("paquete_id", packageIds).order("creado_en", { ascending: false }).limit(10000)
         : { data: [], error: null };
       if (checkinResult.error) throw checkinResult.error;
-      const checkinByPackage = new Map<string, { problema?: boolean | null; problema_notas?: string | null }>();
+      const checkinByPackage = new Map<string, { problema?: boolean | null; problema_notas?: string | null; creado_en?: string | null; largo?: number | null; ancho?: number | null; alto?: number | null }>();
       (checkinResult.data || []).forEach((row: any) => {
         const id = String(row.paquete_id);
         if (!checkinByPackage.has(id)) checkinByPackage.set(id, row);
+      });
+      const containerLinkResult = packageIds.length
+        ? await supabase.from("contenedor_paquetes").select("paquete_id, contenedor_id").in("paquete_id", packageIds).limit(10000)
+        : { data: [], error: null };
+      if (containerLinkResult.error) throw containerLinkResult.error;
+      const containerIds = Array.from(new Set((containerLinkResult.data || []).map((row: any) => String(row.contenedor_id)).filter(Boolean)));
+      const containerResult = containerIds.length
+        ? await supabase.from("contenedores").select("id, codigo").in("id", containerIds).limit(10000)
+        : { data: [], error: null };
+      if (containerResult.error) throw containerResult.error;
+      const containerById = new Map((containerResult.data || []).map((row: any) => [String(row.id), String(row.codigo || row.id)]));
+      const containersByPackage = new Map<string, string[]>();
+      (containerLinkResult.data || []).forEach((row: any) => {
+        const packageId = String(row.paquete_id);
+        const label = containerById.get(String(row.contenedor_id));
+        if (label) containersByPackage.set(packageId, [...(containersByPackage.get(packageId) || []), label]);
       });
       setPedidos(rows.map((row) => ({
         id: String(row.id),
@@ -122,8 +173,21 @@ function CrmWorkspace() {
         carrier: row.nombre_paqueteria ?? null,
         tipo_paquete: row.tipo_paquete ?? null,
         contenido: row.contenido ?? null,
+        notas: row.notas ?? null,
         numero_cliente_id: row.numero_cliente_id ?? row.numero_cliente?.id ?? null,
         hora_fecha: row.hora_fecha ?? null,
+        registro: row.registro ?? null,
+        fecha_transito: row.fecha_transito ?? null,
+        fecha_descargado: row.fecha_descargado ?? null,
+        hora_descargado: row.hora_descargado ?? null,
+        fecha_entregado: row.fecha_entregado ?? null,
+        hora_entregado: row.hora_entregado ?? null,
+        checkin_created_at: checkinByPackage.get(String(row.id))?.creado_en ?? null,
+        largo: checkinByPackage.get(String(row.id))?.largo ?? null,
+        ancho: checkinByPackage.get(String(row.id))?.ancho ?? null,
+        alto: checkinByPackage.get(String(row.id))?.alto ?? null,
+        invoice_number: row.invoice_number ?? null,
+        containerLabels: containersByPackage.get(String(row.id)) || [],
         problema: Boolean(checkinByPackage.get(String(row.id))?.problema),
         problema_notas: checkinByPackage.get(String(row.id))?.problema_notas ?? null,
       })));
@@ -170,7 +234,7 @@ function CrmWorkspace() {
     try {
       const { data, error } = await supabase
         .from("paquetes_registro")
-        .select("id, tracking, invoice_number, nombre_paqueteria, billing_total, approval_status, invoice_status, invoice_sent_at, creado_en, numero_cliente_id, numero_cliente:numero_cliente_id (id, numero_cliente, nombre, email)")
+        .select("id, tracking, invoice_number, nombre_paqueteria, tipo_paquete, contenido, billing_subtotal, billing_tax, billing_total, approval_status, invoice_status, invoice_sent_at, payment_method, payment_reference, payment_notes, payment_date, customer_invoice_note, creado_en, numero_cliente_id, numero_cliente:numero_cliente_id (id, numero_cliente, nombre, email)")
         .or("estado.ilike.%descargado%,estado.ilike.%entregado%")
         .order("creado_en", { ascending: false });
       if (error) throw error;
@@ -183,11 +247,20 @@ function CrmWorkspace() {
         clienteNombre: row.numero_cliente?.nombre ?? null,
         clienteEmail: row.numero_cliente?.email ?? null,
         carrier: row.nombre_paqueteria ?? null,
+        tipo_paquete: row.tipo_paquete ?? null,
+        contenido: row.contenido ?? null,
+        subtotal: row.billing_subtotal == null || !Number.isFinite(Number(row.billing_subtotal)) ? null : Number(row.billing_subtotal),
+        tax: row.billing_tax == null || !Number.isFinite(Number(row.billing_tax)) ? null : Number(row.billing_tax),
         total: row.billing_total == null || !Number.isFinite(Number(row.billing_total)) ? null : Number(row.billing_total),
         invoice_status: row.invoice_status ?? null,
         approval_status: row.approval_status ?? null,
         creado_en: row.creado_en ?? null,
         invoice_sent_at: row.invoice_sent_at ?? null,
+        payment_method: row.payment_method ?? null,
+        payment_reference: row.payment_reference ?? null,
+        payment_notes: row.payment_notes ?? null,
+        payment_date: row.payment_date ?? null,
+        customer_invoice_note: row.customer_invoice_note ?? null,
       }));
       setFacturas(mapped);
       await loadPaymentBalances(mapped.map((invoice) => invoice.id));
@@ -219,6 +292,7 @@ function CrmWorkspace() {
             <p style={{ margin: ".3rem 0 0", color: "#64748b" }}>Search customers, review history, manage follow-ups, and update contact details.</p>
           </div>
           <div style={{ display: "flex", gap: ".5rem", flexWrap: "wrap" }}>
+            <span style={{ display: "inline-flex", alignItems: "center", border: "1px solid #bfdbfe", borderRadius: "999px", background: "#eff6ff", color: "#1d4ed8", padding: ".3rem .65rem", fontSize: ".74rem", fontWeight: 800 }}>CRM v{CRM_TAB_VERSION}</span>
             <button type="button" className="pa-secondary-btn" onClick={returnToPreviousWorkspace}>Back</button>
             <a className="pa-primary-btn" href="/crm/follow-ups" style={{ display: "inline-flex", alignItems: "center", textDecoration: "none" }}>Global follow-up worklist</a>
           </div>
@@ -240,6 +314,7 @@ function CrmWorkspace() {
           invoiceDataError={invoiceDataError}
           onRetryPayments={retryPaymentBalances}
           onRetryInvoices={() => void loadInvoices()}
+          isAdmin={isAdmin}
           onCustomerUpdated={(customerId, contact) => setClientes((current) => current.map((customer) => customer.id === customerId ? { ...customer, ...contact } : customer))}
         />
       </div>

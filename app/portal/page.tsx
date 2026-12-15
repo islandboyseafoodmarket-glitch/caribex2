@@ -125,6 +125,9 @@ export default function CustomerPortalPage() {
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [lookupResult, setLookupResult] = useState<LookupResult | null>(null);
   const [selectedReceipt, setSelectedReceipt] = useState<PortalInvoice | null>(null);
+  const [selectedPortalInvoice, setSelectedPortalInvoice] = useState<PortalInvoice | null>(null);
+  const [invoiceViewLoading, setInvoiceViewLoading] = useState(false);
+  const [invoiceViewNotice, setInvoiceViewNotice] = useState<string | null>(null);
   const [receiptDownloadId, setReceiptDownloadId] = useState<string | null>(null);
   const [receiptError, setReceiptError] = useState<string | null>(null);
   const [prepaidReportLoading, setPrepaidReportLoading] = useState(false);
@@ -253,6 +256,34 @@ export default function CustomerPortalPage() {
   const signOut = async () => {
     await supabase.auth.signOut();
     window.location.href = "/portal/login";
+  };
+
+  const openCustomerInvoice = async (invoice: PortalInvoice) => {
+    setSelectedPortalInvoice(invoice);
+    setInvoiceViewLoading(true);
+    setInvoiceViewNotice(null);
+    try {
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (sessionError || !token) throw new Error("Your customer portal session has expired. Sign in again.");
+      const response = await fetch("/api/customer-portal/invoice-view", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ invoice_id: invoice.id }),
+        cache: "no-store",
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || "The invoice view could not be recorded.");
+      setInvoiceViewNotice(payload.tracking_enabled
+        ? (language === "es" ? "Esta factura se abrió desde su portal de cliente." : "This invoice was opened from your customer portal.")
+        : (language === "es" ? "La factura está abierta; el registro de visualización no está disponible todavía." : "The invoice is open; view tracking is not available yet."));
+    } catch (cause) {
+      setInvoiceViewNotice(cause instanceof Error
+        ? (language === "es" ? `La factura está abierta, pero no se pudo confirmar la visualización: ${cause.message}` : `The invoice is open, but its view could not be confirmed: ${cause.message}`)
+        : (language === "es" ? "La factura está abierta, pero no se pudo confirmar la visualización." : "The invoice is open, but its view could not be confirmed."));
+    } finally {
+      setInvoiceViewLoading(false);
+    }
   };
 
   const groups = useMemo(() => {
@@ -491,7 +522,7 @@ export default function CustomerPortalPage() {
         <span>{invoice.nombre_paqueteria || t.carrierPending} · {invoice.tipo_paquete || t.shipment}</span>
         <small>{invoice.tracking ? `${invoice.tracking} · ` : ""}{t.invoiceStatus}: {invoiceStatusLabel(invoice)}</small>
       </div>
-      <div className="portal-invoice-total"><strong>{formatMoney(invoice.billing_total)}</strong><span>{t.subtotal} {formatMoney(invoice.billing_subtotal)} · {t.tax} {formatMoney(invoice.billing_tax)}</span></div>
+      <div className="portal-invoice-total"><strong>{formatMoney(invoice.billing_total)}</strong><span>{t.subtotal} {formatMoney(invoice.billing_subtotal)} · {t.tax} {formatMoney(invoice.billing_tax)}</span><button type="button" className="portal-secondary-button portal-invoice-view-button" onClick={() => void openCustomerInvoice(invoice)}>{language === "es" ? "Ver factura" : "View invoice"}</button></div>
     </div>
   );
 
@@ -632,6 +663,8 @@ export default function CustomerPortalPage() {
         {data.packages.length ? <table className="portal-print-table"><thead><tr><th>{t.trackingNumber}</th><th>{t.carrierPending}</th><th>{t.shipment}</th><th>{t.status}</th><th>{t.received}</th></tr></thead><tbody>{data.packages.map((item) => <tr key={item.id}><td>{item.tracking || "—"}</td><td>{item.nombre_paqueteria || t.carrierPending}</td><td>{item.tipo_paquete || item.contenido || t.shipment}</td><td>{packageStatusLabel(item.estado)}</td><td>{dateLabel(item.hora_fecha, true)}</td></tr>)}</tbody></table> : <p>{t.noShipments}</p>}
         <p className="portal-print-footnote">{t.reportFootnote}</p>
       </section>
+
+      {selectedPortalInvoice && <div className="portal-invoice-detail-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedPortalInvoice(null); }}><section className="portal-card portal-invoice-detail" role="dialog" aria-modal="true" aria-label={language === "es" ? "Detalles de factura" : "Invoice details"}><header><div><p>{language === "es" ? "FACTURA" : "INVOICE"}</p><h2>{selectedPortalInvoice.invoice_number || selectedPortalInvoice.tracking || t.invoiceNumber}</h2></div><button type="button" className="portal-secondary-button" onClick={() => setSelectedPortalInvoice(null)} aria-label={language === "es" ? "Cerrar" : "Close"}>×</button></header>{invoiceViewLoading ? <p className="portal-invoice-view-status" role="status">{language === "es" ? "Abriendo factura…" : "Opening invoice…"}</p> : invoiceViewNotice && <p className="portal-invoice-view-status" role="status">{invoiceViewNotice}</p>}<dl><div><dt>{t.accountName}</dt><dd>{data?.client.nombre || "—"}</dd></div><div><dt>{language === "es" ? "Número de cuenta" : "Account number"}</dt><dd>#{data?.client.numero_cliente ?? "—"}</dd></div><div><dt>{t.trackingNumber}</dt><dd>{selectedPortalInvoice.tracking || "—"}</dd></div><div><dt>{language === "es" ? "Transportista" : "Carrier"}</dt><dd>{selectedPortalInvoice.nombre_paqueteria || t.carrierPending}</dd></div><div><dt>{language === "es" ? "Tipo de paquete" : "Package type"}</dt><dd>{selectedPortalInvoice.tipo_paquete || selectedPortalInvoice.contenido || t.shipment}</dd></div><div><dt>{t.invoiceStatus}</dt><dd>{invoiceStatusLabel(selectedPortalInvoice)}</dd></div><div><dt>{language === "es" ? "Subtotal" : "Subtotal"}</dt><dd>{formatMoney(selectedPortalInvoice.billing_subtotal)}</dd></div><div><dt>{t.tax}</dt><dd>{formatMoney(selectedPortalInvoice.billing_tax)}</dd></div><div className="is-total"><dt>{language === "es" ? "Total" : "Total due"}</dt><dd>{formatMoney(selectedPortalInvoice.billing_total)}</dd></div>{selectedPortalInvoice.payment_method && <div><dt>{t.paymentMethod}</dt><dd>{selectedPortalInvoice.payment_method}</dd></div>}{selectedPortalInvoice.payment_date && <div><dt>{t.paymentDate}</dt><dd>{dateLabel(selectedPortalInvoice.payment_date, true)}</dd></div>}</dl><button type="button" className="portal-button" onClick={() => setSelectedPortalInvoice(null)}>{language === "es" ? "Cerrar factura" : "Close invoice"}</button></section></div>}
     </main>
   );
 }

@@ -4,6 +4,7 @@ import {
   createCrmSearchTerms,
   hasCrmSearchTerms,
   matchesCrmSearch,
+  packageNeedsFollowUp,
   resolveCrmInvoiceCustomerId,
 } from "./crm-data.ts";
 
@@ -75,4 +76,11 @@ test("two valid search fields are combined and customer search includes tracking
     trackingNumbers: ["ZX-7701"],
     invoiceNumbers: ["INV-2026-014"],
   }, terms), false);
+});
+
+test("Follow-ups includes shipment issues and downloaded/unloaded statuses in either language", () => {
+  assert.equal(packageNeedsFollowUp(true, "Received"), true);
+  assert.equal(packageNeedsFollowUp(false, "Paquete descargado"), true);
+  assert.equal(packageNeedsFollowUp(false, "Shipment unloaded"), true);
+  assert.equal(packageNeedsFollowUp(false, "In transit"), false);
 });

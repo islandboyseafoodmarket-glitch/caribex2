@@ -10,6 +10,7 @@ import {
   FileText,
   Mail,
   MapPin,
+  Monitor,
   MessageCircle,
   PackageOpen,
   Pencil,
@@ -17,12 +18,18 @@ import {
   Plus,
   Save,
   Search,
+  Send,
+  Trash2,
   UserRound,
   WalletCards,
 } from "lucide-react";
 import { formatPortName } from "../../lib/port-format";
 import { formatStaffDateTime } from "../../lib/staff-date-format";
-import { createCrmSearchTerms, hasCrmSearchTerms, matchesCrmSearch, resolveCrmInvoiceCustomerId } from "../../lib/crm-data";
+import { createCrmSearchTerms, hasCrmSearchTerms, matchesCrmSearch, packageNeedsFollowUp, resolveCrmInvoiceCustomerId } from "../../lib/crm-data";
+import InvoicePreview, { type InvoicePreviewProps } from "../../components/InvoicePreview";
+import PaymentLedgerDialog from "../../components/PaymentLedgerDialog";
+import CustomerScreenToggle from "../../components/CustomerScreenToggle";
+import { reauthenticateCurrentUser } from "../../lib/admin-reauth";
 import { supabase } from "../../lib/supabaseClient";
 import type { PaymentBalance } from "./PaymentsAdmin";
 
@@ -56,6 +63,18 @@ type Shipment = {
   contenido?: string | null;
   numero_cliente_id?: string | null;
   hora_fecha?: string | null;
+  registro?: string | null;
+  fecha_transito?: string | null;
+  fecha_descargado?: string | null;
+  hora_descargado?: string | null;
+  fecha_entregado?: string | null;
+  hora_entregado?: string | null;
+  checkin_created_at?: string | null;
+  largo?: number | string | null;
+  ancho?: number | string | null;
+  alto?: number | string | null;
+  invoice_number?: string | null;
+  notas?: string | null;
   problema?: boolean | null;
   problema_notas?: string | null;
   containerLabels?: string[];
@@ -70,11 +89,21 @@ type Invoice = {
   clienteNombre: string | null;
   clienteEmail: string | null;
   carrier: string | null;
+  tipo_paquete?: string | null;
+  contenido?: string | null;
+  subtotal?: number | null;
+  tax?: number | null;
   total: number | null;
   invoice_status: string | null;
   approval_status: string | null;
   creado_en: string | null;
   invoice_sent_at?: string | null;
+  payment_method?: string | null;
+  payment_notes?: string | null;
+  payment_reference?: string | null;
+  payment_date?: string | null;
+  customer_invoice_note?: string | null;
+  late_fee_applied?: boolean;
 };
 
 type CrmTab = "invoices" | "packages" | "payments" | "contact" | "notes" | "message";
@@ -187,6 +216,76 @@ function statusLabel(value: string | null | undefined) {
   return String(value || "Pending").replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
+type CrmPackageStage = "FLORIDA" | "WAITING_CONTAINER" | "ON_CONTAINER" | "ROATAN_PICKUP" | "PICKED_UP" | "OTHER";
+
+function normalizedShipmentStatus(value: string | null | undefined) {
+  return String(value || "").trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+function crmPackageStage(shipment: Shipment): CrmPackageStage {
+  const status = normalizedShipmentStatus(shipment.estado);
+  if (status.includes("entregado") || status.includes("recogido") || status.includes("picked up") || status.includes("picked")) return "PICKED_UP";
+  if (status.includes("descargado") || status.includes("unloaded") || status === "ready for pickup") return "ROATAN_PICKUP";
+  const hasContainer = Boolean(shipment.containerLabels?.some((label) => String(label).trim()));
+  if (status.includes("transito") || status.includes("transit") || status.includes("en container") || hasContainer) return "ON_CONTAINER";
+  if (status.includes("registrado") || status.includes("registro") || status.includes("check in") || status.includes("check-in") || status.includes("checkin") || status.includes("checked in")) return "WAITING_CONTAINER";
+  if (!status || status.includes("recibido") || status.includes("received")) return "FLORIDA";
+  return "OTHER";
+}
+
+function packageStageLabel(stage: CrmPackageStage) {
+  if (stage === "FLORIDA") return "Received in Florida";
+  if (stage === "WAITING_CONTAINER") return "Checked in · waiting for container";
+  if (stage === "ON_CONTAINER") return "On container";
+  if (stage === "ROATAN_PICKUP") return "Roatán · waiting for pickup";
+  if (stage === "PICKED_UP") return "Picked up";
+  return "Status not classified";
+}
+
+function parseShipmentScan(value: string | null | undefined, dateValue?: string | null) {
+  const raw = String(value || "").trim();
+  if (!raw) return null;
+  const time = raw.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?$/i);
+  const date = String(dateValue || "").match(/^(\d{4}-\d{2}-\d{2})/)?.[1];
+  if (time && date) {
+    let hours = Number(time[1]);
+    const meridiem = time[4]?.toUpperCase();
+    if (meridiem === "PM" && hours < 12) hours += 12;
+    if (meridiem === "AM" && hours === 12) hours = 0;
+    const combined = new Date(`${date}T${String(hours).padStart(2, "0")}:${time[2]}:${time[3] || "00"}-06:00`);
+    return Number.isFinite(combined.getTime()) ? combined.toISOString() : null;
+  }
+  const parsed = new Date(raw);
+  return Number.isFinite(parsed.getTime()) ? parsed.toISOString() : null;
+}
+
+function latestShipmentScan(shipment: Shipment) {
+  const candidates = [
+    parseShipmentScan(shipment.hora_entregado, shipment.fecha_entregado),
+    parseShipmentScan(shipment.fecha_entregado),
+    parseShipmentScan(shipment.hora_descargado, shipment.fecha_descargado),
+    parseShipmentScan(shipment.fecha_descargado),
+    parseShipmentScan(shipment.fecha_transito),
+    parseShipmentScan(shipment.checkin_created_at),
+    parseShipmentScan(shipment.hora_fecha),
+    parseShipmentScan(shipment.registro),
+  ]
+    .filter((value): value is string => Boolean(value))
+    .map((value) => ({ value, time: new Date(value).getTime() }))
+    .filter((item) => Number.isFinite(item.time))
+    .sort((left, right) => right.time - left.time);
+  return candidates[0]?.value || null;
+}
+
+function packageKind(shipment: Shipment) {
+  return /\b(box|caja)\b/i.test(String(shipment.tipo_paquete || "")) ? "Box" : "Package";
+}
+
+function packageDimensions(shipment: Shipment) {
+  const dimensions = [shipment.largo, shipment.ancho, shipment.alto].map(Number);
+  return dimensions.every((value) => Number.isFinite(value) && value > 0) ? dimensions.join(" × ") : "—";
+}
+
 function detailsObject(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
@@ -209,8 +308,8 @@ export default function CrmAdmin({
   onRetryPayments,
   onRetryInvoices,
   onOpenShipmentDetails,
-  onOpenInvoice,
   onCustomerUpdated,
+  isAdmin = false,
 }: {
   clientes: Customer[];
   pedidos: Shipment[];
@@ -229,14 +328,28 @@ export default function CrmAdmin({
   onRetryPayments?: () => void;
   onRetryInvoices?: () => void;
   onOpenShipmentDetails?: (id: string) => void;
-  onOpenInvoice?: (id: string) => void;
   onCustomerUpdated?: (customerId: string, contact: ContactDraft) => void;
+  isAdmin?: boolean;
 }) {
   const [customerSearch, setCustomerSearch] = useState("");
   const [invoiceSearch, setInvoiceSearch] = useState("");
   const [queue, setQueue] = useState<Queue>("ONE");
   const [selectedId, setSelectedId] = useState("");
   const [tab, setTab] = useState<CrmTab>("invoices");
+  const [paymentHistoryInvoice, setPaymentHistoryInvoice] = useState<Invoice | null>(null);
+  const [invoiceDetailInvoice, setInvoiceDetailInvoice] = useState<Invoice | null>(null);
+  const [invoiceDetailPreview, setInvoiceDetailPreview] = useState<InvoicePreviewProps | null>(null);
+  const [invoiceDetailLoading, setInvoiceDetailLoading] = useState(false);
+  const [invoiceResending, setInvoiceResending] = useState(false);
+  const [invoiceActionError, setInvoiceActionError] = useState<string | null>(null);
+  const [invoiceActionNotice, setInvoiceActionNotice] = useState<string | null>(null);
+  const [showDeleteInvoicePassword, setShowDeleteInvoicePassword] = useState(false);
+  const [deleteInvoicePassword, setDeleteInvoicePassword] = useState("");
+  const [deleteInvoiceBusy, setDeleteInvoiceBusy] = useState(false);
+  const [deletedInvoiceIds, setDeletedInvoiceIds] = useState<string[]>([]);
+  const [invoiceViewedAtById, setInvoiceViewedAtById] = useState<Record<string, string | null>>({});
+  const [invoiceViewTrackingAvailable, setInvoiceViewTrackingAvailable] = useState<boolean | null>(null);
+  const [invoiceViewTrackingLoading, setInvoiceViewTrackingLoading] = useState(false);
   const [records, setRecords] = useState(EMPTY_RECORDS);
   const [sectionPages, setSectionPages] = useState<Record<SectionKey, PageMeta>>({ notes: emptyPage(), followups: emptyPage(), followupEvents: emptyPage(), contactHistory: emptyPage() });
   const [sectionLoading, setSectionLoading] = useState<Record<SectionKey, boolean>>({ notes: false, followups: false, followupEvents: false, contactHistory: false });
@@ -263,6 +376,42 @@ export default function CrmAdmin({
     return () => { mountedRef.current = false; };
   }, []);
 
+  const invoiceIdsKey = useMemo(() => facturas.map((invoice) => invoice.id).filter(Boolean).sort().join(","), [facturas]);
+
+  useEffect(() => {
+    let active = true;
+    const invoiceIds = invoiceIdsKey ? invoiceIdsKey.split(",") : [];
+    setInvoiceViewedAtById({});
+    setInvoiceViewTrackingAvailable(null);
+    if (invoiceIds.length === 0) {
+      setInvoiceViewTrackingLoading(false);
+      setInvoiceViewTrackingAvailable(true);
+      return () => { active = false; };
+    }
+    setInvoiceViewTrackingLoading(true);
+    const loadViews = async () => {
+      const mapped: Record<string, string | null> = {};
+      for (let index = 0; index < invoiceIds.length; index += 200) {
+        const batch = invoiceIds.slice(index, index + 200);
+        const { data, error } = await supabase.from("paquetes_registro").select("id, invoice_viewed_at").in("id", batch);
+        if (error) {
+          if (/invoice_viewed_at|column .* does not exist|schema cache/i.test(error.message || "")) {
+            if (active) setInvoiceViewTrackingAvailable(false);
+            return;
+          }
+          throw error;
+        }
+        (data || []).forEach((row: any) => { mapped[String(row.id)] = row.invoice_viewed_at || null; });
+      }
+      if (active) {
+        setInvoiceViewedAtById(mapped);
+        setInvoiceViewTrackingAvailable(true);
+      }
+    };
+    void loadViews().catch(() => { if (active) setInvoiceViewTrackingAvailable(false); }).finally(() => { if (active) setInvoiceViewTrackingLoading(false); });
+    return () => { active = false; };
+  }, [invoiceIdsKey]);
+
   const invoiceBalance = (invoice: Invoice) => {
     const ledger = paymentBalances[invoice.id];
     const total = Number(invoice.total || 0);
@@ -281,12 +430,14 @@ export default function CrmAdmin({
     const map = new Map<string, Invoice[]>();
     const identities = clientes.map((customer) => ({ id: customer.id, accountNumber: customer.numero_cliente, name: customer.nombre }));
     for (const invoice of facturas) {
+      if (deletedInvoiceIds.includes(invoice.id)) continue;
+      if (invoice.total == null && !invoice.invoice_number && !invoice.invoice_status && !invoice.invoice_sent_at) continue;
       const customerId = resolveCrmInvoiceCustomerId({ customerId: invoice.numero_cliente_id, accountNumber: invoice.clienteNumero, customerName: invoice.clienteNombre }, identities);
       if (!customerId) continue;
       map.set(customerId, [...(map.get(customerId) || []), invoice]);
     }
     return map;
-  }, [clientes, facturas]);
+  }, [clientes, facturas, deletedInvoiceIds]);
 
   const packagesByCustomer = useMemo(() => {
     const map = new Map<string, Shipment[]>();
@@ -311,7 +462,7 @@ export default function CrmAdmin({
         invoiceNumbers: invoices.map((invoice) => invoice.invoice_number),
       }, searchTerms);
       const unpaid = invoices.some(invoiceIsUnpaid);
-      const followUp = unpaid || customersWithFollowUps.has(customer.id) || packages.some((item) => item.problema || String(item.estado || "").toLowerCase().includes("descargado"));
+      const followUp = unpaid || customersWithFollowUps.has(customer.id) || packages.some((item) => packageNeedsFollowUp(item.problema, item.estado));
       const queueMatch = queue === "ONE" || (queue === "UNPAID" && unpaid) || (queue === "FOLLOW_UP" && followUp);
       return customerMatch && queueMatch;
     });
@@ -332,7 +483,7 @@ export default function CrmAdmin({
   const waitingPickup = selectedPackages.filter((item) => /descargado|unloaded|ready/i.test(String(item.estado || ""))).length;
   const customersNeedingFollowUp = clientes.filter((customer) => {
     const unpaid = (invoicesByCustomer.get(customer.id) || []).some(invoiceIsUnpaid);
-    const problem = (packagesByCustomer.get(customer.id) || []).some((item) => item.problema || String(item.estado || "").toLowerCase().includes("descargado"));
+    const problem = (packagesByCustomer.get(customer.id) || []).some((item) => packageNeedsFollowUp(item.problema, item.estado));
     return unpaid || problem || customersWithFollowUps.has(customer.id);
   }).length;
 
@@ -530,6 +681,138 @@ export default function CrmAdmin({
     }
   };
 
+  const openInvoiceDetails = async (invoice: Invoice) => {
+    setInvoiceDetailInvoice(invoice);
+    setInvoiceDetailPreview(null);
+    setInvoiceDetailLoading(true);
+    setInvoiceActionError(null);
+    setInvoiceActionNotice(null);
+    setShowDeleteInvoicePassword(false);
+    setDeleteInvoicePassword("");
+    try {
+      const { data: checkin, error } = await supabase
+        .from("paquetes_checkin")
+        .select("alto, ancho, largo, cargos_adicionales, consolidacion")
+        .eq("paquete_id", invoice.id)
+        .order("creado_en", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (error) throw error;
+      const consolidated = checkin?.consolidacion
+        ? await supabase.from("paquetes_checkin").select("paquete_id").eq("parent_box_id", invoice.id).limit(1000)
+        : { data: [] as Array<{ paquete_id: string }>, error: null };
+      if (consolidated.error) throw consolidated.error;
+      const dimensions = [checkin?.largo, checkin?.ancho, checkin?.alto].map(Number);
+      const shipment = pedidos.find((item) => item.id === invoice.id);
+      const extraCharges = String(checkin?.cargos_adicionales || "").split(",").map((charge) => charge.trim()).filter(Boolean);
+      setInvoiceDetailPreview({
+        clientName: invoice.clienteNombre || selected?.nombre,
+        clientNumber: invoice.clienteNumero || selected?.numero_cliente,
+        invoiceNumber: invoice.invoice_number,
+        clientEmail: invoice.clienteEmail,
+        port: selected?.puerto ? formatPortName(selected.puerto, "Location not recorded") : null,
+        containerLabels: shipment?.containerLabels || [],
+        tracking: invoice.tracking,
+        carrier: invoice.carrier,
+        typeLabel: invoice.tipo_paquete || shipment?.tipo_paquete || "Shipment",
+        boxSize: dimensions.every((value) => Number.isFinite(value) && value > 0) ? dimensions.join(" × ") : null,
+        contents: invoice.contenido || shipment?.contenido || null,
+        extraCharges,
+        isConsolidationBox: Boolean(checkin?.consolidacion),
+        consolidatedPackagesCount: consolidated.data?.length || 0,
+        billingSubtotal: invoice.subtotal,
+        billingTax: invoice.tax,
+        billingTotal: invoice.total,
+        serviceDate: invoice.creado_en,
+        invoiceStatus: invoice.invoice_status,
+        paymentMethod: invoice.payment_method,
+        paymentNotes: invoice.payment_notes,
+        paymentReference: invoice.payment_reference,
+        paymentDate: invoice.payment_date,
+        invoiceSentAt: invoice.invoice_sent_at,
+        lateFeeApplied: invoice.late_fee_applied,
+      });
+    } catch (error) {
+      setInvoiceActionError(error instanceof Error ? error.message : "Saved invoice details could not be loaded.");
+    } finally {
+      setInvoiceDetailLoading(false);
+    }
+  };
+
+  const resendInvoice = async () => {
+    const invoice = invoiceDetailInvoice;
+    if (!invoice) return;
+    if (!invoice.clienteEmail) { setInvoiceActionError("This customer does not have an email address on file."); return; }
+    if (String(invoice.invoice_status || "").toUpperCase() === "PAID") { setInvoiceActionError("This invoice is paid and cannot be resent as a payment request."); return; }
+    if (!window.confirm(`Resend invoice ${invoice.invoice_number || invoice.tracking} to ${invoice.clienteEmail}?`)) return;
+    setInvoiceResending(true);
+    setInvoiceActionError(null);
+    setInvoiceActionNotice(null);
+    try {
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (sessionError || !token) throw new Error("Your session has expired. Sign in again and retry.");
+      const response = await fetch("/api/send-invoice", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          to: invoice.clienteEmail,
+          subject: `Caribex invoice ${invoice.invoice_number || invoice.tracking}`,
+          clientName: invoice.clienteNombre || selected?.nombre || null,
+          clientNumber: invoice.clienteNumero ?? selected?.numero_cliente ?? null,
+          tracking: invoice.tracking,
+          typeLabel: invoice.tipo_paquete || "Shipment",
+          contents: invoice.contenido || null,
+          subtotal: invoice.subtotal ?? invoice.total ?? 0,
+          tax: invoice.tax ?? 0,
+          total: invoice.total ?? 0,
+          extraCharges: invoiceDetailPreview?.extraCharges || [],
+          isConsolidationBox: invoiceDetailPreview?.isConsolidationBox || false,
+          consolidatedPackagesCount: invoiceDetailPreview?.consolidatedPackagesCount || 0,
+          serviceDate: invoice.creado_en,
+          customerInvoiceNote: invoice.customer_invoice_note || null,
+        }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || "Invoice could not be resent.");
+      setInvoiceActionNotice("The resend request was accepted by the email service. Delivery to the customer’s inbox is not confirmed.");
+      onRetryInvoices?.();
+    } catch (error) {
+      setInvoiceActionError(error instanceof Error ? error.message : "Invoice could not be resent.");
+    } finally {
+      setInvoiceResending(false);
+    }
+  };
+
+  const deleteInvoice = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const invoice = invoiceDetailInvoice;
+    if (!invoice || !isAdmin) return;
+    setDeleteInvoiceBusy(true);
+    setInvoiceActionError(null);
+    try {
+      const token = await reauthenticateCurrentUser(deleteInvoicePassword);
+      const response = await fetch("/api/admin/invoice-delete", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ invoice_id: invoice.id }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || "Invoice could not be deleted.");
+      setDeletedInvoiceIds((current) => Array.from(new Set([...current, invoice.id])));
+      setInvoiceDetailInvoice(null);
+      setInvoiceDetailPreview(null);
+      setShowDeleteInvoicePassword(false);
+      setDeleteInvoicePassword("");
+      setCrmNotice("Invoice deleted. The shipment record remains in the customer’s package history.");
+      onRetryInvoices?.();
+    } catch (error) {
+      setInvoiceActionError(error instanceof Error ? error.message : "Invoice could not be deleted.");
+    } finally {
+      setDeleteInvoiceBusy(false);
+    }
+  };
+
   const activity = useMemo(() => {
     const taskById = new Map(records.followups.map((task) => [task.id, task]));
     const items = [
@@ -585,7 +868,6 @@ export default function CrmAdmin({
     {!paymentBalancesReady && !paymentBalancesError && <div className="caribex-crm-loading" role="status">Verifying payment balances…</div>}
     {openFollowUpsLoading && <div className="caribex-crm-loading" role="status">Loading all open follow-up pages… Counts and Follow-ups results will be complete when loading finishes.</div>}
     {openFollowUpsError && <div className="caribex-crm-feedback is-error" role="alert"><AlertCircle size={16} /> Follow-up queue could not be loaded; Follow-ups results and counts may be incomplete. <button type="button" className="pa-secondary-btn" onClick={() => setRefreshSequence((value) => value + 1)}>Retry follow-up load</button></div>}
-    <div className="caribex-crm-worklist-launch"><a className="pa-secondary-btn" href="/crm/follow-ups">Open global follow-up worklist</a></div>
     <div className="caribex-crm-queuebar">
       <button type="button" className={queue === "ONE" ? "is-active" : ""} onClick={() => { setQueue("ONE"); clearCustomerSelection(); }}>One customer</button>
       <button type="button" className={queue === "UNPAID" ? "is-active" : ""} onClick={() => { setQueue("UNPAID"); clearCustomerSelection(); }}>Unpaid invoices <span>{paymentBalancesReady && !paymentBalancesError ? facturas.filter(invoiceIsUnpaid).length : "—"}</span></button>
@@ -609,7 +891,7 @@ export default function CrmAdmin({
           {customerSearchReady && filteredCustomers.length === 0 && <p className="caribex-crm-empty">No customers match these search terms and filters.</p>}
         </> : <div className="caribex-crm-placeholder"><Search size={30} /><strong>Search for a customer</strong><span>Use the fields above to find a customer by name, account number, tracking, phone, email, or invoice number. The CRM will not list customers until you search.</span></div>}
       </div> : <main className="caribex-crm-main">
-        <div className="caribex-crm-profile"><div className="caribex-crm-profile-icon"><UserRound size={28} /></div><div><h3>{selected.nombre} <span>#{selected.numero_cliente}</span></h3><p><MapPin size={14} /> {formatPortName(selected.puerto, "Location not recorded")}</p><p><Mail size={14} /> {selected.email || "No email"} · <Phone size={14} /> {selected.telefono || "No phone"}</p></div><div className="caribex-crm-actions"><button type="button" className="pa-secondary-btn" onClick={() => { clearCustomerSelection(); setTab("invoices"); }}>Change customer</button><button type="button" className="pa-secondary-btn" onClick={() => setTab("notes")}>Add note</button>{selected.email && <a className="pa-secondary-btn" href={`mailto:${selected.email}`}>Email</a>}{selected.telefono && <a className="pa-secondary-btn" href={`https://wa.me/${selected.telefono.replace(/\D/g, "")}`} target="_blank" rel="noreferrer">WhatsApp</a>}</div></div>
+        <div className="caribex-crm-profile"><div className="caribex-crm-profile-icon"><UserRound size={28} /></div><div><h3>{selected.nombre} <span>#{selected.numero_cliente}</span></h3><p><MapPin size={14} /> {formatPortName(selected.puerto, "Location not recorded")}</p><p><Mail size={14} /> {selected.email || "No email"} · <Phone size={14} /> {selected.telefono || "No phone"}</p></div><div className="caribex-crm-actions"><CustomerScreenToggle customerId={selected.id} /><button type="button" className="pa-secondary-btn" onClick={() => { clearCustomerSelection(); setTab("invoices"); }}>Change customer</button><button type="button" className="pa-secondary-btn" onClick={() => setTab("notes")}>Add note</button>{selected.email && <a className="pa-secondary-btn" href={`mailto:${selected.email}`}>Email</a>}{selected.telefono && <a className="pa-secondary-btn" href={`https://wa.me/${selected.telefono.replace(/\D/g, "")}`} target="_blank" rel="noreferrer">WhatsApp</a>}</div></div>
         <div className="caribex-crm-metrics"><div><small>Owes now</small><strong className={(totals.owed ?? 0) > 0 ? "is-alert" : ""}>{maybeMoney(totals.owed)}</strong><span>{paymentBalancesReady && !paymentBalancesError ? unpaidCount : "—"} unpaid invoice{unpaidCount === 1 ? "" : "s"}</span></div><div><small>Packages</small><strong>{pedidosReady && !pedidosError ? selectedPackages.length : "—"}</strong><span>{pedidosReady && !pedidosError ? `${waitingPickup} waiting for pickup` : pedidosError ? "Shipment data unavailable" : "Loading shipment data…"}</span></div><div><small>Invoices</small><strong>{selectedInvoices.length}</strong><span>Invoiced {money(totals.invoiced)}</span></div><div><small>Open follow-ups</small><strong>{openFollowUpsError || openFollowUpsLoading ? "—" : openFollowUps.filter((task) => task.customer_id === selected.id).length}</strong><span>Paid {maybeMoney(totals.paid)}</span></div></div>
         <div className="caribex-crm-tabs" role="tablist" aria-label="Customer CRM sections">{tabOptions.map(([key, label, Icon]) => <button type="button" role="tab" aria-selected={tab === key} className={tab === key ? "is-active" : ""} key={key} onClick={() => setTab(key)}><Icon size={15} /> {label}{key === "invoices" && unpaidCount > 0 ? ` (${unpaidCount} unpaid)` : ""}</button>)}</div>
 
@@ -617,16 +899,21 @@ export default function CrmAdmin({
         {crmNotice && <div className="caribex-crm-feedback is-success" role="status"><CheckCircle2 size={16} /> {crmNotice}</div>}
         {crmLoading && <div className="caribex-crm-loading" role="status">Loading customer CRM history…</div>}
 
-        {tab === "invoices" && <div className="caribex-crm-panel"><div className="caribex-crm-panel-heading"><div><h4>Invoices for {selected.nombre}</h4><p>Select an invoice number to open the actual invoice.</p></div><span>{selectedInvoices.length} total</span></div><div className="caribex-crm-table-wrap"><table className="caribex-crm-table"><thead><tr><th>Invoice number</th><th>Container / shipment</th><th>Total</th><th>Paid</th><th>Owed</th><th>Emailed</th><th>Approval</th></tr></thead><tbody>{selectedInvoices.map((invoice) => { const balance = invoiceBalance(invoice); return <tr key={invoice.id}><td><button type="button" className="caribex-crm-link" disabled={!onOpenInvoice} title={onOpenInvoice ? "Open invoice" : "Invoice preview is not available in this workspace"} onClick={() => onOpenInvoice?.(invoice.id)}>{invoice.invoice_number || `Shipment ${invoice.tracking}`}</button></td><td>{invoice.tracking}</td><td>{money(balance.total)}</td><td>{maybeMoney(balance.paid)}</td><td className={(balance.balance ?? 0) > 0 ? "is-alert" : ""}>{maybeMoney(balance.balance)}</td><td>{invoice.invoice_sent_at ? dateLabel(invoice.invoice_sent_at) : "No"}</td><td><span className={`caribex-crm-status ${String(invoice.approval_status || "").toUpperCase() === "APPROVED" ? "is-approved" : ""}`}>{statusLabel(invoice.approval_status)}</span></td></tr>; })}</tbody></table></div>{selectedInvoices.length === 0 && invoiceDataReady && !invoiceDataError && <p className="caribex-crm-empty">No invoices are associated with this customer.</p>}</div>}
+        {tab === "invoices" && <div className="caribex-crm-panel"><div className="caribex-crm-panel-heading"><div><h4>Invoices for {selected.nombre}</h4><p>Select an invoice number to open the scrollable invoice detail.</p></div><span>{selectedInvoices.length} total</span></div><div className="caribex-crm-table-wrap"><table className="caribex-crm-table"><thead><tr><th>Invoice number</th><th>Shipment</th><th>Total</th><th>Paid</th><th>Owed</th><th>Sent</th><th>Customer viewed</th><th>Approval</th></tr></thead><tbody>{selectedInvoices.map((invoice) => { const balance = invoiceBalance(invoice); const viewedAt = invoiceViewedAtById[invoice.id]; const viewStatus = invoiceViewTrackingAvailable === false ? "Tracking unavailable" : invoiceViewTrackingLoading || invoiceViewTrackingAvailable === null ? "Checking…" : viewedAt ? `Viewed ${dateLabel(viewedAt)}` : "Not viewed"; return <tr key={invoice.id}><td><button type="button" className="caribex-crm-link" title="Open invoice details" onClick={() => void openInvoiceDetails(invoice)}>{invoice.invoice_number || `Shipment ${invoice.tracking}`}</button></td><td>{invoice.tracking}</td><td>{money(balance.total)}</td><td>{maybeMoney(balance.paid)}</td><td className={(balance.balance ?? 0) > 0 ? "is-alert" : ""}>{maybeMoney(balance.balance)}</td><td>{invoice.invoice_sent_at ? dateLabel(invoice.invoice_sent_at) : "No"}</td><td>{viewStatus}</td><td><span className={`caribex-crm-status ${String(invoice.approval_status || "").toUpperCase() === "APPROVED" ? "is-approved" : ""}`}>{statusLabel(invoice.approval_status)}</span></td></tr>; })}</tbody></table></div>{invoiceViewTrackingAvailable === false && <p className="caribex-crm-readonly-note">Customer-view tracking is unavailable until the local database migration is applied. Only an authenticated customer opening their own invoice in the portal counts as viewed.</p>}{selectedInvoices.length === 0 && invoiceDataReady && !invoiceDataError && <p className="caribex-crm-empty">No invoices are associated with this customer.</p>}</div>}
 
-        {tab === "packages" && <div className="caribex-crm-panel"><div className="caribex-crm-panel-heading"><div><h4>Packages</h4><p>Open the existing shipment-detail view for operational actions.</p></div><span>{pedidosReady && !pedidosError ? `${selectedPackages.length} total` : "—"}</span></div>
+        {tab === "packages" && <div className="caribex-crm-panel"><div className="caribex-crm-panel-heading"><div><h4>Packages</h4><p>Shipment status, dimensions, last scan or container load, linked invoice, and notes.</p></div><span>{pedidosReady && !pedidosError ? `${selectedPackages.length} total` : "—"}</span></div>
           {!pedidosReady && !pedidosError && <p className="caribex-crm-loading" role="status">Loading shipment data…</p>}
           {pedidosError && <div className="caribex-crm-feedback is-error" role="alert"><AlertCircle size={16} /> Shipment data could not be refreshed: {pedidosError}. {selectedPackages.length > 0 ? "Showing previously loaded package data, which may be stale." : "No package results can be confirmed."} {onRetryPedidos && <button type="button" className="pa-secondary-btn" onClick={onRetryPedidos}>Retry shipment load</button>}</div>}
-          {pedidosReady && !pedidosError && <><div className="caribex-crm-table-wrap"><table className="caribex-crm-table"><thead><tr><th>Tracking</th><th>Status</th><th>Carrier</th><th>Type</th><th>Recorded</th><th>Issue</th></tr></thead><tbody>{selectedPackages.map((shipment) => <tr key={shipment.id}><td><button type="button" className="caribex-crm-link" disabled={!onOpenShipmentDetails} title={onOpenShipmentDetails ? "Open shipment details" : "Shipment details are available in the warehouse workspace"} onClick={() => onOpenShipmentDetails?.(shipment.id)}>{shipment.tracking}</button></td><td>{shipment.estado || "-"}</td><td>{shipment.carrier || "-"}</td><td>{shipment.tipo_paquete || "-"}</td><td>{dateLabel(shipment.hora_fecha)}</td><td>{shipment.problema ? <span className="caribex-crm-status is-alert">Review needed</span> : "-"}</td></tr>)}</tbody></table></div>{selectedPackages.length === 0 && <p className="caribex-crm-empty">No packages are associated with this customer.</p>}</>}
-          {pedidosError && selectedPackages.length > 0 && <div className="caribex-crm-table-wrap"><table className="caribex-crm-table"><thead><tr><th>Tracking</th><th>Status</th><th>Carrier</th><th>Type</th><th>Recorded</th><th>Issue</th></tr></thead><tbody>{selectedPackages.map((shipment) => <tr key={shipment.id}><td><button type="button" className="caribex-crm-link" disabled={!onOpenShipmentDetails} title={onOpenShipmentDetails ? "Open shipment details" : "Shipment details are available in the warehouse workspace"} onClick={() => onOpenShipmentDetails?.(shipment.id)}>{shipment.tracking}</button></td><td>{shipment.estado || "-"}</td><td>{shipment.carrier || "-"}</td><td>{shipment.tipo_paquete || "-"}</td><td>{dateLabel(shipment.hora_fecha)}</td><td>{shipment.problema ? <span className="caribex-crm-status is-alert">Review needed</span> : "-"}</td></tr>)}</tbody></table></div>}
+          {pedidosReady && <><div className="caribex-crm-package-stats">{(["FLORIDA", "WAITING_CONTAINER", "ON_CONTAINER", "ROATAN_PICKUP", "PICKED_UP"] as CrmPackageStage[]).map((stage) => <div className={`caribex-crm-package-stat is-${stage.toLowerCase()}`} key={stage}><small>{packageStageLabel(stage)}</small><strong>{selectedPackages.filter((shipment) => crmPackageStage(shipment) === stage).length}</strong></div>)}</div>{selectedPackages.length > 0 ? <div className="caribex-crm-table-wrap caribex-crm-package-table-wrap"><table className="caribex-crm-table caribex-crm-package-table"><thead><tr><th>Tracking</th><th>Box / package</th><th>Size</th><th>Current location / status</th><th>Last scan / container load</th><th>Invoice number</th><th>Note</th></tr></thead><tbody>{selectedPackages.map((shipment) => { const stage = crmPackageStage(shipment); const lastScan = latestShipmentScan(shipment); const invoice = selectedInvoices.find((item) => item.id === shipment.id); const note = [shipment.notas, shipment.problema_notas].map((value) => String(value || "").trim()).filter(Boolean).join(" · ") || (shipment.problema ? "Review needed" : "—"); return <tr key={shipment.id}><td><button type="button" className="caribex-crm-link" disabled={!onOpenShipmentDetails} title={onOpenShipmentDetails ? "Open shipment details" : "Shipment detail is available in the warehouse workspace"} onClick={() => onOpenShipmentDetails?.(shipment.id)}>{shipment.tracking}</button></td><td>{packageKind(shipment)}</td><td>{packageDimensions(shipment)}</td><td><strong>{packageStageLabel(stage)}</strong><small>{formatPortName(selected.puerto, "Location not recorded")}{shipment.containerLabels?.length ? ` · ${shipment.containerLabels.join(", ")}` : ""}</small></td><td>{lastScan ? dateLabel(lastScan) : "Date not recorded"}<small>{stage === "ON_CONTAINER" ? "Last loaded / in container" : "Last recorded scan"}</small></td><td>{invoice?.invoice_number || shipment.invoice_number || "—"}</td><td>{note}</td></tr>; })}</tbody></table></div> : pedidosReady && !pedidosError ? <p className="caribex-crm-empty">No packages are associated with this customer.</p> : null}</>}
         </div>}
 
-        {tab === "payments" && <div className="caribex-crm-panel"><div className="caribex-crm-panel-heading"><div><h4>Payments</h4><p>Verified payment totals from the existing ledger.</p></div><span>{maybeMoney(totals.paid)} paid</span></div><div className="caribex-crm-payment-summary"><div><small>Invoiced</small><strong>{money(totals.invoiced)}</strong></div><div><small>Paid</small><strong>{maybeMoney(totals.paid)}</strong></div><div><small>Outstanding</small><strong className={(totals.owed ?? 0) > 0 ? "is-alert" : ""}>{maybeMoney(totals.owed)}</strong></div></div><p className="caribex-crm-readonly-note">Payment recording remains in the protected Payments workflow. CRM does not change payment or invoice records.</p></div>}
+        {tab === "payments" && <div className="caribex-crm-panel">
+          <div className="caribex-crm-panel-heading"><div><h4>Payments</h4><p>Payment totals by invoice. Open payment history to see each transaction’s amount, date, method, and reference/notes.</p></div><span>{maybeMoney(totals.paid)} paid</span></div>
+          <div className="caribex-crm-payment-summary"><div><small>Invoiced</small><strong>{money(totals.invoiced)}</strong></div><div><small>Paid</small><strong>{maybeMoney(totals.paid)}</strong></div><div><small>Outstanding</small><strong className={(totals.owed ?? 0) > 0 ? "is-alert" : ""}>{maybeMoney(totals.owed)}</strong></div></div>
+          <div className="caribex-crm-table-wrap"><table className="caribex-crm-table"><thead><tr><th>Invoice / shipment</th><th>Total</th><th>Paid</th><th>Outstanding</th><th>Payment details</th></tr></thead><tbody>{selectedInvoices.map((invoice) => { const balance = invoiceBalance(invoice); return <tr key={invoice.id}><td><strong>{invoice.invoice_number || `Shipment ${invoice.tracking}`}</strong><small style={{ display: "block" }}>{invoice.tracking}</small></td><td>{money(balance.total)}</td><td>{maybeMoney(balance.paid)}</td><td className={(balance.balance ?? 0) > 0 ? "is-alert" : ""}>{maybeMoney(balance.balance)}</td><td><button type="button" className="pa-secondary-btn" onClick={() => setPaymentHistoryInvoice(invoice)}>View payment history</button></td></tr>; })}</tbody></table></div>
+          {selectedInvoices.length === 0 && invoiceDataReady && !invoiceDataError && <p className="caribex-crm-empty">No invoices are associated with this customer.</p>}
+          <p className="caribex-crm-readonly-note">CRM does not change payment records. The ledger stores payment references and notes, but it does not currently store uploaded receipt files.</p>
+        </div>}
 
         {tab === "contact" && <div className="caribex-crm-panel"><div className="caribex-crm-panel-heading"><div><h4>Contact details</h4><p>Contact fields only. Account number, portal access, and billing settings are not editable here.</p></div>{!contactEditing && <button type="button" className="pa-secondary-btn" onClick={() => setContactEditing(true)}><Pencil size={14} /> Edit contact</button>}</div>{contactEditing ? <form className="caribex-crm-form" onSubmit={submitContact}><div className="caribex-crm-form-grid"><label>Customer name<input required maxLength={160} autoComplete="name" value={contactDraft.nombre} onChange={(event) => setContactDraft((current) => ({ ...current, nombre: event.target.value }))} /></label><label>Email<input type="email" maxLength={254} autoComplete="email" value={contactDraft.email} onChange={(event) => setContactDraft((current) => ({ ...current, email: event.target.value }))} /></label><label>Phone<input type="tel" maxLength={60} autoComplete="tel" value={contactDraft.telefono} onChange={(event) => setContactDraft((current) => ({ ...current, telefono: event.target.value }))} /></label><label>Location / port<input maxLength={120} value={contactDraft.puerto} onChange={(event) => setContactDraft((current) => ({ ...current, puerto: event.target.value }))} /></label></div><div className="caribex-crm-form-actions"><button type="button" className="pa-secondary-btn" onClick={() => { setContactDraft({ nombre: selected.nombre || "", email: selected.email || "", telefono: selected.telefono || "", puerto: selected.puerto || "" }); setContactEditing(false); }}>Cancel</button><button type="submit" className="pa-primary-btn" disabled={crmBusy}><Save size={15} /> {crmBusy ? "Saving…" : "Save contact"}</button></div></form> : <dl className="caribex-crm-contact-grid"><div><dt>Customer</dt><dd>{selected.nombre}</dd></div><div><dt>Account number</dt><dd>#{selected.numero_cliente}</dd></div><div><dt>Email</dt><dd>{selected.email || "Not provided"}</dd></div><div><dt>Phone</dt><dd>{selected.telefono || "Not provided"}</dd></div><div><dt>Location</dt><dd>{formatPortName(selected.puerto, "Not recorded")}</dd></div><div><dt>Account type</dt><dd>{selected.tipo_cuenta || "Personal"}</dd></div><div><dt>Portal access</dt><dd>{selected.auth_user_id ? "Provisioned" : "Not provisioned"}</dd></div><div><dt>Customer since</dt><dd>{dateLabel(selected.creado_en)}</dd></div></dl>}</div>}
 
@@ -641,5 +928,7 @@ export default function CrmAdmin({
         {tab === "message" && <div className="caribex-crm-panel"><div className="caribex-crm-panel-heading"><div><h4>Send a message</h4><p>Messaging and delivery history are not part of this CRM implementation.</p></div></div><div className="caribex-crm-placeholder"><MessageCircle size={24} /><strong>Messaging is not enabled</strong><span>{selected.email ? `The customer email is ${selected.email}.` : "This customer has no email address on file."} No message has been sent.</span></div></div>}
       </main>}
     </div>
+    {paymentHistoryInvoice && <PaymentLedgerDialog invoice={{ id: paymentHistoryInvoice.id, tracking: paymentHistoryInvoice.invoice_number || paymentHistoryInvoice.tracking, total: paymentHistoryInvoice.total, clienteNombre: paymentHistoryInvoice.clienteNombre, clienteNumero: paymentHistoryInvoice.clienteNumero }} mode="history" onClose={() => setPaymentHistoryInvoice(null)} onChanged={() => undefined} canReverse={false} />}
+    {invoiceDetailInvoice && <div className="caribex-crm-modal-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) setInvoiceDetailInvoice(null); }}><section className="caribex-crm-invoice-dialog" role="dialog" aria-modal="true" aria-label="Invoice details"><header className="caribex-crm-invoice-dialog-header"><div><h2>Invoice details</h2><p>{invoiceDetailInvoice.invoice_number || `Shipment ${invoiceDetailInvoice.tracking}`} · {invoiceDetailInvoice.clienteNombre || selected?.nombre || "Customer"}</p></div><button type="button" className="pa-close-btn" onClick={() => setInvoiceDetailInvoice(null)} aria-label="Close invoice details">×</button></header><div className="caribex-crm-invoice-dialog-actions"><button type="button" className="pa-primary-btn" onClick={() => void resendInvoice()} disabled={invoiceResending || !invoiceDetailInvoice.clienteEmail || String(invoiceDetailInvoice.invoice_status || "").toUpperCase() === "PAID"}><Send size={15} /> {invoiceResending ? "Sending…" : "Resend invoice"}</button>{isAdmin && !showDeleteInvoicePassword && <button type="button" className="pa-secondary-btn is-danger" onClick={() => { setInvoiceActionError(null); setShowDeleteInvoicePassword(true); }}><Trash2 size={15} /> Delete invoice</button>}</div>{invoiceActionError && <div className="caribex-crm-feedback is-error" role="alert"><AlertCircle size={16} /> {invoiceActionError}</div>}{invoiceActionNotice && <div className="caribex-crm-feedback is-success" role="status"><CheckCircle2 size={16} /> {invoiceActionNotice}</div>}{showDeleteInvoicePassword && isAdmin && <form className="caribex-crm-delete-invoice-form" onSubmit={(event) => void deleteInvoice(event)}><div><strong>Admin confirmation required</strong><p>This clears the invoice from the shipment but keeps the shipment record. Invoices with payment history cannot be deleted.</p></div><label>Enter your administrator password<input required type="password" autoComplete="current-password" value={deleteInvoicePassword} onChange={(event) => setDeleteInvoicePassword(event.target.value)} /></label><div className="caribex-crm-invoice-dialog-actions"><button type="button" className="pa-secondary-btn" onClick={() => { setShowDeleteInvoicePassword(false); setDeleteInvoicePassword(""); setInvoiceActionError(null); }}>Cancel</button><button type="submit" className="pa-secondary-btn is-danger" disabled={deleteInvoiceBusy || !deleteInvoicePassword}>{deleteInvoiceBusy ? "Verifying…" : "Confirm delete"}</button></div></form>}{invoiceDetailLoading && <p className="caribex-crm-loading" role="status">Loading saved invoice details…</p>}{invoiceDetailPreview && <div className="caribex-crm-invoice-preview"><InvoicePreview {...invoiceDetailPreview} /></div>}</section></div>}
   </section>;
 }

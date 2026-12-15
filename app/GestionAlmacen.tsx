@@ -16,6 +16,7 @@ import { invoiceApprovalStatus } from "../lib/invoice-approval";
 import { detectCarrier } from "./lib/carrierDetection";
 import { NAV_SECTION_COLORS, WORKFLOW_STAGE_COLORS, tabColorStyle } from "../lib/shipment-colors";
 import { isInvoiceOnlyShipment } from "../lib/shipment-eligibility";
+import { reauthenticateCurrentUser } from "../lib/admin-reauth";
 
 import {
   Box,
@@ -158,6 +159,8 @@ type Package = {
   approval_status?: string | null;
   invoice_status?: string | null;
   invoice_sent_at?: string | null;
+  invoice_number?: string | null;
+  invoice_viewed_at?: string | null;
   late_fee_applied?: boolean;
   payment_method?: string | null;
   payment_date?: string | null;
@@ -511,6 +514,9 @@ export default function GestionAlmacen() {
   const [pendingDeleteInvoice, setPendingDeleteInvoice] = useState<Package | null>(
     null,
   );
+  const [invoiceDeletePassword, setInvoiceDeletePassword] = useState("");
+  const [invoiceDeleteError, setInvoiceDeleteError] = useState<string | null>(null);
+  const [invoiceDeleteBusy, setInvoiceDeleteBusy] = useState(false);
 
   // Campos para el formulario de Check In (siguiente etapa)
   const [checkInClientId, setCheckInClientId] = useState("");
@@ -1550,6 +1556,9 @@ export default function GestionAlmacen() {
   };
 
   const handleDeleteInvoice = (pkg: Package) => {
+    if (!isAdmin) return;
+    setInvoiceDeletePassword("");
+    setInvoiceDeleteError(null);
     setPendingDeleteInvoice(pkg);
   };
 
@@ -1570,48 +1579,44 @@ export default function GestionAlmacen() {
   };
 
   const confirmDeleteInvoice = async () => {
-    if (!pendingDeleteInvoice) return;
-
+    if (!pendingDeleteInvoice || !isAdmin || invoiceDeleteBusy) return;
     const target = pendingDeleteInvoice;
+    setInvoiceDeleteBusy(true);
+    setInvoiceDeleteError(null);
+    try {
+      const freshPasswordToken = await reauthenticateCurrentUser(invoiceDeletePassword);
+      const response = await fetch("/api/admin/invoice-delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${freshPasswordToken}` },
+        body: JSON.stringify({ invoice_id: target.id }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || (isEs ? "No se pudo eliminar la factura." : "Could not delete the invoice."));
 
-    const { error } = await supabase
-      .from("paquetes_registro")
-      .update({
+      setPackages((prev) => prev.map((pkg) => pkg.id === target.id ? {
+        ...pkg,
         billing_subtotal: null,
         billing_tax: null,
         billing_total: null,
         invoice_status: null,
-      })
-      .eq("id", target.id);
-
-    if (error) {
-      setMessageModal({
-        title: isEs ? "Error" : "Error",
-        message:
-          error.message ||
-          (isEs
-            ? "No se pudo eliminar la factura"
-            : "Could not delete invoice"),
-      });
-      return;
+        approval_status: null,
+        invoice_number: null,
+        invoice_sent_at: null,
+        invoice_viewed_at: null,
+        payment_method: null,
+        payment_reference: null,
+        payment_notes: null,
+        payment_date: null,
+      } : pkg));
+      setPendingDeleteInvoice(null);
+      setInvoiceDeletePassword("");
+      await cargarPaquetes();
+      setMessageModal({ title: isEs ? "Factura eliminada" : "Invoice deleted", message: isEs ? "Se eliminaron los datos de facturación de este envío." : "The invoice billing data for this shipment was deleted." });
+    } catch (error) {
+      setInvoiceDeleteError(error instanceof Error ? error.message : (isEs ? "No se pudo eliminar la factura." : "Could not delete the invoice."));
+    } finally {
+      setInvoiceDeleteBusy(false);
     }
-
-    setPackages((prev) =>
-      prev.map((p) =>
-        p.id === target.id
-          ? {
-              ...p,
-              billing_subtotal: null,
-              billing_tax: null,
-              billing_total: null,
-              // @ts-ignore
-              invoice_status: null,
-            }
-          : p,
-      ),
-    );
-
-    setPendingDeleteInvoice(null);
   };
 
   const packagesByStage = useMemo(() => {
@@ -4403,7 +4408,7 @@ const handlePackageCreated = (pkg: Package) => {
         </div>
       )}
 
-      {pendingDeleteInvoice && (
+      {pendingDeleteInvoice && isAdmin && (
         <div className="ga-modal-backdrop" role="dialog" aria-modal="true">
           <div className="ga-modal" style={{ maxWidth: 440 }}>
             <div className="ga-modal-header">
@@ -4411,7 +4416,7 @@ const handlePackageCreated = (pkg: Package) => {
               <button
                 type="button"
                 className="ga-icon-button ga-icon-button-light"
-                onClick={() => setPendingDeleteInvoice(null)}
+                onClick={() => { setPendingDeleteInvoice(null); setInvoiceDeletePassword(""); setInvoiceDeleteError(null); }}
                 aria-label={isEs ? "Cerrar" : "Close"}
               >
                 <span style={{ lineHeight: 1 }}>×</span>
@@ -4420,9 +4425,14 @@ const handlePackageCreated = (pkg: Package) => {
             <div className="ga-modal-body">
               <p style={{ margin: 0, fontSize: "0.95rem", whiteSpace: "pre-line" }}>
                 {isEs
-                  ? "¿Eliminar los montos de esta factura para este envío?"
-                  : "Delete invoice amounts for this shipment?"}
+                  ? "¿Eliminar esta factura de este envío? Esta acción solo está disponible para administradores y requiere volver a verificar la contraseña. No se pueden eliminar facturas con historial de pagos."
+                  : "Delete this shipment invoice? This action is administrator-only and requires password re-verification. Invoices with payment history cannot be deleted."}
               </p>
+              <label style={{ display: "grid", gap: "0.35rem", marginTop: "0.9rem", fontSize: "0.82rem", fontWeight: 700 }}>
+                {isEs ? "Contraseña actual del administrador" : "Current administrator password"}
+                <input type="password" autoComplete="current-password" value={invoiceDeletePassword} onChange={(event) => { setInvoiceDeletePassword(event.target.value); setInvoiceDeleteError(null); }} disabled={invoiceDeleteBusy} required />
+              </label>
+              {invoiceDeleteError && <p role="alert" style={{ margin: "0.75rem 0 0", color: "#b91c1c", fontSize: "0.82rem" }}>{invoiceDeleteError}</p>}
             </div>
             <div
               className="ga-modal-actions"
@@ -4431,7 +4441,8 @@ const handlePackageCreated = (pkg: Package) => {
               <button
                 type="button"
                 className="ga-secondary-button"
-                onClick={() => setPendingDeleteInvoice(null)}
+                onClick={() => { setPendingDeleteInvoice(null); setInvoiceDeletePassword(""); setInvoiceDeleteError(null); }}
+                disabled={invoiceDeleteBusy}
               >
                 {isEs ? "Cancelar" : "Cancel"}
               </button>
@@ -4439,8 +4450,9 @@ const handlePackageCreated = (pkg: Package) => {
                 type="button"
                 className="ga-primary-button ga-danger-button"
                 onClick={confirmDeleteInvoice}
+                disabled={invoiceDeleteBusy || !invoiceDeletePassword}
               >
-                {isEs ? "Eliminar" : "Delete"}
+                {invoiceDeleteBusy ? (isEs ? "Verificando…" : "Verifying…") : (isEs ? "Eliminar" : "Delete")}
               </button>
             </div>
           </div>
