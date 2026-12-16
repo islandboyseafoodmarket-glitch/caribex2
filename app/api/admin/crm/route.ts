@@ -1,9 +1,14 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { buildCrmCustomerEmailHtml, validateCrmMessageBody, validateCrmMessageSubject } from "@/lib/crm-email";
 
 export const dynamic = "force-dynamic";
 
+const RESEND_API_KEY = process.env.RESEND_API_KEY;
+const RESEND_FROM = "info@caribexlogisticsgroup.com";
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const CRM_MESSAGE_TEMPLATES = ["CUSTOM", "THANK_YOU_PAYMENT", "UNPAID_INVOICE", "BOXES_READY"] as const;
+const CRM_MESSAGE_LANGUAGES = ["EN", "ES"] as const;
 const FOLLOWUP_STATUSES = ["OPEN", "IN_PROGRESS", "COMPLETED", "CANCELLED"] as const;
 const FOLLOWUP_PRIORITIES = ["LOW", "NORMAL", "HIGH"] as const;
 type FollowUpStatus = (typeof FOLLOWUP_STATUSES)[number];
@@ -105,6 +110,16 @@ function pageMetadata(total: number, offset: number, limit: number, rowCount: nu
   return { total, offset, limit, hasMore, nextOffset: hasMore ? offset + limit : null };
 }
 
+function normalizeCrmMessageHistory(rows: Array<Record<string, unknown>>) {
+  return rows.map((row) => ({
+    ...row,
+    status: row.status === "ACCEPTED" ? "SENT" : row.status === "UNKNOWN" ? "PENDING" : row.status,
+    created_by: row.created_by ?? row.sent_by ?? null,
+    created_by_name: row.created_by_name || row.sent_by_name || "Staff",
+    created_by_email: row.created_by_email ?? row.sent_by_email ?? null,
+  }));
+}
+
 function validDateOnly(value: unknown) {
   if (value == null || value === "") return null;
   const date = typeof value === "string" ? value.trim() : "";
@@ -146,7 +161,7 @@ export async function GET(request: Request) {
     if (!customer) throw new CrmRouteError("Customer not found", 404);
 
     const section = url.searchParams.get("section");
-    const validSections = ["notes", "followups", "followupEvents", "contactHistory"] as const;
+    const validSections = ["notes", "followups", "followupEvents", "contactHistory", "messages"] as const;
     if (section !== null && !validSections.includes(section as (typeof validSections)[number])) {
       throw new CrmRouteError("Choose a valid customer history section", 400);
     }
@@ -173,6 +188,12 @@ export async function GET(request: Request) {
           .eq("customer_id", customerId).order("created_at", { ascending: false }).order("id", { ascending: false })
           .range(pageOffset, rangeEnd);
       }
+      if (historySection === "messages") {
+        return supabase.from("crm_customer_messages")
+          .select("id, customer_id, customer_name_snapshot, customer_account_number, recipient_email, subject, body, template_key, template_options, language_code, status, provider_message_id, provider_error, created_by, created_by_name, created_by_email, sent_by, sent_by_name, sent_by_email, created_at, updated_at, sent_at", { count: "exact" })
+          .eq("customer_id", customerId).order("created_at", { ascending: false }).order("id", { ascending: false })
+          .range(pageOffset, rangeEnd);
+      }
       return supabase.from("staff_action_logs")
         .select("id, actor_name, actor_email, action, details, created_at", { count: "exact" })
         .eq("entity_type", "numero_cliente").eq("entity_id", customerId).eq("action", "crm_customer_contact_updated")
@@ -185,7 +206,8 @@ export async function GET(request: Request) {
       const limit = pageNumber(url.searchParams.get("limit"), 50, MAX_PAGE_SIZE, "limit", 1);
       const result = await historyQuery(section as (typeof validSections)[number], offset, limit);
       if (result.error) throw result.error;
-      const rows = result.data || [];
+      const rawRows = result.data || [];
+      const rows = section === "messages" ? normalizeCrmMessageHistory(rawRows as Array<Record<string, unknown>>) : rawRows;
       return NextResponse.json({
         [section]: rows,
         ...pageMetadata(result.count || 0, offset, limit, rows.length),
@@ -194,10 +216,10 @@ export async function GET(request: Request) {
 
     const legacyOffset = 0;
     const legacyLimit = 50;
-    const [notesResult, followupsResult, eventsResult, contactHistoryResult] = await Promise.all(
+    const [notesResult, followupsResult, eventsResult, contactHistoryResult, messagesResult] = await Promise.all(
       sectionsToLoad.map((historySection) => historyQuery(historySection, legacyOffset, legacyLimit)),
     );
-    for (const result of [notesResult, followupsResult, eventsResult, contactHistoryResult]) {
+    for (const result of [notesResult, followupsResult, eventsResult, contactHistoryResult, messagesResult]) {
       if (result.error) throw result.error;
     }
 
@@ -206,6 +228,7 @@ export async function GET(request: Request) {
       followups: followupsResult,
       followupEvents: eventsResult,
       contactHistory: contactHistoryResult,
+      messages: messagesResult,
     };
     const historyPages = Object.fromEntries(validSections.map((historySection) => {
       const result = historyResults[historySection];
@@ -218,6 +241,7 @@ export async function GET(request: Request) {
       followups: followupsResult.data || [],
       followupEvents: eventsResult.data || [],
       contactHistory: contactHistoryResult.data || [],
+      messages: normalizeCrmMessageHistory((messagesResult.data || []) as Array<Record<string, unknown>>),
       historyPages,
     });
   } catch (error) {
@@ -323,6 +347,132 @@ export async function POST(request: Request) {
     const body = await readJson(request);
     const action = String(body.action || "");
     const customerId = requireUuid(body.customer_id, "customer_id");
+
+    if (action === "send_message") {
+      const messageId = requireUuid(body.message_id, "message_id");
+      const subject = typeof body.subject === "string" ? body.subject.trim() : "";
+      const messageBody = typeof body.body === "string" ? body.body.trim() : "";
+      const templateKey = String(body.template_key ?? "CUSTOM");
+      if (!CRM_MESSAGE_TEMPLATES.includes(templateKey as (typeof CRM_MESSAGE_TEMPLATES)[number])) {
+        throw new CrmRouteError("Choose a valid CRM email preset", 400);
+      }
+      const messageLanguage = String(body.language_code ?? "EN");
+      if (!CRM_MESSAGE_LANGUAGES.includes(messageLanguage as (typeof CRM_MESSAGE_LANGUAGES)[number])) {
+        throw new CrmRouteError("Choose English or Spanish for the email language", 400);
+      }
+      const rawTemplateOptions = body.template_options == null ? {} : body.template_options;
+      if (!rawTemplateOptions || typeof rawTemplateOptions !== "object" || Array.isArray(rawTemplateOptions)) {
+        throw new CrmRouteError("Email preset options must be an object", 400);
+      }
+      const templateOptionsInput = rawTemplateOptions as Record<string, unknown>;
+      const allowedTemplateOptions = ["include_unpaid_invoices", "include_pickup_boxes"];
+      if (Object.keys(templateOptionsInput).some((key) => !allowedTemplateOptions.includes(key))) {
+        throw new CrmRouteError("Choose valid email preset options", 400);
+      }
+      for (const option of allowedTemplateOptions) {
+        if (templateOptionsInput[option] !== undefined && typeof templateOptionsInput[option] !== "boolean") {
+          throw new CrmRouteError("Email preset options must be true or false", 400);
+        }
+      }
+      const templateOptions = {
+        include_unpaid_invoices: templateOptionsInput.include_unpaid_invoices === true,
+        include_pickup_boxes: templateOptionsInput.include_pickup_boxes === true,
+      };
+      const subjectError = validateCrmMessageSubject(subject);
+      const messageError = validateCrmMessageBody(messageBody);
+      if (subjectError) throw new CrmRouteError(subjectError, 400);
+      if (messageError) throw new CrmRouteError(messageError, 400);
+      if (!RESEND_API_KEY) {
+        return NextResponse.json({ error: "CRM email is not configured. No message was sent.", retryable: false }, { status: 503 });
+      }
+
+      const { data: pendingData, error: startError } = await supabase.rpc("crm_start_customer_message", {
+        p_message_id: messageId,
+        p_actor_id: actor.user.id,
+        p_actor_name: actor.name,
+        p_actor_email: actor.user.email || null,
+        p_customer_id: customerId,
+        p_subject: subject,
+        p_body: messageBody,
+        p_template_key: templateKey,
+        p_template_options: templateOptions,
+        p_language_code: messageLanguage,
+      });
+      if (startError) throw startError;
+      const pending = pendingData as Record<string, unknown> | null;
+      if (!pending || pending.id !== messageId) throw new Error("CRM could not prepare the message record");
+      if (pending.status === "SENT") {
+        return NextResponse.json({ ok: true, alreadySent: true, accepted: true, message: pending });
+      }
+      if (pending.status === "FAILED") {
+        return NextResponse.json({ error: "This send attempt failed. Review its history and submit a new attempt if you still want to send the message.", retryable: false, message: pending }, { status: 409 });
+      }
+      const createdAt = typeof pending.created_at === "string" ? Date.parse(pending.created_at) : NaN;
+      if (!Number.isFinite(createdAt) || Date.now() - createdAt > 23 * 60 * 60 * 1000) {
+        return NextResponse.json({ error: "This message is still pending but its safe retry window has passed. Check the Resend dashboard before sending another copy.", retryable: false, message: pending }, { status: 409 });
+      }
+      const recipient = String(pending.recipient_email || "");
+      const customerName = String(pending.customer_name_snapshot || "Customer");
+
+      let resendResponse: Response;
+      try {
+        resendResponse = await fetch("https://api.resend.com/emails", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${RESEND_API_KEY}`,
+            "Content-Type": "application/json",
+            "Idempotency-Key": messageId,
+          },
+          body: JSON.stringify({
+            from: RESEND_FROM,
+            to: [recipient],
+            subject,
+            text: messageBody,
+            html: buildCrmCustomerEmailHtml(customerName, messageBody),
+          }),
+        });
+      } catch {
+        return NextResponse.json({ error: "We could not confirm whether Resend accepted the email. The message remains pending; retrying this same attempt is protected against duplicates for 24 hours.", retryable: true, accepted: false, message_id: messageId }, { status: 502 });
+      }
+
+      const providerPayload = await resendResponse.json().catch(() => ({})) as Record<string, unknown>;
+      if (!resendResponse.ok) {
+        const providerErrorObject = providerPayload.error && typeof providerPayload.error === "object"
+          ? providerPayload.error as Record<string, unknown>
+          : {};
+        const providerErrorCode = String(providerErrorObject.name || providerErrorObject.code || "");
+        const providerError = String(providerErrorObject.message || providerPayload.message || `Resend returned HTTP ${resendResponse.status}`).slice(0, 1000);
+        const retryable = resendResponse.status >= 500 || resendResponse.status === 429 || resendResponse.status === 409;
+        if (!retryable) {
+          const { error: finishError } = await supabase.rpc("crm_finish_customer_message", {
+            p_message_id: messageId,
+            p_status: "FAILED",
+            p_provider_message_id: null,
+            p_provider_error: providerError,
+          });
+          if (finishError) console.error("CRM email failure status could not be recorded:", finishError.message);
+        }
+        const error = providerErrorCode === "concurrent_idempotent_requests"
+          ? "Resend is still processing this message. Retry the same attempt shortly."
+          : retryable
+            ? "Resend did not confirm the message yet. The send attempt remains pending; retry it rather than composing a duplicate."
+            : "Resend rejected the email. Review the message history and correct the issue before trying again.";
+        return NextResponse.json({ error, retryable, accepted: false, message_id: messageId }, { status: retryable ? 503 : 502 });
+      }
+
+      const providerMessageId = typeof providerPayload.id === "string" ? providerPayload.id : null;
+      const { data: sentData, error: finishError } = await supabase.rpc("crm_finish_customer_message", {
+        p_message_id: messageId,
+        p_status: "SENT",
+        p_provider_message_id: providerMessageId,
+        p_provider_error: null,
+      });
+      if (finishError) {
+        console.error("CRM email was accepted by Resend but its status could not be recorded:", finishError.message);
+        return NextResponse.json({ error: "Resend accepted the message, but CRM could not confirm its status. Check message history before sending another copy.", retryable: true, accepted: true, message_id: messageId }, { status: 503 });
+      }
+      return NextResponse.json({ ok: true, accepted: true, deliveryConfirmed: false, message: sentData }, { status: 201 });
+    }
 
     if (action === "add_note") {
       const note = typeof body.body === "string" ? body.body.trim() : "";

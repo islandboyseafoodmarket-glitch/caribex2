@@ -32,6 +32,7 @@ import CustomerScreenToggle from "../../components/CustomerScreenToggle";
 import { reauthenticateCurrentUser } from "../../lib/admin-reauth";
 import { supabase } from "../../lib/supabaseClient";
 import type { PaymentBalance } from "./PaymentsAdmin";
+import { buildCrmPresetMessage, type CrmMessageLanguage, type CrmMessageTemplate, type CrmMessageTemplateOptions } from "../../lib/crm-email-presets";
 
 function getLocalDateInputValue(date = new Date()): string {
   const year = date.getFullYear();
@@ -119,6 +120,22 @@ type CrmNote = {
   created_at: string;
 };
 
+type CrmMessage = {
+  id: string;
+  template_key: CrmMessageTemplate;
+  template_options: CrmMessageTemplateOptions;
+  language_code: CrmMessageLanguage;
+  recipient_email: string;
+  subject: string;
+  body: string;
+  status: "PENDING" | "SENT" | "FAILED";
+  provider_error: string | null;
+  created_by_name: string;
+  created_by_email: string | null;
+  created_at: string;
+  sent_at: string | null;
+};
+
 type CrmFollowUp = {
   id: string;
   title: string;
@@ -163,11 +180,17 @@ type OpenFollowUp = {
 type ContactDraft = { nombre: string; email: string; telefono: string; puerto: string };
 
 const EMPTY_CONTACT: ContactDraft = { nombre: "", email: "", telefono: "", puerto: "" };
-const EMPTY_RECORDS = { notes: [] as CrmNote[], followups: [] as CrmFollowUp[], followupEvents: [] as CrmFollowUpEvent[], contactHistory: [] as ContactHistory[] };
+const EMPTY_RECORDS = { notes: [] as CrmNote[], followups: [] as CrmFollowUp[], followupEvents: [] as CrmFollowUpEvent[], contactHistory: [] as ContactHistory[], messages: [] as CrmMessage[] };
 type SectionKey = keyof typeof EMPTY_RECORDS;
 type PageMeta = { total: number; offset: number; limit: number; hasMore: boolean; nextOffset: number | null };
 const emptyPage = (): PageMeta => ({ total: 0, offset: 0, limit: 50, hasMore: false, nextOffset: null });
-const CRM_SECTIONS: SectionKey[] = ["notes", "followups", "followupEvents", "contactHistory"];
+const CRM_SECTIONS: SectionKey[] = ["notes", "followups", "followupEvents", "contactHistory", "messages"];
+
+class CrmRequestError extends Error {
+  constructor(message: string, readonly retryable = false) {
+    super(message);
+  }
+}
 
 function mergeById<T extends { id: string }>(current: T[], next: T[]) {
   const rows = new Map(current.map((row) => [row.id, row]));
@@ -188,7 +211,7 @@ async function crmFetch(path: string, method = "GET", body?: Record<string, unkn
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
   const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.error || "CRM request could not be completed");
+  if (!response.ok) throw new CrmRequestError(result.error || "CRM request could not be completed", result.retryable === true);
   return result;
 }
 
@@ -351,9 +374,9 @@ export default function CrmAdmin({
   const [invoiceViewTrackingAvailable, setInvoiceViewTrackingAvailable] = useState<boolean | null>(null);
   const [invoiceViewTrackingLoading, setInvoiceViewTrackingLoading] = useState(false);
   const [records, setRecords] = useState(EMPTY_RECORDS);
-  const [sectionPages, setSectionPages] = useState<Record<SectionKey, PageMeta>>({ notes: emptyPage(), followups: emptyPage(), followupEvents: emptyPage(), contactHistory: emptyPage() });
-  const [sectionLoading, setSectionLoading] = useState<Record<SectionKey, boolean>>({ notes: false, followups: false, followupEvents: false, contactHistory: false });
-  const [sectionErrors, setSectionErrors] = useState<Record<SectionKey, string | null>>({ notes: null, followups: null, followupEvents: null, contactHistory: null });
+  const [sectionPages, setSectionPages] = useState<Record<SectionKey, PageMeta>>({ notes: emptyPage(), followups: emptyPage(), followupEvents: emptyPage(), contactHistory: emptyPage(), messages: emptyPage() });
+  const [sectionLoading, setSectionLoading] = useState<Record<SectionKey, boolean>>({ notes: false, followups: false, followupEvents: false, contactHistory: false, messages: false });
+  const [sectionErrors, setSectionErrors] = useState<Record<SectionKey, string | null>>({ notes: null, followups: null, followupEvents: null, contactHistory: null, messages: null });
   const [openFollowUps, setOpenFollowUps] = useState<OpenFollowUp[]>([]);
   const [openFollowUpsLoading, setOpenFollowUpsLoading] = useState(false);
   const [openFollowUpsError, setOpenFollowUpsError] = useState<string | null>(null);
@@ -365,10 +388,18 @@ export default function CrmAdmin({
   const [contactEditing, setContactEditing] = useState(false);
   const [contactDraft, setContactDraft] = useState<ContactDraft>(EMPTY_CONTACT);
   const [noteDraft, setNoteDraft] = useState("");
+  const [messageTemplate, setMessageTemplate] = useState<CrmMessageTemplate>("CUSTOM");
+  const [messageTemplateOptions, setMessageTemplateOptions] = useState<CrmMessageTemplateOptions>({ include_unpaid_invoices: false, include_pickup_boxes: false });
+  const [messageLanguage, setMessageLanguage] = useState<CrmMessageLanguage>("EN");
+  const [messageSubject, setMessageSubject] = useState("Message from Caribex Logistics");
+  const [messageDraft, setMessageDraft] = useState("");
+  const [messageSending, setMessageSending] = useState(false);
+  const [messageRetryPending, setMessageRetryPending] = useState(false);
   const [taskDraft, setTaskDraft] = useState({ title: "", details: "", due_date: getLocalDateInputValue(), priority: "NORMAL" as FollowUpPriority });
   const selectedIdRef = useRef(selectedId);
   selectedIdRef.current = selectedId;
   const requestGeneration = useRef(0);
+  const messageAttemptIdRef = useRef<string | null>(null);
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -472,6 +503,13 @@ export default function CrmAdmin({
   const selected = clientes.find((customer) => customer.id === selectedId) || null;
   const selectedInvoices = selected ? invoicesByCustomer.get(selected.id) || [] : [];
   const selectedPackages = selected ? packagesByCustomer.get(selected.id) || [] : [];
+  const canIncludeUnpaidEmailData = invoiceDataReady && !invoiceDataError && paymentBalancesReady && !paymentBalancesError;
+  const canIncludePickupEmailData = pedidosReady && !pedidosError;
+  const selectedReadyPickupBoxes = selectedPackages.filter((shipment) => crmPackageStage(shipment) === "ROATAN_PICKUP");
+  const canSendPickupReadyMessage = canIncludePickupEmailData && selectedReadyPickupBoxes.length > 0;
+  const messageDataReady = (messageTemplate !== "BOXES_READY" || canSendPickupReadyMessage)
+    && (!messageTemplateOptions.include_unpaid_invoices || canIncludeUnpaidEmailData)
+    && (!messageTemplateOptions.include_pickup_boxes || canIncludePickupEmailData);
   const totals = selectedInvoices.reduce((summary, invoice) => {
     const balance = invoiceBalance(invoice);
     return {
@@ -509,23 +547,30 @@ export default function CrmAdmin({
   useEffect(() => {
     setContactDraft(selected ? { nombre: selected.nombre || "", email: selected.email || "", telefono: selected.telefono || "", puerto: selected.puerto || "" } : EMPTY_CONTACT);
     setContactEditing(false);
+    setMessageTemplate("CUSTOM");
+    setMessageTemplateOptions({ include_unpaid_invoices: false, include_pickup_boxes: false });
+    setMessageSubject("Message from Caribex Logistics");
+    setMessageDraft("");
+    setMessageRetryPending(false);
+    messageAttemptIdRef.current = null;
   }, [selected?.id, selected?.nombre, selected?.email, selected?.telefono, selected?.puerto]);
 
   useEffect(() => {
     if (!selected?.id) {
       setRecords(EMPTY_RECORDS);
-      setSectionPages({ notes: emptyPage(), followups: emptyPage(), followupEvents: emptyPage(), contactHistory: emptyPage() });
-      setSectionErrors({ notes: null, followups: null, followupEvents: null, contactHistory: null });
-      setSectionLoading({ notes: false, followups: false, followupEvents: false, contactHistory: false });
+      setSectionPages({ notes: emptyPage(), followups: emptyPage(), followupEvents: emptyPage(), contactHistory: emptyPage(), messages: emptyPage() });
+      setSectionErrors({ notes: null, followups: null, followupEvents: null, contactHistory: null, messages: null });
+      setSectionLoading({ notes: false, followups: false, followupEvents: false, contactHistory: false, messages: false });
       setCrmLoading(false);
       return;
     }
     let active = true;
     const generation = ++requestGeneration.current;
     setCrmLoading(true);
-    setSectionLoading({ notes: true, followups: true, followupEvents: true, contactHistory: true });
-    setSectionErrors({ notes: null, followups: null, followupEvents: null, contactHistory: null });
+    setSectionLoading({ notes: true, followups: true, followupEvents: true, contactHistory: true, messages: true });
+    setSectionErrors({ notes: null, followups: null, followupEvents: null, contactHistory: null, messages: null });
     setNoteDraft("");
+    setMessageDraft("");
     setTaskDraft({ title: "", details: "", due_date: getLocalDateInputValue(), priority: "NORMAL" });
     const loadFirstPage = async (section: SectionKey) => {
       try {
@@ -573,9 +618,9 @@ export default function CrmAdmin({
     requestGeneration.current += 1;
     setSelectedId(id);
     setRecords(EMPTY_RECORDS);
-    setSectionPages({ notes: emptyPage(), followups: emptyPage(), followupEvents: emptyPage(), contactHistory: emptyPage() });
-    setSectionErrors({ notes: null, followups: null, followupEvents: null, contactHistory: null });
-    setSectionLoading({ notes: false, followups: false, followupEvents: false, contactHistory: false });
+    setSectionPages({ notes: emptyPage(), followups: emptyPage(), followupEvents: emptyPage(), contactHistory: emptyPage(), messages: emptyPage() });
+    setSectionErrors({ notes: null, followups: null, followupEvents: null, contactHistory: null, messages: null });
+    setSectionLoading({ notes: false, followups: false, followupEvents: false, contactHistory: false, messages: false });
     setTab("invoices");
     setCrmError(null);
     setCrmNotice(null);
@@ -633,6 +678,74 @@ export default function CrmAdmin({
       setCrmError(error instanceof Error ? error.message : "Note could not be saved");
     } finally {
       setCrmBusy(false);
+    }
+  };
+
+  const applyMessagePreset = (template: Exclude<CrmMessageTemplate, "CUSTOM">, options: CrmMessageTemplateOptions, language = messageLanguage) => {
+    if (!selected) return;
+    setMessageTemplate(template);
+    setMessageTemplateOptions(options);
+    const unpaidInvoices = options.include_unpaid_invoices && canIncludeUnpaidEmailData
+      ? selectedInvoices.flatMap((invoice) => {
+        if (!invoiceIsUnpaid(invoice)) return [];
+        const balance = invoiceBalance(invoice).balance;
+        return balance === null ? [] : [{ invoiceNumber: invoice.invoice_number, tracking: invoice.tracking, balance }];
+      })
+      : [];
+    const pickupBoxes = (template === "BOXES_READY" || options.include_pickup_boxes) && canIncludePickupEmailData
+      ? selectedReadyPickupBoxes.map((shipment) => ({
+        tracking: shipment.tracking,
+        description: shipment.tipo_paquete || "Ready for pickup",
+      }))
+      : [];
+    const message = buildCrmPresetMessage(template, selected.nombre, options, unpaidInvoices, pickupBoxes, language);
+    setMessageSubject(message.subject);
+    setMessageDraft(message.body);
+  };
+
+  const selectCustomMessage = () => {
+    setMessageTemplate("CUSTOM");
+    setMessageTemplateOptions({ include_unpaid_invoices: false, include_pickup_boxes: false });
+    setMessageSubject("Message from Caribex Logistics");
+    setMessageDraft("");
+  };
+
+  const submitMessage = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!selected || !selected.email || !messageSubject.trim() || !messageDraft.trim() || !messageDataReady) return;
+    setMessageSending(true);
+    setCrmError(null);
+    setCrmNotice(null);
+    const messageId = messageAttemptIdRef.current || crypto.randomUUID();
+    messageAttemptIdRef.current = messageId;
+    try {
+      const payload = await crmFetch("/api/admin/crm", "POST", {
+        action: "send_message",
+        message_id: messageId,
+        customer_id: selected.id,
+        template_key: messageTemplate,
+        template_options: messageTemplateOptions,
+        language_code: messageLanguage,
+        subject: messageSubject.trim(),
+        body: messageDraft.trim(),
+      });
+      messageAttemptIdRef.current = null;
+      setMessageRetryPending(false);
+      setMessageTemplate("CUSTOM");
+      setMessageTemplateOptions({ include_unpaid_invoices: false, include_pickup_boxes: false });
+      setMessageDraft("");
+      setMessageSubject("Message from Caribex Logistics");
+      setCrmNotice(payload.alreadySent
+        ? "This message had already been accepted by Resend. Customer delivery is not confirmed."
+        : "Resend accepted the message. Delivery to the customer’s inbox is not confirmed.");
+      setRefreshSequence((value) => value + 1);
+    } catch (error) {
+      const retryable = error instanceof CrmRequestError && error.retryable;
+      if (!retryable) messageAttemptIdRef.current = null;
+      setMessageRetryPending(retryable);
+      setCrmError(error instanceof Error ? error.message : "Message could not be sent");
+    } finally {
+      setMessageSending(false);
     }
   };
 
@@ -919,7 +1032,54 @@ export default function CrmAdmin({
           <section className="caribex-crm-panel caribex-crm-history-panel"><div className="caribex-crm-panel-heading"><div><h4>Customer activity history</h4><p>Contact edits, notes, and follow-up task events.</p></div><span>{activityLoadedCount} loaded{activityTotalCount > activityLoadedCount ? ` of ${activityTotalCount}` : ""}</span></div><div className="caribex-crm-timeline">{(sectionErrors.notes || sectionErrors.followupEvents || sectionErrors.contactHistory) && <div className="caribex-crm-feedback is-error" role="alert"><AlertCircle size={16} /> Some activity history could not be loaded. {onRetryInvoices && <button type="button" className="pa-secondary-btn" onClick={() => setRefreshSequence((value) => value + 1)}>Retry activity load</button>}</div>}{activity.map((item) => <article className="caribex-crm-timeline-item" key={item.id}><span className={`caribex-crm-timeline-marker is-${item.kind}`} /> <div><strong>{item.title}</strong><p>{item.text}</p><small>{item.actor} · {dateLabel(item.createdAt)}</small></div></article>)}{CRM_SECTIONS.filter((section) => ["notes", "followupEvents", "contactHistory"].includes(section) && sectionPages[section].hasMore).length > 0 && <button type="button" className="pa-secondary-btn" disabled={sectionLoading.notes || sectionLoading.followupEvents || sectionLoading.contactHistory} onClick={() => { ( ["notes", "followupEvents", "contactHistory"] as SectionKey[]).filter((section) => sectionPages[section].hasMore).forEach((section) => { void loadOlder(section); }); }}>{sectionLoading.notes || sectionLoading.followupEvents || sectionLoading.contactHistory ? "Loading older activity…" : "Load older activity"}</button>}{(sectionLoading.notes || sectionLoading.followupEvents || sectionLoading.contactHistory) && <p className="caribex-crm-loading" role="status">Loading activity history…</p>}{!sectionLoading.notes && !sectionLoading.followupEvents && !sectionLoading.contactHistory && !sectionErrors.notes && !sectionErrors.followupEvents && !sectionErrors.contactHistory && activity.length === 0 && <p className="caribex-crm-empty">No CRM activity recorded yet.</p>}</div></section>
         </div>}
 
-        {tab === "message" && <div className="caribex-crm-panel"><div className="caribex-crm-panel-heading"><div><h4>Send a message</h4><p>Messaging and delivery history are not part of this CRM implementation.</p></div></div><div className="caribex-crm-placeholder"><MessageCircle size={24} /><strong>Messaging is not enabled</strong><span>{selected.email ? `The customer email is ${selected.email}.` : "This customer has no email address on file."} No message has been sent.</span></div></div>}
+        {tab === "message" && <div className="caribex-crm-message-workspace">
+          <section className="caribex-crm-panel"><div className="caribex-crm-panel-heading"><div><h4>Send a message</h4><p>Messages are sent from the shared Caribex address through Resend. The recipient is the email currently saved on this customer’s account.</p></div></div>
+            <form className="caribex-crm-form" onSubmit={(event) => void submitMessage(event)}>
+              <div className="caribex-crm-message-language" role="group" aria-label="Message language">
+                <strong>Message language:</strong>
+                <button type="button" className={messageLanguage === "EN" ? "is-active" : ""} disabled={messageSending || messageRetryPending} onClick={() => { setMessageLanguage("EN"); if (messageTemplate !== "CUSTOM") applyMessagePreset(messageTemplate, messageTemplateOptions, "EN"); }}>English</button>
+                <button type="button" className={messageLanguage === "ES" ? "is-active" : ""} disabled={messageSending || messageRetryPending} onClick={() => { setMessageLanguage("ES"); if (messageTemplate !== "CUSTOM") applyMessagePreset(messageTemplate, messageTemplateOptions, "ES"); }}>Español</button>
+              </div>
+              <p className="caribex-crm-email-hint">When Resend accepts an email, a sender-attributed note is added to Notes; the full message and provider status remain in Email history.</p>
+              <label>From<input readOnly value="info@caribexlogisticsgroup.com" /></label>
+              <label>To<input readOnly value={selected.email || ""} placeholder="No email address on file" /></label>
+              {!selected.email && <p className="caribex-crm-email-hint">Add an email address in Contact details before sending.</p>}
+              <div className="caribex-crm-email-presets" role="group" aria-label="Email presets">
+                <button type="button" className={messageTemplate === "THANK_YOU_PAYMENT" ? "is-active" : ""} disabled={messageSending || messageRetryPending} onClick={() => applyMessagePreset("THANK_YOU_PAYMENT", { include_unpaid_invoices: false, include_pickup_boxes: false })}>Thank you for your payment</button>
+                <button type="button" className={messageTemplate === "UNPAID_INVOICE" ? "is-active" : ""} disabled={messageSending || messageRetryPending} onClick={() => applyMessagePreset("UNPAID_INVOICE", { include_unpaid_invoices: canIncludeUnpaidEmailData, include_pickup_boxes: false })}>You owe these invoices</button>
+                <button type="button" className={messageTemplate === "BOXES_READY" ? "is-active" : ""} disabled={messageSending || messageRetryPending} onClick={() => applyMessagePreset("BOXES_READY", { include_unpaid_invoices: false, include_pickup_boxes: false })}>Boxes waiting for pickup</button>
+                <button type="button" className={messageTemplate === "CUSTOM" ? "is-active" : ""} disabled={messageSending || messageRetryPending} onClick={selectCustomMessage}>Blank message</button>
+              </div>
+              {(messageTemplate === "THANK_YOU_PAYMENT" || messageTemplate === "UNPAID_INVOICE") && <fieldset className="caribex-crm-message-options" disabled={messageSending || messageRetryPending}>
+                <legend>Include in this message</legend>
+                <label><input type="checkbox" checked={messageTemplateOptions.include_unpaid_invoices} disabled={!canIncludeUnpaidEmailData && !messageTemplateOptions.include_unpaid_invoices} onChange={(event) => applyMessagePreset(messageTemplate as Exclude<CrmMessageTemplate, "CUSTOM">, { ...messageTemplateOptions, include_unpaid_invoices: event.target.checked })} /> Unpaid invoices and current balances</label>
+                <label><input type="checkbox" checked={messageTemplateOptions.include_pickup_boxes} disabled={!canIncludePickupEmailData && !messageTemplateOptions.include_pickup_boxes} onChange={(event) => applyMessagePreset(messageTemplate as Exclude<CrmMessageTemplate, "CUSTOM">, { ...messageTemplateOptions, include_pickup_boxes: event.target.checked })} /> Boxes still ready for pickup</label>
+                {!canIncludeUnpaidEmailData && <small>Invoice details are unavailable until invoice and payment balances finish loading successfully.</small>}
+                {!canIncludePickupEmailData && <small>Pickup details are unavailable until shipment data finishes loading successfully.</small>}
+              </fieldset>}
+              {messageTemplate === "BOXES_READY" && !canIncludePickupEmailData && <p className="caribex-crm-email-hint">Pickup details are unavailable until shipment data finishes loading successfully.</p>}
+              {messageTemplate === "BOXES_READY" && canIncludePickupEmailData && selectedReadyPickupBoxes.length === 0 && <p className="caribex-crm-email-hint">No boxes are currently classified as ready for pickup for this customer.</p>}
+              <label>Subject<input required maxLength={200} value={messageSubject} disabled={messageSending || messageRetryPending} onChange={(event) => setMessageSubject(event.target.value)} /></label>
+              <label>Message<textarea required maxLength={10000} rows={8} value={messageDraft} disabled={messageSending || messageRetryPending} onChange={(event) => setMessageDraft(event.target.value)} placeholder="Write your message to the customer…" /></label>
+              {messageRetryPending && <p className="caribex-crm-email-hint" role="note">Resend did not confirm this attempt. Keep the message unchanged and retry safely; duplicate requests use the same idempotency key for 24 hours.</p>}
+              <div className="caribex-crm-form-actions"><small>{messageDraft.length.toLocaleString()}/10,000 characters</small><button type="submit" className="pa-primary-btn" disabled={messageSending || !selected.email || !messageSubject.trim() || !messageDraft.trim() || !messageDataReady}><Send size={15} /> {messageSending ? "Sending…" : messageRetryPending ? "Retry same attempt" : "Send email"}</button></div>
+            </form>
+            <p className="caribex-crm-readonly-note">A successful Resend response means the provider accepted the email; it does not confirm delivery to the customer’s inbox.</p>
+          </section>
+          <section className="caribex-crm-panel caribex-crm-message-history"><div className="caribex-crm-panel-heading"><div><h4>Email history</h4><p>CRM send attempts for this customer, including who sent them and the provider status.</p></div><span>{records.messages.length} loaded{sectionPages.messages.total > records.messages.length ? ` of ${sectionPages.messages.total}` : ""}</span></div>
+            {sectionErrors.messages && <div className="caribex-crm-feedback is-error" role="alert"><AlertCircle size={16} /> Email history could not be loaded: {sectionErrors.messages} <button type="button" className="pa-secondary-btn" onClick={() => setRefreshSequence((value) => value + 1)}>Retry</button></div>}
+            <div className="caribex-crm-record-list">{records.messages.map((message) => <article className="caribex-crm-message-record" key={message.id}>
+              <div className="caribex-crm-message-record-heading"><div><strong>{message.subject}</strong><small>{message.template_key === "THANK_YOU_PAYMENT" ? "Thank-you preset" : message.template_key === "UNPAID_INVOICE" ? "Unpaid-invoice preset" : message.template_key === "BOXES_READY" ? "Pickup-ready preset" : "Blank/custom message"} · {message.language_code === "ES" ? "Spanish" : "English"} · To {message.recipient_email} · {message.created_by_name}{message.created_by_email ? ` (${message.created_by_email})` : ""} · {dateLabel(message.created_at)}</small></div><span className={`caribex-crm-status is-message-${message.status.toLowerCase()}`}>{message.status === "SENT" ? "Accepted by Resend" : message.status === "FAILED" ? "Failed" : "Pending"}</span></div>
+              <p>{message.body}</p>
+              {message.provider_error && <small className="caribex-crm-message-error">{message.provider_error}</small>}
+              {message.status === "PENDING" && <small className="caribex-crm-message-error">Check the Resend dashboard before composing a replacement; this attempt may have been accepted.</small>}
+            </article>)}
+              {sectionLoading.messages && <p className="caribex-crm-loading" role="status">Loading email history…</p>}
+              {!sectionLoading.messages && !sectionErrors.messages && records.messages.length === 0 && <p className="caribex-crm-empty">No CRM emails have been sent to this customer yet.</p>}
+              {sectionPages.messages.hasMore && <button type="button" className="pa-secondary-btn" disabled={sectionLoading.messages} onClick={() => void loadOlder("messages")}>{sectionLoading.messages ? "Loading…" : "Load older messages"}</button>}
+            </div>
+          </section>
+        </div>}
       </main>}
     </div>
     {paymentHistoryInvoice && <PaymentLedgerDialog invoice={{ id: paymentHistoryInvoice.id, tracking: paymentHistoryInvoice.invoice_number || paymentHistoryInvoice.tracking, total: paymentHistoryInvoice.total, clienteNombre: paymentHistoryInvoice.clienteNombre, clienteNumero: paymentHistoryInvoice.clienteNumero }} mode="history" onClose={() => setPaymentHistoryInvoice(null)} onChanged={() => undefined} canReverse={false} />}

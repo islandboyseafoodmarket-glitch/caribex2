@@ -4001,6 +4001,31 @@ main {
 .caribex-crm-task-top small { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem; margin-top: .3rem; color: #64748b; font-size: .68rem; }
 .caribex-crm-task-status { display: grid; flex: 0 0 140px; gap: .25rem; color: #64748b; font-size: .66rem; font-weight: 700; }
 .caribex-crm-task p { margin-top: .55rem; color: #475569; }
+.caribex-crm-message-workspace { display: grid; grid-template-columns: minmax(280px,.9fr) minmax(0,1.1fr); gap: .8rem; align-items: start; }
+.caribex-crm-message-workspace > .caribex-crm-panel { min-width: 0; }
+.caribex-crm-email-hint { margin: 0; color: #92400e; font-size: .75rem; line-height: 1.45; }
+.caribex-crm-message-language, .caribex-crm-email-presets { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; }
+.caribex-crm-message-language { color: #475569; font-size: .74rem; }
+.caribex-crm-message-language button, .caribex-crm-email-presets button { min-height: 34px; padding: .42rem .7rem; border: 1px solid #cbd5e1; border-radius: .48rem; background: #fff; color: #334155; font: inherit; font-size: .73rem; font-weight: 750; cursor: pointer; }
+.caribex-crm-message-language button.is-active, .caribex-crm-email-presets button.is-active { border-color: #102d54; background: #102d54; color: #fff; }
+.caribex-crm-message-language button:disabled, .caribex-crm-email-presets button:disabled { opacity: .62; cursor: wait; }
+.caribex-crm-email-presets { padding: .2rem 0; }
+.caribex-crm-email-presets button { min-height: 38px; }
+.caribex-crm-message-options { display: grid; gap: .5rem; min-width: 0; margin: 0; padding: .75rem; border: 1px solid #dbe3ec; border-radius: .6rem; background: #f8fafc; }
+.caribex-crm-message-options legend { padding: 0 .25rem; color: #475569; font-size: .75rem; font-weight: 750; }
+.caribex-crm-form .caribex-crm-message-options label { display: flex; grid-template-columns: none; align-items: center; gap: .5rem; color: #334155; font-weight: 600; }
+.caribex-crm-message-options input[type="checkbox"] { width: 1rem; height: 1rem; margin: 0; accent-color: #1d4ed8; }
+.caribex-crm-message-options small { color: #92400e; font-size: .69rem; line-height: 1.4; }
+.caribex-crm-message-record { padding: .75rem; border: 1px solid #e2e8f0; border-radius: .65rem; background: #f8fafc; }
+.caribex-crm-message-record-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: .65rem; }
+.caribex-crm-message-record-heading > div { min-width: 0; }
+.caribex-crm-message-record-heading strong { display: block; color: #0f172a; font-size: .82rem; overflow-wrap: anywhere; }
+.caribex-crm-message-record-heading small { display: block; margin-top: .28rem; color: #64748b; font-size: .67rem; overflow-wrap: anywhere; }
+.caribex-crm-message-record > p { margin: .55rem 0 0; color: #334155; font-size: .78rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.caribex-crm-status.is-message-sent { background: #dcfce7; color: #166534; }
+.caribex-crm-status.is-message-failed { background: #fee2e2; color: #991b1b; }
+.caribex-crm-status.is-message-pending { background: #fef3c7; color: #92400e; }
+.caribex-crm-message-error { display: block; margin-top: .45rem; color: #991b1b; font-size: .7rem; overflow-wrap: anywhere; }
 .caribex-crm-timeline { display: grid; gap: 0; }
 .caribex-crm-timeline-item { position: relative; display: grid; grid-template-columns: 16px minmax(0,1fr); gap: .55rem; padding: .2rem 0 .8rem; }
 .caribex-crm-timeline-item:not(:last-child)::before { position: absolute; top: 15px; bottom: 0; left: 6px; width: 2px; background: #e2e8f0; content: ""; }
@@ -4011,7 +4036,7 @@ main {
 .caribex-crm-timeline-item strong { color: #1e293b; font-size: .78rem; }
 .caribex-crm-timeline-item p { margin: .15rem 0; color: #475569; font-size: .76rem; overflow-wrap: anywhere; }
 .caribex-crm-timeline-item small { color: #64748b; font-size: .67rem; }
-@media (max-width: 900px) { .caribex-crm-workspace { grid-template-columns: 1fr; } .caribex-crm-history-panel { grid-column: auto; } }
+@media (max-width: 900px) { .caribex-crm-workspace, .caribex-crm-message-workspace { grid-template-columns: 1fr; } .caribex-crm-history-panel { grid-column: auto; } }
 @media (max-width: 560px) { .caribex-crm-form-grid { grid-template-columns: 1fr; } .caribex-crm-task-top { flex-direction: column; } .caribex-crm-task-status { width: 100%; flex-basis: auto; } }
 
 
