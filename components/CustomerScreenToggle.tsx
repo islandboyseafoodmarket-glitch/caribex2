@@ -87,7 +87,7 @@ export default function CustomerScreenToggle({ customerId }: { customerId: strin
           ? "On TV"
           : isWaiting
             ? `Waiting${waitingIndex >= 0 ? ` · #${waitingIndex + 1}` : ""}`
-            : "Not queued";
+            : "Not on TV";
 
   return (
     <div className="crm-tv-control">
@@ -95,7 +95,7 @@ export default function CustomerScreenToggle({ customerId }: { customerId: strin
         type="button"
         className={`crm-tv-toggle${isOnTv ? " is-active" : isWaiting ? " is-waiting" : ""}`}
         aria-pressed={isQueued}
-        title={isOnTv ? "This customer is active on TV. Click to remove them from the queue." : isWaiting ? `This customer is waiting at position ${waitingIndex + 1}. Click to remove them from the queue.` : "This customer is not queued. Click to add them to the TV queue."}
+        title={isOnTv ? "This customer is active on TV. Click to remove them from the TV list." : isWaiting ? `This customer is waiting at position ${waitingIndex + 1} on the TV list. Click to remove them from the TV list.` : "This customer is not on TV. Click to add them to the TV list."}
         onClick={() => void toggle()}
         disabled={loading || busy || Boolean(error)}
       >

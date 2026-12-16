@@ -6,19 +6,16 @@ import { Monitor, RefreshCw, Volume2, VolumeX } from "lucide-react";
 import { supabase } from "../../lib/supabaseClient";
 import { formatPortName } from "../../lib/port-format";
 import { formatStaffDateTime } from "../../lib/staff-date-format";
-import { isCustomerScreenPackagePickedUp, sortCustomerScreenPackagesNewestFirst } from "../../lib/customer-screen-data";
+import { newlyAddedTvCustomerIds, sortCustomerScreenPackagesNewestFirst } from "../../lib/customer-screen-data";
+import { CUSTOMER_SCREEN_VERSION } from "../../lib/customer-screen-version";
 
 type DisplayPackage = {
   id: string;
   tracking: string;
-  kind: string;
   dimensions: string | null;
-  status: string;
   stage: string;
-  container_labels: string[];
-  last_scan_at: string | null;
+  created_at: string | null;
 };
-
 type DisplayCustomer = {
   id: string;
   name: string;
@@ -32,7 +29,7 @@ type DisplayCustomerEntry = {
   added_at: string;
   customer: DisplayCustomer;
   packages: DisplayPackage[];
-  counts: { total: number; unloaded: number; pickedUp: number; earlierContainers: number };
+  counts: { total: number; unloaded: number; pickedUp: number; earlierPackages: number };
 };
 
 type DisplayData = {
@@ -56,15 +53,6 @@ function displayDate(value: string | null) {
   return Number.isFinite(date.getTime()) ? formatStaffDateTime(date) : "Date not recorded / Fecha no registrada";
 }
 
-function stageLabel(stage: string) {
-  if (stage === "FLORIDA") return "Received in Florida / Recibido en Florida";
-  if (stage === "WAITING_CONTAINER") return "Waiting for a container / En espera de contenedor";
-  if (stage === "ON_CONTAINER") return "On container / En contenedor";
-  if (stage === "ROATAN_PICKUP") return "Unloaded · waiting for pickup / Descargado · esperando retiro";
-  if (stage === "PICKED_UP") return "Picked up / Retirado";
-  return "Status not classified / Estado sin clasificar";
-}
-
 function orderedActiveCustomers(display: DisplayData) {
   const entries = new Map(display.customers.map((entry) => [entry.customer_id, entry]));
   const orderedIds = display.active_customer_ids.length
@@ -83,12 +71,14 @@ export default function CustomerScreenPage() {
   const [error, setError] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
   const [soundEnabled, setSoundEnabled] = useState(false);
+  const [highlightedQueueIds, setHighlightedQueueIds] = useState<Set<number>>(new Set());
   const audioContextRef = useRef<AudioContext | null>(null);
-  const activeQueueIdsRef = useRef<Set<number> | null>(null);
-  const processedQueueIdsRef = useRef<Set<number>>(new Set());
-  const pendingQueueIdsRef = useRef<number[]>([]);
+  const tvCustomerIdsRef = useRef<Set<string> | null>(null);
+  const pendingAnnouncementCustomerIdsRef = useRef<string[]>([]);
+  const pendingCardFlashCustomerIdsRef = useRef<Set<string>>(new Set());
+  const arrivalFlashTimersRef = useRef<Map<number, number>>(new Map());
   const drainingAlertsRef = useRef(false);
-  // Try audio on first arrival; browsers may reject this until staff taps the speaker control.
+  // Try autoplay where permitted; if blocked, keep arrivals queued until the operator enables sound.
   const soundEnabledRef = useRef(true);
   const requestInFlightRef = useRef(false);
 
@@ -105,40 +95,57 @@ export default function CustomerScreenPage() {
       if (context.state !== "running") return false;
 
       const startAt = context.currentTime + 0.03;
-      [0, 0.24, 0.48].forEach((offset) => {
+      const tones = [784, 988, 1318.51];
+      tones.forEach((frequency, index) => {
+        const offset = index * 0.31;
         const at = startAt + offset;
         const oscillator = context.createOscillator();
         const gain = context.createGain();
-        oscillator.type = "sine";
-        oscillator.frequency.setValueAtTime(880, at);
+        oscillator.type = "triangle";
+        oscillator.frequency.setValueAtTime(frequency, at);
         gain.gain.setValueAtTime(0.0001, at);
-        gain.gain.exponentialRampToValueAtTime(0.075, at + 0.015);
-        gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.14);
+        gain.gain.exponentialRampToValueAtTime(0.28, at + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.25);
         oscillator.connect(gain);
         gain.connect(context.destination);
         oscillator.start(at);
-        oscillator.stop(at + 0.15);
+        oscillator.stop(at + 0.26);
       });
       // Wait through the final tone so queued customer alerts never overlap.
-      await new Promise((resolve) => window.setTimeout(resolve, 700));
+      await new Promise((resolve) => window.setTimeout(resolve, 1000));
       return true;
     } catch {
       return false;
     }
   }, []);
 
+  const flashNewCustomerCard = useCallback((queueId: number) => {
+    const existingTimer = arrivalFlashTimersRef.current.get(queueId);
+    if (existingTimer !== undefined) window.clearTimeout(existingTimer);
+    setHighlightedQueueIds((current) => new Set(current).add(queueId));
+    const timer = window.setTimeout(() => {
+      setHighlightedQueueIds((current) => {
+        const next = new Set(current);
+        next.delete(queueId);
+        return next;
+      });
+      arrivalFlashTimersRef.current.delete(queueId);
+    }, 3000);
+    arrivalFlashTimersRef.current.set(queueId, timer);
+  }, []);
+
   const drainAnnouncementQueue = useCallback(async () => {
     if (drainingAlertsRef.current) return;
     drainingAlertsRef.current = true;
     try {
-      while (pendingQueueIdsRef.current.length && soundEnabledRef.current) {
+      while (pendingAnnouncementCustomerIdsRef.current.length && soundEnabledRef.current) {
         const played = await playThreeBeeps();
         if (!played) {
           soundEnabledRef.current = false;
           setSoundEnabled(false);
           break;
         }
-        pendingQueueIdsRef.current.shift();
+        pendingAnnouncementCustomerIdsRef.current.shift();
         setSoundEnabled(true);
       }
     } finally {
@@ -164,32 +171,42 @@ export default function CustomerScreenPage() {
       if (!response.ok) throw new Error(body.error || "Customer display is temporarily unavailable.");
       const nextDisplay = body as DisplayData;
       const active = orderedActiveCustomers(nextDisplay);
-      const nextActiveIds = new Set(active.map((entry) => entry.queue_id));
-      const previousActiveIds = activeQueueIdsRef.current;
-      activeQueueIdsRef.current = nextActiveIds;
+      const currentTvCustomerIds = new Set([
+        ...active.map((entry) => entry.customer_id),
+        ...(Array.isArray(nextDisplay.waiting_customer_ids) ? nextDisplay.waiting_customer_ids : []),
+      ]);
+      const previousTvCustomerIds = tvCustomerIdsRef.current;
+      tvCustomerIdsRef.current = currentTvCustomerIds;
+      const newlyAddedCustomerIds = newlyAddedTvCustomerIds(previousTvCustomerIds, Array.from(currentTvCustomerIds));
+      for (const customerId of newlyAddedCustomerIds) {
+        pendingAnnouncementCustomerIdsRef.current.push(customerId);
+        pendingCardFlashCustomerIdsRef.current.add(customerId);
+      }
       for (const entry of active) {
-        if (!previousActiveIds?.has(entry.queue_id) && !processedQueueIdsRef.current.has(entry.queue_id)) {
-          processedQueueIdsRef.current.add(entry.queue_id);
-          pendingQueueIdsRef.current.push(entry.queue_id);
-        }
+        if (pendingCardFlashCustomerIdsRef.current.delete(entry.customer_id)) flashNewCustomerCard(entry.queue_id);
       }
       setDisplay(nextDisplay);
       setLastUpdated(new Date().toISOString());
       setError(null);
-      if (pendingQueueIdsRef.current.length) void drainAnnouncementQueue();
+      if (pendingAnnouncementCustomerIdsRef.current.length) void drainAnnouncementQueue();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Customer display is temporarily unavailable.");
     } finally {
       requestInFlightRef.current = false;
       setLoading(false);
     }
-  }, [drainAnnouncementQueue, router]);
+  }, [drainAnnouncementQueue, flashNewCustomerCard, router]);
 
   useEffect(() => {
     void refresh();
     const interval = window.setInterval(() => void refresh(), 10000);
     return () => window.clearInterval(interval);
   }, [refresh]);
+
+  useEffect(() => () => {
+    arrivalFlashTimersRef.current.forEach((timer) => window.clearTimeout(timer));
+    arrivalFlashTimersRef.current.clear();
+  }, []);
 
   const toggleSound = async () => {
     if (soundEnabled) {
@@ -206,7 +223,7 @@ export default function CustomerScreenPage() {
       const enabled = context.state === "running";
       soundEnabledRef.current = enabled;
       setSoundEnabled(enabled);
-      if (enabled && pendingQueueIdsRef.current.length) void drainAnnouncementQueue();
+      if (enabled && pendingAnnouncementCustomerIdsRef.current.length) void drainAnnouncementQueue();
     } catch {
       soundEnabledRef.current = false;
       setSoundEnabled(false);
@@ -218,11 +235,10 @@ export default function CustomerScreenPage() {
 
   return <main className="customer-tv-screen">
     <header className="customer-tv-header">
-      <div className="customer-tv-brand"><strong>Customer package display</strong><span>Pantalla de paquetes para clientes</span></div>
       <div className="customer-tv-header-actions">
-        <span className="customer-tv-live"><i aria-hidden="true" /> Live display / En vivo</span>
+        <span className="customer-tv-version" aria-label={`Customer TV screen version ${CUSTOMER_SCREEN_VERSION}`} title={`Customer TV screen version ${CUSTOMER_SCREEN_VERSION}`}>TV v{CUSTOMER_SCREEN_VERSION}</span>
         <span className="customer-tv-sync">{lastUpdated ? `Updated / Actualizado ${displayDate(lastUpdated)}` : "Connecting / Conectando…"}</span>
-        <button type="button" className={`customer-tv-sound-toggle${soundEnabled ? " is-active" : ""}`} onClick={() => void toggleSound()} aria-label={soundEnabled ? "Disable audio alerts / Desactivar alertas de audio" : "Enable audio alerts / Activar alertas de audio"} aria-pressed={soundEnabled} title={soundEnabled ? "Disable audio alerts / Desactivar alertas de audio" : "Enable audio alerts / Activar alertas de audio"}>{soundEnabled ? <Volume2 size={17} /> : <VolumeX size={17} />}</button>
+        <button type="button" className={`customer-tv-sound-toggle${soundEnabled ? " is-active" : ""}`} style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "0.35rem", width: "auto", minWidth: 34, padding: "0 0.6rem", whiteSpace: "nowrap" }} onClick={() => void toggleSound()} aria-label={soundEnabled ? "Disable audio alerts / Desactivar alertas de audio" : "Enable audio alerts / Activar alertas de audio"} aria-pressed={soundEnabled} title={soundEnabled ? "Disable audio alerts / Desactivar alertas de audio" : "Enable audio alerts / Activar alertas de audio"}>{soundEnabled ? <Volume2 size={17} /> : <VolumeX size={17} />}<span>{soundEnabled ? "Sound on / Sonido activado" : "Enable sound / Activar sonido"}</span></button>
         <button type="button" onClick={() => void refresh()} aria-label="Refresh TV display / Actualizar pantalla" title="Refresh / Actualizar"><RefreshCw size={17} /></button>
       </div>
     </header>
@@ -232,39 +248,33 @@ export default function CustomerScreenPage() {
     {!loading && !error && activeCustomers.length === 0 && <div className="customer-tv-empty"><Monitor size={44} /><strong>No customers on TV / No hay clientes en pantalla</strong><span>{waitingCount ? `${waitingCount} customer(s) waiting in the queue / cliente(s) esperando en la fila.` : "Add a customer from CRM to show their package details here. / Agregue un cliente desde CRM para mostrar sus paquetes aquí."}</span></div>}
 
     {activeCustomers.length > 0 && <>
-      <section className="customer-tv-queue-summary" aria-live="polite">
-        <span>{activeCustomers.length} / {MAX_ACTIVE_CUSTOMERS} active customer(s) / cliente(s) activos</span>
-        {waitingCount > 0 && <strong>{waitingCount} waiting / esperando</strong>}
-      </section>
+      {waitingCount > 0 && <section className="customer-tv-queue-summary" aria-live="polite"><strong>{waitingCount} waiting / esperando</strong></section>}
       <section className="customer-tv-customer-grid" aria-label="Active customers / Clientes activos">
         {activeCustomers.map((entry) => {
           const packages = sortCustomerScreenPackagesNewestFirst(entry.packages || []);
-          return <article className="customer-tv-customer-card" key={entry.queue_id}>
-            <div className="customer-tv-card-account">Account / Cuenta <strong>#{entry.customer.account_number ?? "—"}</strong></div>
-            <div className="customer-tv-card-counts" aria-label="Package counts / Conteo de paquetes">
-              <div><small>Descargadas / Unloaded</small><strong>{entry.counts?.unloaded ?? 0}</strong></div>
-              <div><small>Retiradas / Picked up</small><strong>{entry.counts?.pickedUp ?? 0}</strong></div>
-              <div><small>Anteriores / Earlier</small><strong>{entry.counts?.earlierContainers ?? 0}</strong></div>
+          return <article className={`customer-tv-customer-card${highlightedQueueIds.has(entry.queue_id) ? " is-arrival-highlighted" : ""}`} key={entry.queue_id}>
+            <div className="customer-tv-card-summary">
+              <div className="customer-tv-card-account" aria-label={`Account / Cuenta ${entry.customer.account_number ?? "not recorded"}`}>
+                <strong>{entry.customer.account_number ?? "—"}</strong>
+              </div>
+              <div className="customer-tv-card-counts" aria-label="Package counts / Conteo de paquetes">
+                <div className="is-unloaded"><strong>{entry.counts?.unloaded ?? 0}</strong><small><span>Descargadas</span><span>Unloaded</span></small></div>
+                <div className="is-picked-up"><strong>{entry.counts?.pickedUp ?? 0}</strong><small><span>Retiradas</span><span>Picked up</span></small></div>
+                <div className="is-earlier" title="Older unloaded packages still in storage from previous containers / Paquetes descargados anteriores que siguen almacenados"><strong>{entry.counts?.earlierPackages ?? 0}</strong><small><span>Anteriores</span><span>Earlier</span></small></div>
+              </div>
             </div>
             <div className="customer-tv-card-customer">
               <h1>{entry.customer.name}</h1>
               {entry.customer.port && <p>{formatPortName(entry.customer.port, "Location not recorded / Ubicación no registrada")}</p>}
             </div>
-            <div className="customer-tv-card-package-heading"><span>Tracking / Seguimiento</span><span>{packages.length} package(s) / paquete(s)</span></div>
             {packages.length ? <div className="customer-tv-card-package-list">{packages.map((item) => {
-              const pickedUp = isCustomerScreenPackagePickedUp(item.stage);
               return <div className="customer-tv-card-package" key={item.id}>
                 <div className="customer-tv-card-package-main">
-                  <strong className={pickedUp ? "is-picked-up" : "is-not-picked-up"}>{item.tracking}</strong>
-                  <span>{item.kind}{item.dimensions ? ` · ${item.dimensions}` : ""}</span>
-                </div>
-                <div className="customer-tv-card-package-detail">
-                  <span className={`customer-tv-package-status${pickedUp ? " is-picked-up" : " is-neutral"}`}>{stageLabel(item.stage)}</span>
-                  {item.container_labels?.length > 0 && <span className="customer-tv-package-container">Container / Contenedor: {item.container_labels.join(", ")}</span>}
-                  <span className="customer-tv-package-date">Last scan / Último escaneo: {displayDate(item.last_scan_at)}</span>
+                  <strong className="is-not-picked-up">{item.tracking}</strong>
+                  {item.dimensions && <span>{item.dimensions.replace(/\s*×\s*/g, "x")}</span>}
                 </div>
               </div>;
-            })}</div> : <p className="customer-tv-panel-empty">No packages to display / No hay paquetes para mostrar.</p>}
+            })}</div> : <p className="customer-tv-panel-empty">No unloaded shipments are ready for pickup / No hay envíos descargados listos para retiro.</p>}
           </article>;
         })}
       </section>

@@ -15,7 +15,7 @@ import { formatCustomerName } from "../lib/customer-name";
 import { invoiceApprovalStatus } from "../lib/invoice-approval";
 import { detectCarrier } from "./lib/carrierDetection";
 import { NAV_SECTION_COLORS, WORKFLOW_STAGE_COLORS, tabColorStyle } from "../lib/shipment-colors";
-import { isInvoiceOnlyShipment } from "../lib/shipment-eligibility";
+import { isAvailableForPickupShipment, isInvoiceOnlyShipment } from "../lib/shipment-eligibility";
 import { reauthenticateCurrentUser } from "../lib/admin-reauth";
 
 import {
@@ -162,6 +162,7 @@ type Package = {
   invoice_number?: string | null;
   invoice_viewed_at?: string | null;
   late_fee_applied?: boolean;
+  ferryDispatched?: boolean;
   payment_method?: string | null;
   payment_date?: string | null;
   payment_reference?: string | null;
@@ -310,7 +311,7 @@ const getStageLabel = (id: StageId, isEs: boolean): string => {
       case "DESCARGADO_ROATAN":
         return "Descargado";
       case "PASTILLA":
-        return "Pastilla";
+        return "Disponible para retiro";
       case "FACTURAS":
         return "Facturas";
     }
@@ -325,7 +326,7 @@ const getStageLabel = (id: StageId, isEs: boolean): string => {
       case "DESCARGADO_ROATAN":
         return "Unloaded";
       case "PASTILLA":
-        return "Pickup";
+        return "Ready for Pickup";
       case "FACTURAS":
         return "Invoices";
     }
@@ -360,7 +361,7 @@ const STAGES: Stage[] = [
   },
   {
     id: "PASTILLA",
-    label: "Pastilla",
+    label: "Ready for Pickup",
     badge: 0,
     icon: <HandCoins size={18} />,
   },
@@ -1706,20 +1707,12 @@ export default function GestionAlmacen() {
       // "Descargado" (cualquier variante con esa palabra)
       if (raw.includes("descargado")) {
         grouped.DESCARGADO_ROATAN.push(p);
+        if (isAvailableForPickupShipment(p, Boolean(p.ferryDispatched))) grouped.PASTILLA.push(p);
         continue;
       }
 
-      // "Entregado" debe aparecer en Pastilla/Pickup
-      if (raw.includes("entregado")) {
-        grouped.PASTILLA.push(p);
-        continue;
-      }
+      if (isAvailableForPickupShipment(p, Boolean(p.ferryDispatched))) grouped.PASTILLA.push(p);
 
-      // "Pastilla" explícito
-      if (raw.includes("pastilla")) {
-        grouped.PASTILLA.push(p);
-        continue;
-      }
 
       // "Facturas" / "Factura"
       if (raw.includes("factura")) {
@@ -2305,6 +2298,28 @@ export default function GestionAlmacen() {
       const { data: containerLinks } = packageIds.length
         ? await supabase.from("contenedor_paquetes").select("paquete_id, contenedor_id").in("paquete_id", packageIds)
         : { data: [] };
+      const ferryDispatchedPackageIds = new Set<string>();
+      let ferryEligibilityUnavailable = false;
+      for (let packageOffset = 0; packageOffset < packageIds.length; packageOffset += 200) {
+        const packageBatch = packageIds.slice(packageOffset, packageOffset + 200);
+        for (let page = 0; ; page += 1) {
+          const { data: ferryEntries, error: ferryEntriesError } = await supabase
+            .from("ferry_manifest_entries")
+            .select("id, paquete_id, despachado_en")
+            .in("paquete_id", packageBatch)
+            .not("despachado_en", "is", null)
+            .order("id", { ascending: true })
+            .range(page * 500, page * 500 + 499);
+          if (ferryEntriesError) {
+            ferryEligibilityUnavailable = true;
+            break;
+          }
+          const rows = ferryEntries || [];
+          rows.forEach((entry: any) => ferryDispatchedPackageIds.add(String(entry.paquete_id)));
+          if (rows.length < 500) break;
+        }
+        if (ferryEligibilityUnavailable) break;
+      }
       const containerIds = Array.from(new Set((containerLinks || []).map((link: any) => link.contenedor_id).filter(Boolean)));
       const { data: containers } = containerIds.length
         ? await supabase.from("contenedores").select("id, codigo, creado_en").in("id", containerIds)
@@ -2440,6 +2455,7 @@ export default function GestionAlmacen() {
           clienteEmail: effectiveEmail,
           containerCode: containerByPackageId.get(rowId)?.codigo || null,
           containerCreatedAt: containerByPackageId.get(rowId)?.creado_en || null,
+          ferryDispatched: ferryEligibilityUnavailable || ferryDispatchedPackageIds.has(rowId),
           notas_imagenes: parsePackageImageUrls(row.notas_imagenes),
           consolidatedChildrenTrackings,
           consolidatedIntoBoxTracking,
@@ -4310,12 +4326,6 @@ const handlePackageCreated = (pkg: Package) => {
                   setPickupScannerActive(true);
                 }}
                 onView={handleViewPackage}
-                onEdit={(p) => {
-                  console.log("Edit PASTILLA", p);
-                }}
-                onDelete={(p) => {
-                  console.log("Delete PASTILLA", p);
-                }}
               />
             </>
           ) : activeStage === "FACTURAS" ? (

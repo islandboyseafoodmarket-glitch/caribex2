@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { isArchivedShipment, isInvoiceOnlyShipment } from "@/lib/shipment-eligibility";
+import { areAllCustomerScreenPackagesPickedUp, countEarlierUnloadedPackages, isCustomerScreenPackageVisible, sortCustomerScreenPackagesNewestFirst } from "@/lib/customer-screen-data";
 
 export const dynamic = "force-dynamic";
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -16,11 +17,6 @@ type DbShipment = {
   estado: string | null;
   tipo_paquete: string | null;
   nombre_paqueteria: string | null;
-  hora_fecha: string | null;
-  registro: string | null;
-  fecha_transito: string | null;
-  fecha_descargado: string | null;
-  hora_descargado: string | null;
   fecha_entregado: string | null;
   hora_entregado: string | null;
 };
@@ -33,8 +29,7 @@ type DisplayPackage = {
   dimensions: string | null;
   status: string;
   stage: "FLORIDA" | "WAITING_CONTAINER" | "ON_CONTAINER" | "ROATAN_PICKUP" | "PICKED_UP" | "OTHER";
-  container_labels: string[];
-  last_scan_at: string | null;
+  created_at: string | null;
 };
 type CustomerDisplay = {
   queue_id: number;
@@ -42,7 +37,7 @@ type CustomerDisplay = {
   added_at: string;
   customer: { id: string; name: string; account_number: number | null; port: string | null };
   packages: DisplayPackage[];
-  counts: { total: number; unloaded: number; pickedUp: number; earlierContainers: number };
+  counts: { total: number; unloaded: number; pickedUp: number; earlierPackages: number };
 };
 
 class DisplayRouteError extends Error {
@@ -78,38 +73,6 @@ async function requireCrmActor(request: Request, db: ReturnType<typeof adminClie
 
 function normalizedStatus(value: unknown) {
   return String(value || "").trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-}
-
-function timestamp(value: unknown, dateValue?: unknown): string | null {
-  const raw = String(value || "").trim();
-  if (!raw) return null;
-  const timeOnly = raw.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?$/i);
-  const date = String(dateValue || "").match(/^(\d{4}-\d{2}-\d{2})/)?.[1];
-  let candidate = raw;
-  if (timeOnly && date) {
-    let hours = Number(timeOnly[1]);
-    const meridiem = timeOnly[4]?.toUpperCase();
-    if (meridiem === "PM" && hours < 12) hours += 12;
-    if (meridiem === "AM" && hours === 12) hours = 0;
-    candidate = `${date}T${String(hours).padStart(2, "0")}:${timeOnly[2]}:${timeOnly[3] || "00"}-06:00`;
-  }
-  const parsed = new Date(candidate);
-  return Number.isFinite(parsed.getTime()) ? parsed.toISOString() : null;
-}
-
-function latestScan(row: Record<string, unknown>, checkinCreatedAt: string | null) {
-  const candidates = [
-    timestamp(row.hora_entregado, row.fecha_entregado),
-    timestamp(row.fecha_entregado),
-    timestamp(row.hora_descargado, row.fecha_descargado),
-    timestamp(row.fecha_descargado),
-    timestamp(row.fecha_transito),
-    timestamp(checkinCreatedAt),
-    timestamp(row.hora_fecha),
-    timestamp(row.registro),
-    timestamp(row.creado_en),
-  ].filter((value): value is string => Boolean(value));
-  return candidates.sort((left, right) => new Date(right).getTime() - new Date(left).getTime())[0] || null;
 }
 
 function stageFor(row: DbShipment, hasContainer: boolean): DisplayPackage["stage"] {
@@ -182,7 +145,7 @@ async function loadCustomerDisplay(db: ReturnType<typeof adminClient>, queueRow:
   let shipmentsTruncated = false;
   for (let offset = 0; offset < MAX_ROWS; offset += PAGE_SIZE) {
     const { data, error } = await db.from("paquetes_registro")
-      .select("id, creado_en, tracking, estado, tipo_paquete, nombre_paqueteria, hora_fecha, registro, fecha_transito, fecha_descargado, hora_descargado, fecha_entregado, hora_entregado")
+      .select("id, creado_en, tracking, estado, tipo_paquete, nombre_paqueteria, fecha_entregado, hora_entregado")
       .eq("numero_cliente_id", customerId)
       .order("creado_en", { ascending: false })
       .range(offset, offset + PAGE_SIZE - 1);
@@ -227,45 +190,45 @@ async function loadCustomerDisplay(db: ReturnType<typeof adminClient>, queueRow:
     links.push(...((data || []) as Array<{ paquete_id: string; contenedor_id: string }>));
   }
   const containerIds = Array.from(new Set(links.map((link) => String(link.contenedor_id)).filter(Boolean)));
-  const containerRows: Array<{ id: string; codigo: string | null }> = [];
+  const containerRows: Array<{ id: string; creado_en: string | null }> = [];
   for (let index = 0; index < containerIds.length; index += 200) {
     const batch = containerIds.slice(index, index + 200);
-    const { data, error } = await db.from("contenedores").select("id, codigo").in("id", batch).limit(5000);
+    const { data, error } = await db.from("contenedores").select("id, creado_en").in("id", batch).limit(5000);
     if (error) throw error;
-    containerRows.push(...((data || []) as Array<{ id: string; codigo: string | null }>));
+    containerRows.push(...((data || []) as Array<{ id: string; creado_en: string | null }>));
   }
-  const containerById = new Map(containerRows.map((container) => [String(container.id), String(container.codigo || container.id)]));
-  const labelsByPackage = new Map<string, string[]>();
+  const containerIdsByPackage = new Map<string, string[]>();
   links.forEach((link) => {
-    const label = containerById.get(String(link.contenedor_id));
-    if (!label) return;
     const id = String(link.paquete_id);
-    const current = labelsByPackage.get(id) || [];
-    if (!current.includes(label)) labelsByPackage.set(id, [...current, label]);
+    const containerId = String(link.contenedor_id);
+    const currentContainerIds = containerIdsByPackage.get(id) || [];
+    if (!currentContainerIds.includes(containerId)) containerIdsByPackage.set(id, [...currentContainerIds, containerId]);
   });
 
-  const displayedPackages = shipments.map((row): DisplayPackage => {
+  const customerPackages = sortCustomerScreenPackagesNewestFirst(shipments.map((row): DisplayPackage => {
     const id = String(row.id);
     const checkin = checkinByPackage.get(id);
-    const containerLabels = labelsByPackage.get(id) || [];
     return {
       id,
       tracking: String(row.tracking || "—"),
       kind: /\b(box|caja)\b/i.test(String(row.tipo_paquete || "")) ? "Box" : "Package",
       dimensions: dimensionsOf(checkin),
       status: row.estado || "Status not recorded",
-      stage: stageFor(row, containerLabels.length > 0),
-      container_labels: containerLabels,
-      last_scan_at: latestScan(row as unknown as Record<string, unknown>, checkin?.creado_en ? String(checkin.creado_en) : null),
+      stage: stageFor(row, (containerIdsByPackage.get(id) || []).length > 0),
+      created_at: row.creado_en,
     };
-  }).sort((left, right) => new Date(right.last_scan_at || 0).getTime() - new Date(left.last_scan_at || 0).getTime());
+  }));
+  const displayedPackages = customerPackages.filter((item) => isCustomerScreenPackageVisible(item.stage));
 
-  const pickedUpPackages = displayedPackages.filter((item) => item.stage === "PICKED_UP");
+  const pickedUpPackages = customerPackages.filter((item) => item.stage === "PICKED_UP");
   const counts = {
-    total: displayedPackages.length,
-    unloaded: displayedPackages.filter((item) => item.stage === "ROATAN_PICKUP").length,
+    total: customerPackages.length,
+    unloaded: displayedPackages.length,
     pickedUp: pickedUpPackages.length,
-    earlierContainers: new Set(pickedUpPackages.flatMap((item) => item.container_labels.length ? item.container_labels : [`no-container:${item.tracking}`])).size,
+    earlierPackages: countEarlierUnloadedPackages(
+      customerPackages.map((item) => ({ stage: item.stage, container_ids: containerIdsByPackage.get(item.id) || [] })),
+      containerRows.map((container) => ({ id: String(container.id), created_at: container.creado_en })),
+    ),
   };
   return {
     display: {
@@ -276,7 +239,7 @@ async function loadCustomerDisplay(db: ReturnType<typeof adminClient>, queueRow:
       packages: displayedPackages,
       counts,
     },
-    allPickedUp: displayedPackages.length > 0 && displayedPackages.every((item) => item.stage === "PICKED_UP"),
+    allPickedUp: areAllCustomerScreenPackagesPickedUp(customerPackages.map((item) => item.stage)),
     completeRead: !shipmentsTruncated,
   };
 }

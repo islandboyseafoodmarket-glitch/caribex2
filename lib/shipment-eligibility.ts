@@ -1,4 +1,5 @@
 type PickupRow = {
+  invoiceOnly?: boolean;
   tipo_paquete?: string | null;
   nombre_paqueteria?: string | null;
   estado?: string | null;
@@ -11,7 +12,7 @@ function normalized(value: unknown): string {
 }
 
 export function isInvoiceOnlyShipment(shipment: PickupRow): boolean {
-  return normalized(shipment.tipo_paquete) === "manual invoice" || normalized(shipment.nombre_paqueteria) === "manual invoice";
+  return shipment.invoiceOnly === true || normalized(shipment.tipo_paquete) === "manual invoice" || normalized(shipment.nombre_paqueteria) === "manual invoice";
 }
 
 export function isArchivedShipment(shipment: PickupRow): boolean {
@@ -28,6 +29,10 @@ export function isReadyForPickupShipment(shipment: PickupRow): boolean {
   if (isInvoiceOnlyShipment(shipment) || isArchivedShipment(shipment) || isPickedUpShipment(shipment)) return false;
   const status = normalized(shipment.estado);
   return ["descargado", "unloaded", "ready for pickup"].some((prefix) => status.startsWith(prefix));
+}
+
+export function isAvailableForPickupShipment(shipment: PickupRow, sentToFerry = false): boolean {
+  return !sentToFerry && isReadyForPickupShipment(shipment);
 }
 
 export function isInTransitShipment(shipment: PickupRow): boolean {
