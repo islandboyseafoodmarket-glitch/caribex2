@@ -170,7 +170,7 @@ async function registerFerryShipment(supabase: SupabaseClient, shipment: any, cu
 async function getLatestCheckin(supabase: SupabaseClient, packageId: string) {
   const { data, error } = await supabase
     .from("paquetes_checkin")
-    .select("id, alto, ancho, largo, peso, cargos_adicionales")
+    .select("id, alto, ancho, largo, peso, cargos_adicionales, problema, problema_categoria")
     .eq("paquete_id", packageId)
     .order("creado_en", { ascending: false })
     .limit(1)
@@ -335,11 +335,30 @@ export async function GET(request: Request) {
       .limit(1)
       .maybeSingle();
     if (dispatchedEntryError) throw dispatchedEntryError;
+    const [{ data: childLinks, error: childLinksError }, { data: parentLink, error: parentLinkError }] = await Promise.all([
+      supabase.from("paquetes_checkin").select("paquete_id").eq("parent_box_id", data.id).limit(500),
+      supabase.from("paquetes_checkin").select("parent_box_id").eq("paquete_id", data.id).order("creado_en", { ascending: false }).limit(1).maybeSingle(),
+    ]);
+    if (childLinksError || parentLinkError) throw childLinksError || parentLinkError;
+    const childIds = Array.from(new Set((childLinks || []).map((link) => link.paquete_id).filter(Boolean)));
+    const parentId = parentLink?.parent_box_id ? String(parentLink.parent_box_id) : null;
+    const relatedIds = Array.from(new Set([...childIds, ...(parentId ? [parentId] : [])])).filter((id) => id !== data.id);
+    const { data: relatedRows, error: relatedRowsError } = relatedIds.length
+      ? await supabase.from("paquetes_registro").select("id, tracking, nombre_paqueteria, tipo_paquete, estado, creado_en, fecha_descargado, hora_descargado, fecha_entregado, hora_entregado").in("id", relatedIds).limit(500)
+      : { data: [], error: null };
+    if (relatedRowsError) throw relatedRowsError;
+    const relatedById = new Map((relatedRows || []).map((row) => [String(row.id), row]));
+    const checkin = await getLatestCheckin(supabase, data.id);
     return NextResponse.json({
       shipment: data,
+      checkin: checkin ? { alto: checkin.alto, ancho: checkin.ancho, largo: checkin.largo, peso: checkin.peso } : null,
       current: WORKFLOW[index],
       next,
       workflow: WORKFLOW,
+      consolidation: {
+        parent: parentId ? relatedById.get(parentId) || null : null,
+        children: childIds.map((id) => relatedById.get(String(id))).filter(Boolean),
+      },
       ferry: puerto
         ? {
             isFerry: true,
@@ -393,6 +412,8 @@ export async function POST(request: Request) {
     const { data: shipment, error: lookupError } = await supabase.from("paquetes_registro").select("id, tracking, nombre_paqueteria, contenido, notas, notas_imagenes, estado, issue_status, tipo_paquete, billing_subtotal, billing_tax, billing_total, invoice_status, approval_status, fecha_descargado, hora_descargado, fecha_entregado, hora_entregado, numero_cliente_id, numero_cliente:numero_cliente_id (id, numero_cliente, nombre, email, telefono, puerto)").eq("id", shipmentId).maybeSingle();
     if (lookupError) throw lookupError;
     if (!shipment) return NextResponse.json({ error: "Shipment not found" }, { status: 404 });
+    const { data: latestCheckin, error: latestCheckinError } = await supabase.from("paquetes_checkin").select("problema, problema_categoria").eq("paquete_id", shipment.id).order("creado_en", { ascending: false }).limit(1).maybeSingle();
+    if (latestCheckinError) throw latestCheckinError;
 
     const beforeIndex = currentIndex(shipment.estado, shipment.fecha_entregado || shipment.hora_entregado, shipment.fecha_descargado || shipment.hora_descargado);
     const expectedNext = WORKFLOW[beforeIndex + 1];
@@ -420,7 +441,8 @@ export async function POST(request: Request) {
 
     // Unknown Owner shipments may be received, but must remain in Received
     // until staff assigns a real customer account.
-    if (!String(shipment.numero_cliente_id || "").trim()) {
+    const unknownCarrierProblem = Boolean(latestCheckin?.problema) && latestCheckin?.problema_categoria === "unknown_carrier";
+    if (!String(shipment.numero_cliente_id || "").trim() && !(expectedNext.key === "CHECK_IN" && unknownCarrierProblem)) {
       return NextResponse.json({
         error: "Assign a customer account before moving this shipment beyond Received",
         code: "CUSTOMER_REQUIRED",

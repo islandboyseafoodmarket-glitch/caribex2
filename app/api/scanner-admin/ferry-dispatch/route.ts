@@ -127,11 +127,26 @@ export async function POST(request: Request) {
     const userId = await requireStaff(request, supabase);
     const body = await request.json();
     const port = parsePort(body?.port);
-    const containerId = String(body?.container_id || "").trim();
+    const shipmentId = String(body?.shipment_id || "").trim();
+    let containerId = String(body?.container_id || "").trim();
     const tracking = String(body?.tracking || "").trim();
-    if (!port || !containerId || !tracking) return NextResponse.json({ error: "Ferry destination, container, and tracking number are required" }, { status: 400 });
+    if (!port || (!containerId && !shipmentId) || !tracking) return NextResponse.json({ error: "Ferry destination, shipment/container, and tracking number are required" }, { status: 400 });
+    // Mobile unloading can dispatch the exact shipment that was just scanned.
+    // Resolve its linked container here rather than trusting a client-selected
+    // container. The existing Admin UI still supplies container_id explicitly.
+    if (!containerId && shipmentId) {
+      const { data: link, error: linkError } = await supabase
+        .from("contenedor_paquetes")
+        .select("contenedor_id")
+        .eq("paquete_id", shipmentId)
+        .limit(1)
+        .maybeSingle();
+      if (linkError) throw linkError;
+      containerId = String(link?.contenedor_id || "").trim();
+      if (!containerId) return NextResponse.json({ error: "This shipment is not linked to a container and cannot be sent to the ferry" }, { status: 409 });
+    }
     const rows = await containerPackages(supabase, containerId);
-    const row = rows.find((item) => String(item.tracking || "").trim().toLowerCase() === tracking.toLowerCase());
+    const row = rows.find((item) => (shipmentId && String(item.id) === shipmentId) || String(item.tracking || "").trim().toLowerCase() === tracking.toLowerCase());
     if (!row) return NextResponse.json({ error: "This tracking number is not in the selected container" }, { status: 404 });
     if (!isReadyToDispatch(row)) return NextResponse.json({ error: "This shipment is not unloaded and ready for ferry dispatch" }, { status: 409 });
     const rowPort = parsePort(row.customer?.puerto);
