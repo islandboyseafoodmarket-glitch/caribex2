@@ -358,6 +358,7 @@ export default function CrmAdmin({
   const [invoiceSearch, setInvoiceSearch] = useState("");
   const [queue, setQueue] = useState<Queue>("ONE");
   const [selectedId, setSelectedId] = useState("");
+  const [packageStageFilter, setPackageStageFilter] = useState<CrmPackageStage | "ALL">("ALL");
   const [tab, setTab] = useState<CrmTab>("invoices");
   const [paymentHistoryInvoice, setPaymentHistoryInvoice] = useState<Invoice | null>(null);
   const [invoiceDetailInvoice, setInvoiceDetailInvoice] = useState<Invoice | null>(null);
@@ -503,6 +504,9 @@ export default function CrmAdmin({
   const selected = clientes.find((customer) => customer.id === selectedId) || null;
   const selectedInvoices = selected ? invoicesByCustomer.get(selected.id) || [] : [];
   const selectedPackages = selected ? packagesByCustomer.get(selected.id) || [] : [];
+  const filteredPackages = packageStageFilter === "ALL"
+    ? selectedPackages
+    : selectedPackages.filter((shipment) => crmPackageStage(shipment) === packageStageFilter);
   const canIncludeUnpaidEmailData = invoiceDataReady && !invoiceDataError && paymentBalancesReady && !paymentBalancesError;
   const canIncludePickupEmailData = pedidosReady && !pedidosError;
   const selectedReadyPickupBoxes = selectedPackages.filter((shipment) => crmPackageStage(shipment) === "ROATAN_PICKUP");
@@ -617,6 +621,7 @@ export default function CrmAdmin({
   const selectCustomer = (id: string) => {
     requestGeneration.current += 1;
     setSelectedId(id);
+    setPackageStageFilter("ALL");
     setRecords(EMPTY_RECORDS);
     setSectionPages({ notes: emptyPage(), followups: emptyPage(), followupEvents: emptyPage(), contactHistory: emptyPage(), messages: emptyPage() });
     setSectionErrors({ notes: null, followups: null, followupEvents: null, contactHistory: null, messages: null });
@@ -629,6 +634,7 @@ export default function CrmAdmin({
   const clearCustomerSelection = () => {
     requestGeneration.current += 1;
     setSelectedId("");
+    setPackageStageFilter("ALL");
     setCrmNotice(null);
     setCrmError(null);
   };
@@ -1008,10 +1014,50 @@ export default function CrmAdmin({
 
         {tab === "invoices" && <div className="caribex-crm-panel"><div className="caribex-crm-panel-heading"><div><h4>Invoices for {selected.nombre}</h4><p>Select an invoice number to open the scrollable invoice detail.</p></div><span>{selectedInvoices.length} total</span></div><div className="caribex-crm-table-wrap"><table className="caribex-crm-table"><thead><tr><th>Invoice number</th><th>Shipment</th><th>Total</th><th>Paid</th><th>Owed</th><th>Sent</th><th>Customer viewed</th><th>Approval</th></tr></thead><tbody>{selectedInvoices.map((invoice) => { const balance = invoiceBalance(invoice); const viewedAt = invoiceViewedAtById[invoice.id]; const viewStatus = invoiceViewTrackingAvailable === false ? "Tracking unavailable" : invoiceViewTrackingLoading || invoiceViewTrackingAvailable === null ? "Checking…" : viewedAt ? `Viewed ${dateLabel(viewedAt)}` : "Not viewed"; return <tr key={invoice.id}><td><button type="button" className="caribex-crm-link" title="Open invoice details" onClick={() => void openInvoiceDetails(invoice)}>{invoice.invoice_number || `Shipment ${invoice.tracking}`}</button></td><td>{invoice.tracking}</td><td>{money(balance.total)}</td><td>{maybeMoney(balance.paid)}</td><td className={(balance.balance ?? 0) > 0 ? "is-alert" : ""}>{maybeMoney(balance.balance)}</td><td>{invoice.invoice_sent_at ? dateLabel(invoice.invoice_sent_at) : "No"}</td><td>{viewStatus}</td><td><span className={`caribex-crm-status ${String(invoice.approval_status || "").toUpperCase() === "APPROVED" ? "is-approved" : ""}`}>{statusLabel(invoice.approval_status)}</span></td></tr>; })}</tbody></table></div>{invoiceViewTrackingAvailable === false && <p className="caribex-crm-readonly-note">Customer-view tracking is unavailable until the local database migration is applied. Only an authenticated customer opening their own invoice in the portal counts as viewed.</p>}{selectedInvoices.length === 0 && invoiceDataReady && !invoiceDataError && <p className="caribex-crm-empty">No invoices are associated with this customer.</p>}</div>}
 
-        {tab === "packages" && <div className="caribex-crm-panel"><div className="caribex-crm-panel-heading"><div><h4>Packages</h4><p>Shipment status, dimensions, last scan or container load, linked invoice, and notes.</p></div><span>{pedidosReady && !pedidosError ? `${selectedPackages.length} total` : "—"}</span></div>
+        {tab === "packages" && <div className="caribex-crm-panel"><div className="caribex-crm-panel-heading"><div><h4>Packages</h4><p>Shipment status, dimensions, last scan or container load, linked invoice, and notes. Click a status total to filter shipments.</p></div><span>{pedidosReady && !pedidosError ? `${selectedPackages.length} total` : "—"}</span></div>
           {!pedidosReady && !pedidosError && <p className="caribex-crm-loading" role="status">Loading shipment data…</p>}
           {pedidosError && <div className="caribex-crm-feedback is-error" role="alert"><AlertCircle size={16} /> Shipment data could not be refreshed: {pedidosError}. {selectedPackages.length > 0 ? "Showing previously loaded package data, which may be stale." : "No package results can be confirmed."} {onRetryPedidos && <button type="button" className="pa-secondary-btn" onClick={onRetryPedidos}>Retry shipment load</button>}</div>}
-          {pedidosReady && <><div className="caribex-crm-package-stats">{(["FLORIDA", "WAITING_CONTAINER", "ON_CONTAINER", "ROATAN_PICKUP", "PICKED_UP"] as CrmPackageStage[]).map((stage) => <div className={`caribex-crm-package-stat is-${stage.toLowerCase()}`} key={stage}><small>{packageStageLabel(stage)}</small><strong>{selectedPackages.filter((shipment) => crmPackageStage(shipment) === stage).length}</strong></div>)}</div>{selectedPackages.length > 0 ? <div className="caribex-crm-table-wrap caribex-crm-package-table-wrap"><table className="caribex-crm-table caribex-crm-package-table"><thead><tr><th>Tracking</th><th>Box / package</th><th>Size</th><th>Current location / status</th><th>Last scan / container load</th><th>Invoice number</th><th>Note</th></tr></thead><tbody>{selectedPackages.map((shipment) => { const stage = crmPackageStage(shipment); const lastScan = latestShipmentScan(shipment); const invoice = selectedInvoices.find((item) => item.id === shipment.id); const note = [shipment.notas, shipment.problema_notas].map((value) => String(value || "").trim()).filter(Boolean).join(" · ") || (shipment.problema ? "Review needed" : "—"); return <tr key={shipment.id}><td><button type="button" className="caribex-crm-link" disabled={!onOpenShipmentDetails} title={onOpenShipmentDetails ? "Open shipment details" : "Shipment detail is available in the warehouse workspace"} onClick={() => onOpenShipmentDetails?.(shipment.id)}>{shipment.tracking}</button></td><td>{packageKind(shipment)}</td><td>{packageDimensions(shipment)}</td><td><strong>{packageStageLabel(stage)}</strong><small>{formatPortName(selected.puerto, "Location not recorded")}{shipment.containerLabels?.length ? ` · ${shipment.containerLabels.join(", ")}` : ""}</small></td><td>{lastScan ? dateLabel(lastScan) : "Date not recorded"}<small>{stage === "ON_CONTAINER" ? "Last loaded / in container" : "Last recorded scan"}</small></td><td>{invoice?.invoice_number || shipment.invoice_number || "—"}</td><td>{note}</td></tr>; })}</tbody></table></div> : pedidosReady && !pedidosError ? <p className="caribex-crm-empty">No packages are associated with this customer.</p> : null}</>}
+          {pedidosReady && (
+            <>
+              <div className="caribex-crm-package-stats" role="group" aria-label="Filter packages by shipment status">
+                {(["FLORIDA", "WAITING_CONTAINER", "ON_CONTAINER", "ROATAN_PICKUP", "PICKED_UP"] as CrmPackageStage[]).map((stage) => {
+                  const stageCount = selectedPackages.filter((shipment) => crmPackageStage(shipment) === stage).length;
+                  const active = packageStageFilter === stage;
+                  return (
+                    <button
+                      type="button"
+                      className={`caribex-crm-package-stat is-${stage.toLowerCase()}${active ? " is-selected" : ""}`}
+                      key={stage}
+                      aria-pressed={active}
+                      title={`Show ${stageCount} shipments: ${packageStageLabel(stage)}`}
+                      onClick={() => setPackageStageFilter((current) => current === stage ? "ALL" : stage)}
+                    >
+                      <small>{packageStageLabel(stage)}</small>
+                      <strong>{stageCount}</strong>
+                    </button>
+                  );
+                })}
+              </div>
+              {filteredPackages.length > 0 ? (
+                <div className="caribex-crm-table-wrap caribex-crm-package-table-wrap">
+                  <table id="crm-package-table" className="caribex-crm-table caribex-crm-package-table">
+                    <thead><tr><th>Tracking</th><th>Box / package</th><th>Size</th><th>Current location / status</th><th>Last scan / container load</th><th>Invoice number</th><th>Note</th></tr></thead>
+                    <tbody>{filteredPackages.map((shipment) => {
+                      const stage = crmPackageStage(shipment);
+                      const lastScan = latestShipmentScan(shipment);
+                      const invoice = selectedInvoices.find((item) => item.id === shipment.id);
+                      const note = [shipment.notas, shipment.problema_notas].map((value) => String(value || "").trim()).filter(Boolean).join(" · ") || (shipment.problema ? "Review needed" : "—");
+                      return <tr key={shipment.id}><td><button type="button" className="caribex-crm-link" disabled={!onOpenShipmentDetails} title={onOpenShipmentDetails ? "Open shipment details" : "Shipment detail is available in the warehouse workspace"} onClick={() => onOpenShipmentDetails?.(shipment.id)}>{shipment.tracking}</button></td><td>{packageKind(shipment)}</td><td>{packageDimensions(shipment)}</td><td><strong>{packageStageLabel(stage)}</strong><small>{formatPortName(selected.puerto, "Location not recorded")}{shipment.containerLabels?.length ? ` · ${shipment.containerLabels.join(", ")}` : ""}</small></td><td>{lastScan ? dateLabel(lastScan) : "Date not recorded"}<small>{stage === "ON_CONTAINER" ? "Last loaded / in container" : "Last recorded scan"}</small></td><td>{invoice?.invoice_number || shipment.invoice_number || "—"}</td><td>{note}</td></tr>;
+                    })}</tbody>
+                  </table>
+                </div>
+              ) : selectedPackages.length > 0 ? (
+                <p className="caribex-crm-empty">No shipments currently match this status. <button type="button" className="pa-secondary-btn" onClick={() => setPackageStageFilter("ALL")}>Show all packages</button></p>
+              ) : (
+                <p className="caribex-crm-empty">No packages are associated with this customer.</p>
+              )}
+            </>
+          )}
         </div>}
 
         {tab === "payments" && <div className="caribex-crm-panel">
