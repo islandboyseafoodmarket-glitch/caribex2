@@ -104,12 +104,16 @@ export async function POST(request: Request) {
     const staff = await auth(request, supabase);
     const body = await request.json();
 
+    const deferSignature = body?.defer_signature === true;
     const paths = stringArray(body?.signature_paths);
     const rawShipmentIds = body?.shipment_ids === undefined ? [] : stringArray(body.shipment_ids);
     const rawTrackings = body?.trackings === undefined ? [] : stringArray(body.trackings);
-    if (!paths?.length || paths.some((path) => path.length >= MAX_SIGNATURE_PATH_LENGTH)) {
+    if ((!deferSignature && !paths?.length) || (paths && paths.some((path) => path.length >= MAX_SIGNATURE_PATH_LENGTH))) {
       return invalid("A valid signature is required", "INVALID_SIGNATURE", 400);
     }
+    const deferredSignatureReason = text(body?.deferred_signature_reason);
+    if (deferSignature && !deferredSignatureReason) return invalid("A reason is required when the customer signature was not captured", "SIGNATURE_DEFER_REASON_REQUIRED", 409);
+    if (deferredSignatureReason.length > MAX_PARTIAL_REASON_LENGTH) return invalid("The signature deferral reason is too long", "INVALID_SIGNATURE_DEFER_REASON", 400);
     if (rawShipmentIds === null || rawTrackings === null) {
       return invalid("Shipment IDs and trackings must be string arrays", "INVALID_SHIPMENT_REFERENCE", 400);
     }
@@ -284,6 +288,33 @@ export async function POST(request: Request) {
           remaining_trackings: authoritativeRemainingTrackings,
         }, { status: 409 });
       }
+    }
+
+    if (deferSignature) {
+      const deferredLogs = resolvedRows.map((row) => ({
+        actor_id: staff.user.id,
+        actor_name: staff.name,
+        actor_email: staff.user.email || null,
+        actor_role: staff.role,
+        action: "pickup_signature_deferred",
+        entity_type: "paquetes_registro",
+        entity_id: row.id,
+        tracking: text(row.tracking),
+        success: true,
+        details: {
+          deferred_signature_reason: deferredSignatureReason,
+          scanned_tracking_numbers: finalTrackings,
+          shipment_count: resolvedRows.length,
+          container_code: suppliedContainerCode ? authoritativeSignedContainerCode : null,
+          unscanned_tracking_numbers: authoritativeRemainingTrackings,
+          source: "client_pickup_session",
+        },
+      }));
+      if (deferredLogs.length) {
+        const { error: logError } = await supabase.from("staff_action_logs").insert(deferredLogs);
+        if (logError) throw logError;
+      }
+      return NextResponse.json({ ok: true, deferred: true, remaining_trackings: authoritativeRemainingTrackings });
     }
 
     const { data, error } = await supabase
