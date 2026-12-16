@@ -212,6 +212,7 @@ export async function POST(request: Request) {
 
     const finalTrackings = resolvedRows.map((row) => text(row.tracking));
     let authoritativeRemainingTrackings: string[] = [];
+    let authoritativeSignedContainerCode: string | null = null;
 
     if (suppliedContainerCode) {
       const { data: customerShipments, error: customerShipmentError } = await supabase
@@ -252,10 +253,18 @@ export async function POST(request: Request) {
         if (code) containerByPackageId.set(String(link.paquete_id), code);
       }
 
-      const mismatchedContainer = resolvedRows.find((row) => normalizeContainerCode(containerByPackageId.get(String(row.id))) !== suppliedContainerCode);
-      if (mismatchedContainer) {
-        return invalid("The supplied container does not match every signed shipment", "CONTAINER_MISMATCH", 409);
+      // The mobile app derives the batch container automatically from its last
+      // fresh customer lookup. That value can be stale if a package/container
+      // link changes while the pickup dialog is open, so do not let the client
+      // value override the authoritative database relationship. Still require
+      // every signed shipment to resolve to one assigned container; this keeps
+      // cross-container signatures blocked.
+      const resolvedContainerCodes = resolvedRows.map((row) => normalizeContainerCode(containerByPackageId.get(String(row.id))));
+      const uniqueResolvedContainerCodes = new Set(resolvedContainerCodes);
+      if (uniqueResolvedContainerCodes.size !== 1 || uniqueResolvedContainerCodes.has("UNASSIGNED")) {
+        return invalid("The signed shipments do not resolve to one assigned container", "CONTAINER_MISMATCH", 409);
       }
+      authoritativeSignedContainerCode = resolvedContainerCodes[0];
 
       const signedIds = new Set(resolvedRows.map((row) => String(row.id)));
       authoritativeRemainingTrackings = customerRows
@@ -263,7 +272,7 @@ export async function POST(request: Request) {
         .filter((row) => !consolidatedChildIds.has(String(row.id)))
         .filter((row) => !isInvoiceOnlyShipment(row))
         .filter((row) => isReadyForPickupShipment(row))
-        .filter((row) => normalizeContainerCode(containerByPackageId.get(String(row.id))) === suppliedContainerCode)
+        .filter((row) => normalizeContainerCode(containerByPackageId.get(String(row.id))) === authoritativeSignedContainerCode)
         .map((row) => text(row.tracking))
         .filter(Boolean)
         .filter((tracking, index, values) => values.indexOf(tracking) === index);
@@ -299,7 +308,7 @@ export async function POST(request: Request) {
         scanned_tracking_numbers: finalTrackings,
         shipment_count: resolvedRows.length,
         partial_pickup_reason: partialPickupReason || null,
-        container_code: suppliedContainerCode,
+      container_code: suppliedContainerCode ? authoritativeSignedContainerCode : null,
         unscanned_tracking_numbers: authoritativeRemainingTrackings,
         source: "client_pickup_session",
       },
