@@ -4,6 +4,7 @@ import releaseHistory from "./release-history.json";
 export const dynamic = "force-dynamic";
 
 const releaseNotes = [
+  "Android v1.2.81 adds the Signature Not Captured Client Pickup flow using the same four partial-pickup reasons; it records the reason in staff audit logs without creating a false signature.",
   "Android v1.2.80 includes the reviewed staff-only CRM notice placement: active notes appear above the customer name without exposing author, email, role, or technical audit metadata.",
   "Mobile Send to Ferry can resolve the exact shipment scanned by staff to its linked container while retaining the existing server-side readiness, port, and permission checks.",
   "Unknown-carrier Check-In handling remains limited to the unresolved Check-In stage; assigning the correct customer restores normal workflow progression without bypassing label ownership validation.",
@@ -34,11 +35,11 @@ export async function GET() {
   return NextResponse.json(
     {
       app: "Caribex Warehouse Management",
-      version: "1.2.80",
-      version_code: 1306,
+      version: "1.2.81",
+      version_code: 1308,
       apk_url: "https://www.caribexlogisticsgroup.com/api/mobile-apk",
-      filename: "Caribex-Warehouse-Management-1.2.80-1306-release.apk",
-      apk_sha256: "8568803ef065d1ba72ec58219fe0d8ae8306ba1409c4c9b46bd24c71dcd7066a",
+      filename: "Caribex-Warehouse-Management-1.2.81-1308-release.apk",
+      apk_sha256: "2720482cb5155840c6dc6ef71d65ceaef25c9d93689769437cac6c1592ebb0e7",
       release_notes: releaseNotes,
       release_history: [
         { version: "1.2.79", version_code: 1305, apk_url: "https://www.caribexlogisticsgroup.com/api/mobile-apk", apk_sha256: "281974906602426f466c85b63219d2c95d9be0f9bcb9df6c318f76d9f12f4e1f", release_notes: ["Previous forward release before v1.2.80. Its payload is preserved in the v1.2.79/code 1307 rollback artifact below so it can be installed over code 1306."] },
