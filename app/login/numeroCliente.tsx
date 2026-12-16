@@ -10,6 +10,7 @@ import {
   referralSourceNeedsDetails,
 } from "../../lib/referral-source";
 import PhoneCountryField from "../../components/PhoneCountryField";
+import { customerAgreementSections } from "../legal/LegalDocument";
 import { CUSTOMER_ACCOUNT_TYPES } from "../../lib/customer-account-type";
 
 /**
@@ -66,8 +67,8 @@ export default function App() {
     if (!formData.aceptaTerminos) {
       alert(
         isEn
-          ? "Please accept the Service Agreement."
-          : "Por favor, acepta el Acuerdo de Servicio."
+          ? "Please accept the Customer Service Agreement."
+          : "Por favor, acepta el Acuerdo de Servicio al Cliente."
       );
       return;
     }
@@ -250,13 +251,13 @@ export default function App() {
               <label htmlFor="terms" className="terms-label">
                 <strong>
                   {isEn
-                    ? "I accept the Parcel Service Agreement *"
-                    : "Acepto el Acuerdo de Servicio de Paquetería *"}
+                    ? "I accept the Customer Service Agreement and Terms of Service *"
+                    : "Acepto el Acuerdo de Servicio al Cliente y los Términos de Servicio *"}
                 </strong>
                 <p>
                   {isEn
-                    ? "By registering, you accept our terms and conditions for the handling, storage and delivery of packages."
-                    : "Al registrarse, usted acepta nuestros términos y condiciones para el manejo, almacenamiento y servicios de entrega de paquetes."}
+                    ? "By registering, you accept one combined agreement covering website use, shipment services, rates, payment, storage, and related conditions."
+                    : "Al registrarse, usted acepta un solo acuerdo combinado sobre el uso del sitio, los servicios de envío, las tarifas, los pagos, el almacenamiento y las condiciones relacionadas."}
                   <button type="button" onClick={toggleModal} className="link-btn">
                     {isEn ? "View full agreement" : "Ver el acuerdo completo"}
                   </button>
@@ -350,7 +351,7 @@ export default function App() {
         <div className="modal-overlay" role="dialog" aria-modal="true">
           <div className="modal-content">
             <header className="modal-header">
-              <h2>{isEn ? "Service Agreement" : "Acuerdo de Servicio"}</h2>
+              <h2>{isEn ? "Customer Service Agreement and Terms of Service" : "Acuerdo de Servicio al Cliente y Términos de Servicio"}</h2>
             </header>
             <section className="modal-body">
               <div
@@ -367,107 +368,19 @@ export default function App() {
                   textAlign: "left",
                 }}
               >
-                {!isEn ? `Términos de Servicio
-
-Caribex Logistics Group
-Fecha de vigencia: 21 de febrero de 2026
-Última actualización: 21 de febrero de 2026
-
-1. Introducción y Aceptación de Términos
-Bienvenido a Caribex Logistics Group ("Compañía", "nosotros", "nuestro" o "nuestra"). Estos Términos de Servicio ("Términos") rigen el uso de nuestro sitio web, servicios y todas las plataformas relacionadas. Al acceder a nuestro sitio web, crear una cuenta o utilizar nuestros servicios de transitario y logística, usted acepta quedar sujeto a estos Términos. Si no está de acuerdo con alguna parte de estos Términos, no podrá utilizar nuestros servicios.
-Estos Términos se aplican a todos los clientes, incluyendo individuos, empresas y organizaciones que contratan nuestros servicios para transitario, almacenamiento u operaciones logísticas relacionadas en nuestras ubicaciones de servicio en Honduras.
-
-2. Servicios Proporcionados
-Caribex Logistics Group proporciona servicios integrales de transitario y logística, incluyendo Servicios de Contenedor Completo (FCL), Servicios de Carga Parcial (LCL), Almacenamiento y Depósito, Transitario y Servicios Adicionales como seguro de carga y manejo especializado. Todos los servicios están sujetos a disponibilidad y capacidad operativa actual. Nos reservamos el derecho de modificar la oferta de servicios con aviso razonable a los clientes.
-
-3. Registro de Cuenta y Responsabilidad
-Para utilizar ciertas características de nuestros servicios, es posible que se le requiera crear una cuenta. Al registrarse, usted acepta proporcionar información precisa, completa y actual. Usted es responsable de mantener la confidencialidad de sus credenciales de cuenta y de todas las actividades que ocurran bajo su cuenta. Usted acepta notificarnos inmediatamente cualquier acceso no autorizado a su cuenta o cualquier otra violación de seguridad. Su cuenta es personal e intransferible.
-
-4. Precios y Términos de Pago
-Todos los precios de nuestros servicios se proporcionan en Dólares Estadounidenses (USD) y están sujetos al tarifario vigente. Los clientes comerciales deben pagar por adelantado antes del procesamiento del envío. Las facturas vencen en la fecha en que se envían. Si una factura permanece sin pagar durante siete días calendario después de su fecha de vencimiento, se podrá aplicar una tarifa única por pago tardío del 5%. Usted es responsable de pagar todos los impuestos aplicables, derechos de importación, tarifas aduaneras y otros cargos gubernamentales.
-
-5. Seguro de Carga y Responsabilidad
-El seguro de carga es opcional y disponible por una tarifa adicional. La responsabilidad de Caribex Logistics Group por pérdida, daño o retraso de la carga se limita al menor del valor real de la carga o el monto pagado por los servicios de envío. No somos responsables por pérdida o daño causado por actos de Dios, guerra, terrorismo, disturbios civiles, huelgas, acción gubernamental, desastres naturales u otras circunstancias fuera de nuestro control razonable. Cualquier reclamo por pérdida o daño debe presentarse por escrito dentro de los 30 días posteriores a la entrega.
-
-6. Aduanas, Documentación y Cumplimiento
-Usted es responsable de asegurar que su carga cumpla con todas las leyes y regulaciones aplicables. Debe proporcionar documentación precisa y completa para toda la carga. Los derechos aduaneros, impuestos y tarifas son su responsabilidad. No puede enviar artículos prohibidos por ley, incluyendo armas, explosivos, narcóticos, bienes falsificados o especies en peligro. Los materiales peligrosos deben estar clasificados, embalados, etiquetados y documentados correctamente según las regulaciones internacionales de envío.
-
-7. Condiciones y Limitaciones del Servicio
-Nuestros servicios están sujetos a disponibilidad y capacidad operativa actual. No garantizamos fechas específicas de salida o llegada, aunque haremos esfuerzos razonables para cumplir con los plazos estimados. Pueden ocurrir retrasos debido al clima, congestión portuaria, procedimientos aduaneros u otras circunstancias fuera de nuestro control. Operamos a través de siete puertos de Honduras: Roatán, La Ceiba, Trujillo, San Pedro Sula, Tegucigalpa, Guanaja y Utila. La carga almacenada en nuestras instalaciones está sujeta a tarifas de almacenamiento diarias después de los primeros 5 días de almacenamiento gratuito.
-
-8. Derechos de Propiedad Intelectual
-Todo el contenido en nuestro sitio web, incluyendo texto, gráficos, logotipos, imágenes y software, es propiedad de Caribex Logistics Group o sus licenciantes y está protegido por derechos de autor y otras leyes de propiedad intelectual. No puede reproducir, distribuir o transmitir ningún contenido sin nuestro permiso por escrito previo.
-
-9. Conducta del Usuario y Actividades Prohibidas
-Usted acepta no utilizar nuestros servicios o sitio web para ningún propósito ilegal o de cualquier manera que viole estos Términos. Las actividades prohibidas incluyen enviar carga que viole la ley aplicable, proporcionar información falsa, intentar acceso no autorizado, interferir con los servicios, cometer fraude o acosar a nuestro personal. La violación de estas disposiciones puede resultar en la suspensión o terminación inmediata de su cuenta y servicios, sin reembolso de ninguna tarifa prepaga.
-
-10. Limitación de Responsabilidad
-En la medida máxima permitida por la ley, Caribex Logistics Group no será responsable por ningún daño indirecto, incidental, especial, consecuente o punitivo. Nuestra responsabilidad total por cualquier reclamo no excederá el monto total que usted pagó por los servicios en cuestión durante los 12 meses anteriores al reclamo.
-
-11. Indemnización
-Usted acepta indemnizar, defender y mantener indemne a Caribex Logistics Group de cualquier reclamo, daños, pérdidas o gastos que surjan de su uso de nuestros servicios, su violación de estos Términos o cualquier carga enviada a través de nuestros servicios.
-
-12. Resolución de Disputas y Ley Aplicable
-Estos Términos regirán e interpretarán de acuerdo con las leyes de Honduras. Antes de iniciar procedimientos legales formales, usted acepta intentar resolver cualquier disputa informalmente contactándonos en admin@caribexlogistics.com. Si la resolución informal falla, cualquier disputa se resolverá mediante arbitraje vinculante de acuerdo con las reglas de la American Arbitration Association (AAA).
-
-13. Terminación de Servicios
-Nos reservamos el derecho de terminar o suspender su cuenta y servicios en cualquier momento, con o sin causa, previo aviso por escrito. Tras la terminación, usted sigue siendo responsable de todos los cargos y tarifas pendientes.
-
-14. Modificaciones a los Términos
-Nos reservamos el derecho de modificar estos Términos en cualquier momento. Los cambios serán efectivos al publicarse en nuestro sitio web. El uso continuado de nuestros servicios después de las modificaciones constituye aceptación de los Términos actualizados.
-
-15. Información de Contacto
-Para preguntas sobre estos Términos de Servicio o para reportar violaciones, contáctenos en admin@caribexlogistics.com o llame al +504 89467476. Horario comercial: Lunes - Viernes, 8:00 AM - 6:00 PM (Hora de Honduras).` : `Terms of Service
-
-Caribex Logistics Group
-Effective Date: February 21, 2026
-Last Updated: February 21, 2026
-
-1. Introduction and Acceptance of Terms
-Welcome to Caribex Logistics Group ("Company," "we," "us," or "our"). These Terms of Service ("Terms") govern your use of our website, services, and all related platforms. By accessing our website, creating an account, or using our freight forwarding and logistics services, you agree to be bound by these Terms. If you do not agree with any part of these Terms, you may not use our services.
-These Terms apply to all customers, including individuals, businesses, and organizations that engage our services for freight forwarding, warehousing, or related logistics operations across our service locations in Honduras.
-
-2. Services Provided
-Caribex Logistics Group provides comprehensive freight forwarding and logistics services, including Full Container Load (FCL) Services, Less than Container Load (LCL) Services, Warehousing and Storage, Freight Forwarding, and Additional Services such as cargo insurance and specialized handling. All services are subject to availability and current operational capacity. We reserve the right to modify service offerings with reasonable notice to customers.
-
-3. Account Registration and Responsibility
-To use certain features of our services, you may be required to create an account. When registering, you agree to provide accurate, complete, and current information. You are responsible for maintaining the confidentiality of your account credentials and for all activities that occur under your account. You agree to notify us immediately of any unauthorized access to your account or any other breach of security. Your account is personal and non-transferable.
-
-4. Pricing and Payment Terms
-All pricing for our services is provided in United States Dollars (USD) and is subject to the current rate schedule. Business customers are required to pay upfront before shipment processing. Invoices are due on the date they are sent. If an invoice remains unpaid for seven calendar days after its due date, a one-time late fee of 5% may be applied. You are responsible for paying all applicable taxes, import duties, customs fees, and other governmental charges.
-
-5. Cargo Insurance and Liability
-Cargo insurance is optional and available for an additional fee. Caribex Logistics Group's liability for loss, damage, or delay to cargo is limited to the lesser of the actual value of the cargo or the amount paid for shipping services. We are not liable for loss or damage caused by acts of God, war, terrorism, civil unrest, strikes, government action, natural disasters, or other circumstances beyond our reasonable control. Any claims for loss or damage must be filed in writing within 30 days of delivery.
-
-6. Customs, Documentation, and Compliance
-You are responsible for ensuring that your cargo complies with all applicable laws and regulations. You must provide accurate and complete documentation for all cargo. Customs duties, taxes, and fees are your responsibility. You may not ship items that are prohibited by law, including weapons, explosives, narcotics, counterfeit goods, or endangered species. Hazardous materials must be properly classified, packaged, labeled, and documented according to international shipping regulations.
-
-7. Service Conditions and Limitations
-Our services are subject to availability and current operational capacity. We do not guarantee specific departure or arrival dates, though we will make reasonable efforts to meet estimated timelines. Delays may occur due to weather, port congestion, customs procedures, or other circumstances beyond our control. We operate through seven Honduras ports: Roatán, La Ceiba, Trujillo, San Pedro Sula, Tegucigalpa, Guanaja, and Utila. Cargo stored at our facilities is subject to daily storage fees after the first 5 days of free storage.
-
-8. Intellectual Property Rights
-All content on our website, including text, graphics, logos, images, and software, is the property of Caribex Logistics Group or our licensors and is protected by copyright and other intellectual property laws. You may not reproduce, distribute, or transmit any content without our prior written permission.
-
-9. User Conduct and Prohibited Activities
-You agree not to use our services or website for any unlawful purpose or in any way that violates these Terms. Prohibited activities include shipping cargo that violates applicable law, providing false information, attempting unauthorized access, interfering with services, engaging in fraud, or harassing our staff. Violation of these provisions may result in immediate suspension or termination of your account and services, without refund of any prepaid fees.
-
-10. Limitation of Liability
-To the maximum extent permitted by law, Caribex Logistics Group shall not be liable for any indirect, incidental, special, consequential, or punitive damages. Our total liability for any claim shall not exceed the total amount you paid for the services in question during the 12 months preceding the claim.
-
-11. Indemnification
-You agree to indemnify, defend, and hold harmless Caribex Logistics Group from any claims, damages, losses, or expenses arising from your use of our services, your violation of these Terms, or any cargo shipped through our services.
-
-12. Dispute Resolution and Governing Law
-These Terms shall be governed by and construed in accordance with the laws of Honduras. Before initiating formal legal proceedings, you agree to attempt to resolve any dispute informally by contacting us at admin@caribexlogistics.com. If informal resolution fails, any dispute shall be resolved through binding arbitration in accordance with the rules of the American Arbitration Association (AAA).
-
-13. Termination of Services
-We reserve the right to terminate or suspend your account and services at any time, with or without cause, upon written notice. Upon termination, you remain responsible for all outstanding charges and fees.
-
-14. Modifications to Terms
-We reserve the right to modify these Terms at any time. Changes will be effective upon posting to our website. Your continued use of our services after modifications constitutes acceptance of the updated Terms.
-
-15. Contact Information
-For questions about these Terms of Service or to report violations, please contact us at admin@caribexlogistics.com or call +504 89467476. Business hours are Monday - Friday, 8:00 AM - 6:00 PM (Honduras Time).`}
+                <p style={{ marginTop: 0, fontWeight: 700 }}>
+                  {isEn ? "Effective date: December 5, 2026" : "Fecha de vigencia: 5 de diciembre de 2026"}
+                </p>
+                {customerAgreementSections.map((section) => (
+                  <section key={section.en} style={{ marginBottom: "1.5rem", paddingBottom: "1.25rem", borderBottom: "1px solid #e5e7eb" }}>
+                    <h3 style={{ margin: "0 0 0.55rem", fontSize: "1.08rem", lineHeight: 1.35 }}>
+                      {isEn ? section.en : section.es}
+                    </h3>
+                    <p style={{ margin: 0, lineHeight: 1.7 }}>
+                      {isEn ? section.bodyEn : section.bodyEs}
+                    </p>
+                  </section>
+                ))}
               </div>
             </section>
             <footer

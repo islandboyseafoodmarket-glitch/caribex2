@@ -14,7 +14,7 @@ Review each invoice promptly. If you believe a measurement, rate, consolidation 
 
 We may investigate warehouse records, dimensions, receiving records, payment records, carrier records, photographs, and customs documents. If an error is confirmed, we may issue a corrected invoice, account credit, refund, or other appropriate adjustment. A dispute does not automatically suspend undisputed amounts or storage charges unless we confirm that in writing.
 
-For reference, the current shipping rate is **$18 per cubic foot**, and the current storage rate is **$1 per cubic foot per day** after 10 days from the invoice due date. Each box has a minimum storage volume of **1 cubic foot**. Packages also have a minimum shipping charge of **$15**; a **$25 per cubic foot fragile-shipment rate** may apply when selected. A 5% late fee may apply 7 days after the due date and every 14 days thereafter while the balance remains unpaid. Caribex may change its rates by providing at least **two months' notice**.
+For reference, the current shipping rate is **$18 per cubic foot**, and the current storage rate is **$5 per cubic foot per day** after 10 days from the invoice due date. Each box has a minimum storage volume of **1 cubic foot**. Packages also have a minimum shipping charge of **$15**; a **$25 per cubic foot fragile-shipment rate** may apply when selected. A 5% late fee may apply 7 days after the due date and every 14 days thereafter while the balance remains unpaid. Caribex may change its rates by providing at least **two months' notice**.
 
 ## 3. Shipment that does not arrive
 

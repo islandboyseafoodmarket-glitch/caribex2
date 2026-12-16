@@ -51,7 +51,7 @@ Unless a written quote states otherwise, Customer authorizes billing at **$18 pe
 
 Customer agrees to pay valid invoices by the due date shown on the invoice. If the balance remains unpaid **7 days after the due date**, Caribex may add a **5% late fee** to the amount still owed. Another 5% late fee may be added every **14 days** while the balance remains unpaid. Late fees are not charged on earlier late fees or on storage charges.
 
-If Customer does not collect a box within **10 days after the invoice due date**, Caribex may charge storage at **$1 per cubic foot per day**. Each box has a minimum storage volume of **1 cubic foot**. Packages also have a minimum shipping charge of **$15**; a **$25 per cubic foot fragile-shipment rate** may apply when selected. Storage continues until the box is collected or otherwise handled under this Agreement. Late fees and storage appear as separate invoice lines.
+If Customer does not collect a box within **10 days after the invoice due date**, Caribex may charge storage at **$5 per cubic foot per day**. Each box has a minimum storage volume of **1 cubic foot**. Packages also have a minimum shipping charge of **$15**; a **$25 per cubic foot fragile-shipment rate** may apply when selected. Storage continues until the box is collected or otherwise handled under this Agreement. Late fees and storage appear as separate invoice lines.
 
 Customer authorizes Caribex to correct invoices when measurements, fees, payments, discounts, duties, taxes, or other entries are wrong. Customer will pay undisputed amounts while a billing question is investigated.
 

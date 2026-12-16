@@ -52,7 +52,7 @@ We may correct an invoice when a measurement, fee, payment, discount, duty, tax,
 
 Your invoice shows the payment due date. If the balance is still unpaid **7 days after that date**, we may add a **5% late fee** to the amount still owed. If the balance remains unpaid, we may add another 5% late fee every **14 days**. Late fees are not charged on earlier late fees or on storage charges.
 
-If you do not collect your box within **10 days after the invoice due date**, storage may be charged at **$1 per cubic foot per day**. Each box has a minimum storage volume of **1 cubic foot**. Packages also have a minimum shipping charge of **$15**; a **$25 per cubic foot fragile-shipment rate** may apply when selected. Storage charges continue until the box is collected or otherwise handled under these Terms. Storage is shown as a separate line on your invoice.
+If you do not collect your box within **10 days after the invoice due date**, storage may be charged at **$5 per cubic foot per day**. Each box has a minimum storage volume of **1 cubic foot**. Packages also have a minimum shipping charge of **$15**; a **$25 per cubic foot fragile-shipment rate** may apply when selected. Storage charges continue until the box is collected or otherwise handled under these Terms. Storage is shown as a separate line on your invoice.
 
 ## 8. Pickup, delivery, and ferry transport
 
