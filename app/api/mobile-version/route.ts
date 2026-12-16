@@ -4,6 +4,10 @@ import releaseHistory from "./release-history.json";
 export const dynamic = "force-dynamic";
 
 const releaseNotes = [
+  "Android v1.2.80 includes the reviewed staff-only CRM notice placement: active notes appear above the customer name without exposing author, email, role, or technical audit metadata.",
+  "Mobile Send to Ferry can resolve the exact shipment scanned by staff to its linked container while retaining the existing server-side readiness, port, and permission checks.",
+  "Unknown-carrier Check-In handling remains limited to the unresolved Check-In stage; assigning the correct customer restores normal workflow progression without bypassing label ownership validation.",
+  "Scanner workflow lookup now includes the latest check-in measurements and related consolidation context for the shipment details view.",
   "Authorized staff with the Android private-note permission can view staff-only customer notes in Customer Lookup; creator identity and dates remain hidden in the scanner UI.",
   "Scanner error feedback now explicitly forces full player volume and unmuted playback when Scan sounds is enabled; the physical phone test must still confirm audibility.",
   "Admin Staff Activity now limits Package Scanned entries to scanner workflow sources, so unrelated activity is not shown as a stage scan.",
@@ -30,13 +34,14 @@ export async function GET() {
   return NextResponse.json(
     {
       app: "Caribex Warehouse Management",
-      version: "1.2.79",
-      version_code: 1305,
+      version: "1.2.80",
+      version_code: 1306,
       apk_url: "https://www.caribexlogisticsgroup.com/api/mobile-apk",
-      filename: "Caribex-Warehouse-Management-1.2.79-1305-release.apk",
-      apk_sha256: "281974906602426f466c85b63219d2c95d9be0f9bcb9df6c318f76d9f12f4e1f",
+      filename: "Caribex-Warehouse-Management-1.2.80-1306-release.apk",
+      apk_sha256: "8568803ef065d1ba72ec58219fe0d8ae8306ba1409c4c9b46bd24c71dcd7066a",
       release_notes: releaseNotes,
       release_history: [
+        { version: "1.2.79", version_code: 1305, apk_url: "https://www.caribexlogisticsgroup.com/api/mobile-apk", apk_sha256: "281974906602426f466c85b63219d2c95d9be0f9bcb9df6c318f76d9f12f4e1f", release_notes: ["Previous forward release before v1.2.80. Its payload is preserved in the v1.2.79/code 1307 rollback artifact below so it can be installed over code 1306."] },
         { version: "1.2.78", version_code: 1303, apk_url: "https://www.caribexlogisticsgroup.com/api/mobile-apk", apk_sha256: "2d9f819b9241c660a26220500fe08aedfb4fb972afbb946ad06f874c6210f1d3", release_notes: releaseNotes },
         { version: "1.2.77", version_code: 1301, release_notes: ["Previous 1.2.77 production payload before the 1.2.78 navigation release."] },
         { version: "1.2.76", version_code: 1300, apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/ibsojLuDSSaGHOXH.apk", apk_sha256: "0429c3e035cf6c8aa980f661018bb887f533d355fd1ee44eb48c67289c61e508", release_notes: releaseNotes },
@@ -92,14 +97,14 @@ export async function GET() {
       rollback_releases: [
         {
           app: "Caribex Warehouse Management",
-          version: "1.2.77",
-          version_code: 1304,
+          version: "1.2.79",
+          version_code: 1307,
           apk_url: "https://www.caribexlogisticsgroup.com/api/mobile-apk?rollback=1",
-          filename: "Caribex-Warehouse-Management-1.2.77-rollback-code-1304.apk",
-          apk_sha256: "6f6eb3a7d8919addd7138fe5f8669957169cc1b31cbfda7f60b3e4834f52e927",
+          filename: "Caribex-Warehouse-Management-1.2.79-1307-rollback.apk",
+          apk_sha256: "26f726f44ef0b0fe1f1931ca0280488b2dd9d466e5b8c4f77f9aed502c807c5e",
           release_notes: [
-          "v1.2.77 is the previous application payload republished with Android code 1304 so phones on 1.2.78/code 1303 can install it as a rollback.",
-          "This rolls back the phone app only, not the server database. A later forward installation must use Android code 1305 or higher.",
+          "v1.2.79 is the previous application payload republished with Android code 1307 so it can be installed over forward release v1.2.80/code 1306 as the compatible mobile rollback.",
+          "This rolls back the phone app only, not the server database or web migrations. Reinstall the forward release after a rollback test when authorized.",
           ],
         },
       ],
