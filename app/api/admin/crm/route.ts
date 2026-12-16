@@ -53,7 +53,7 @@ async function requireCrmActor(request: Request, supabase: ReturnType<typeof adm
 function errorResponse(error: unknown) {
   const message = error instanceof Error ? error.message : String((error as { message?: unknown })?.message || "CRM request failed");
   if (error instanceof CrmRouteError) return NextResponse.json({ error: message }, { status: error.status });
-  if (/CUSTOMER_NOT_FOUND|CRM_FOLLOWUP_NOT_FOUND/.test(message)) return NextResponse.json({ error: "Customer or follow-up task was not found" }, { status: 404 });
+  if (/CUSTOMER_NOT_FOUND|CRM_FOLLOWUP_NOT_FOUND|CRM_NOTE_NOT_FOUND/.test(message)) return NextResponse.json({ error: "Customer, note, or follow-up task was not found" }, { status: 404 });
   if (/CUSTOMER_EMAIL_ALREADY_IN_USE/.test(message)) return NextResponse.json({ error: "That email address is already used by another customer" }, { status: 409 });
   if (/CRM_ACTOR_REQUIRED|ADMIN_ACTOR_REQUIRED|SERVICE_ROLE_REQUIRED/.test(message)) return NextResponse.json({ error: "CRM access is required" }, { status: 403 });
   if (/INVALID_|REQUIRED|must be/i.test(message)) return NextResponse.json({ error: message }, { status: 400 });
@@ -157,7 +157,7 @@ export async function GET(request: Request) {
       const rangeEnd = pageOffset + pageLimit - 1;
       if (historySection === "notes") {
         return supabase.from("crm_customer_notes")
-          .select("id, customer_id, customer_name_snapshot, customer_account_number, body, created_by, created_by_name, created_by_email, created_at", { count: "exact" })
+          .select("id, customer_id, customer_name_snapshot, customer_account_number, body, created_by, created_by_name, created_by_email, created_at, archived_at, archived_by, archived_by_name, archived_by_email, archive_reason", { count: "exact" })
           .eq("customer_id", customerId).order("created_at", { ascending: false }).order("id", { ascending: false })
           .range(pageOffset, rangeEnd);
       }
@@ -231,6 +231,21 @@ export async function PATCH(request: Request) {
     const actor = await requireCrmActor(request, supabase);
     const body = await readJson(request);
     const action = String(body.action || "");
+
+    if (action === "archive_note") {
+      const noteId = requireUuid(body.note_id, "note_id");
+      const archiveReason = optionalText(body.archive_reason, 500, "Archive reason");
+      if (actor.role !== "admin") throw new CrmRouteError("Only an administrator can archive CRM notes", 403);
+      const { data, error } = await supabase.rpc("crm_archive_customer_note", {
+        p_actor_id: actor.user.id,
+        p_actor_name: actor.name,
+        p_actor_email: actor.user.email || null,
+        p_note_id: noteId,
+        p_archive_reason: archiveReason,
+      });
+      if (error) throw error;
+      return NextResponse.json({ ok: true, note: data });
+    }
 
     if (action === "update_contact") {
       const customerId = requireUuid(body.customer_id, "customer_id");

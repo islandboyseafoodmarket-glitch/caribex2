@@ -84,6 +84,7 @@ export async function GET(request: Request) {
         .from("crm_customer_notes")
         .select("id, body, created_at, created_by_name")
         .eq("customer_id", client.id)
+        .is("archived_at", null)
         .order("created_at", { ascending: false })
         .order("id", { ascending: false })
         .limit(3)
