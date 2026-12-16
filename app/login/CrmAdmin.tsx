@@ -372,7 +372,9 @@ export default function CrmAdmin({
   const [deleteInvoiceBusy, setDeleteInvoiceBusy] = useState(false);
   const [deletedInvoiceIds, setDeletedInvoiceIds] = useState<string[]>([]);
   const [invoiceViewedAtById, setInvoiceViewedAtById] = useState<Record<string, string | null>>({});
+  const [invoiceEmailOpenedAtById, setInvoiceEmailOpenedAtById] = useState<Record<string, string | null>>({});
   const [invoiceViewTrackingAvailable, setInvoiceViewTrackingAvailable] = useState<boolean | null>(null);
+  const [invoiceEmailTrackingAvailable, setInvoiceEmailTrackingAvailable] = useState<boolean | null>(null);
   const [invoiceViewTrackingLoading, setInvoiceViewTrackingLoading] = useState(false);
   const [records, setRecords] = useState(EMPTY_RECORDS);
   const [sectionPages, setSectionPages] = useState<Record<SectionKey, PageMeta>>({ notes: emptyPage(), followups: emptyPage(), followupEvents: emptyPage(), contactHistory: emptyPage(), messages: emptyPage() });
@@ -414,34 +416,91 @@ export default function CrmAdmin({
     let active = true;
     const invoiceIds = invoiceIdsKey ? invoiceIdsKey.split(",") : [];
     setInvoiceViewedAtById({});
+    setInvoiceEmailOpenedAtById({});
     setInvoiceViewTrackingAvailable(null);
+    setInvoiceEmailTrackingAvailable(null);
     if (invoiceIds.length === 0) {
       setInvoiceViewTrackingLoading(false);
       setInvoiceViewTrackingAvailable(true);
+      setInvoiceEmailTrackingAvailable(true);
       return () => { active = false; };
     }
-    setInvoiceViewTrackingLoading(true);
     const loadViews = async () => {
-      const mapped: Record<string, string | null> = {};
+      if (active) setInvoiceViewTrackingLoading(true);
+      const portalMapped: Record<string, string | null> = {};
+      const emailMapped: Record<string, string | null> = {};
+      let portalTrackingAvailable = true;
+      let emailTrackingAvailable = true;
       for (let index = 0; index < invoiceIds.length; index += 200) {
         const batch = invoiceIds.slice(index, index + 200);
-        const { data, error } = await supabase.from("paquetes_registro").select("id, invoice_viewed_at").in("id", batch);
-        if (error) {
-          if (/invoice_viewed_at|column .* does not exist|schema cache/i.test(error.message || "")) {
-            if (active) setInvoiceViewTrackingAvailable(false);
-            return;
-          }
-          throw error;
+        const { data, error } = await supabase.from("paquetes_registro").select("id, invoice_viewed_at, invoice_email_opened_at").in("id", batch);
+        if (!error) {
+          (data || []).forEach((row: any) => {
+            portalMapped[String(row.id)] = row.invoice_viewed_at || null;
+            emailMapped[String(row.id)] = row.invoice_email_opened_at || null;
+          });
+          continue;
         }
-        (data || []).forEach((row: any) => { mapped[String(row.id)] = row.invoice_viewed_at || null; });
+        if (/invoice_email_opened_at|column .* does not exist|schema cache/i.test(error.message || "")) {
+          emailTrackingAvailable = false;
+          const fallback = await supabase.from("paquetes_registro").select("id, invoice_viewed_at").in("id", batch);
+          if (fallback.error) {
+            if (/invoice_viewed_at|column .* does not exist|schema cache/i.test(fallback.error.message || "")) {
+              portalTrackingAvailable = false;
+              continue;
+            }
+            throw fallback.error;
+          }
+          (fallback.data || []).forEach((row: any) => { portalMapped[String(row.id)] = row.invoice_viewed_at || null; });
+          continue;
+        }
+        if (/invoice_viewed_at|column .* does not exist|schema cache/i.test(error.message || "")) {
+          portalTrackingAvailable = false;
+          const emailOnly = await supabase.from("paquetes_registro").select("id, invoice_email_opened_at").in("id", batch);
+          if (emailOnly.error) {
+            if (/invoice_email_opened_at|column .* does not exist|schema cache/i.test(emailOnly.error.message || "")) {
+              emailTrackingAvailable = false;
+              continue;
+            }
+            throw emailOnly.error;
+          }
+          (emailOnly.data || []).forEach((row: any) => { emailMapped[String(row.id)] = row.invoice_email_opened_at || null; });
+          continue;
+        }
+        throw error;
       }
       if (active) {
-        setInvoiceViewedAtById(mapped);
-        setInvoiceViewTrackingAvailable(true);
+        setInvoiceViewedAtById(portalMapped);
+        setInvoiceEmailOpenedAtById(emailMapped);
+        setInvoiceViewTrackingAvailable(portalTrackingAvailable);
+        setInvoiceEmailTrackingAvailable(emailTrackingAvailable);
       }
     };
-    void loadViews().catch(() => { if (active) setInvoiceViewTrackingAvailable(false); }).finally(() => { if (active) setInvoiceViewTrackingLoading(false); });
-    return () => { active = false; };
+    const refreshIfVisible = () => {
+      if (document.visibilityState === "visible") {
+        void loadViews().catch(() => {
+          if (active) {
+            setInvoiceViewTrackingAvailable(false);
+            setInvoiceEmailTrackingAvailable(false);
+          }
+        }).finally(() => { if (active) setInvoiceViewTrackingLoading(false); });
+      }
+    };
+    void loadViews().catch(() => {
+      if (active) {
+        setInvoiceViewTrackingAvailable(false);
+        setInvoiceEmailTrackingAvailable(false);
+      }
+    }).finally(() => { if (active) setInvoiceViewTrackingLoading(false); });
+    const interval = window.setInterval(refreshIfVisible, 30000);
+    window.addEventListener("focus", refreshIfVisible);
+    document.addEventListener("visibilitychange", refreshIfVisible);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      window.removeEventListener("focus", refreshIfVisible);
+      document.removeEventListener("visibilitychange", refreshIfVisible);
+    };
   }, [invoiceIdsKey]);
 
   const invoiceBalance = (invoice: Invoice) => {
@@ -1012,7 +1071,7 @@ export default function CrmAdmin({
         {crmNotice && <div className="caribex-crm-feedback is-success" role="status"><CheckCircle2 size={16} /> {crmNotice}</div>}
         {crmLoading && <div className="caribex-crm-loading" role="status">Loading customer CRM history…</div>}
 
-        {tab === "invoices" && <div className="caribex-crm-panel"><div className="caribex-crm-panel-heading"><div><h4>Invoices for {selected.nombre}</h4><p>Select an invoice number to open the scrollable invoice detail.</p></div><span>{selectedInvoices.length} total</span></div><div className="caribex-crm-table-wrap"><table className="caribex-crm-table"><thead><tr><th>Invoice number</th><th>Shipment</th><th>Total</th><th>Paid</th><th>Owed</th><th>Sent</th><th>Customer viewed</th><th>Approval</th></tr></thead><tbody>{selectedInvoices.map((invoice) => { const balance = invoiceBalance(invoice); const viewedAt = invoiceViewedAtById[invoice.id]; const viewStatus = invoiceViewTrackingAvailable === false ? "Tracking unavailable" : invoiceViewTrackingLoading || invoiceViewTrackingAvailable === null ? "Checking…" : viewedAt ? `Viewed ${dateLabel(viewedAt)}` : "Not viewed"; return <tr key={invoice.id}><td><button type="button" className="caribex-crm-link" title="Open invoice details" onClick={() => void openInvoiceDetails(invoice)}>{invoice.invoice_number || `Shipment ${invoice.tracking}`}</button></td><td>{invoice.tracking}</td><td>{money(balance.total)}</td><td>{maybeMoney(balance.paid)}</td><td className={(balance.balance ?? 0) > 0 ? "is-alert" : ""}>{maybeMoney(balance.balance)}</td><td>{invoice.invoice_sent_at ? dateLabel(invoice.invoice_sent_at) : "No"}</td><td>{viewStatus}</td><td><span className={`caribex-crm-status ${String(invoice.approval_status || "").toUpperCase() === "APPROVED" ? "is-approved" : ""}`}>{statusLabel(invoice.approval_status)}</span></td></tr>; })}</tbody></table></div>{invoiceViewTrackingAvailable === false && <p className="caribex-crm-readonly-note">Customer-view tracking is unavailable until the local database migration is applied. Only an authenticated customer opening their own invoice in the portal counts as viewed.</p>}{selectedInvoices.length === 0 && invoiceDataReady && !invoiceDataError && <p className="caribex-crm-empty">No invoices are associated with this customer.</p>}</div>}
+        {tab === "invoices" && <div className="caribex-crm-panel"><div className="caribex-crm-panel-heading"><div><h4>Invoices for {selected.nombre}</h4><p>Select an invoice number to open the scrollable invoice detail.</p></div><span>{selectedInvoices.length} total</span></div><div className="caribex-crm-table-wrap"><table className="caribex-crm-table"><thead><tr><th>Invoice number</th><th>Shipment</th><th>Total</th><th>Paid</th><th>Owed</th><th>Sent</th><th>Email opened (estimated)</th><th>Portal viewed</th><th>Approval</th></tr></thead><tbody>{selectedInvoices.map((invoice) => { const balance = invoiceBalance(invoice); const viewedAt = invoiceViewedAtById[invoice.id]; const emailOpenedAt = invoiceEmailOpenedAtById[invoice.id]; const viewStatus = invoiceViewTrackingAvailable === false ? "Tracking unavailable" : invoiceViewTrackingLoading || invoiceViewTrackingAvailable === null ? "Checking…" : viewedAt ? `Viewed ${dateLabel(viewedAt)}` : "Not viewed"; const emailStatus = invoiceEmailTrackingAvailable === false ? "Tracking unavailable" : invoiceViewTrackingLoading || invoiceEmailTrackingAvailable === null ? "Checking…" : emailOpenedAt ? `Opened ${dateLabel(emailOpenedAt)}` : invoice.invoice_sent_at ? "No open detected" : "Not sent"; return <tr key={invoice.id}><td><button type="button" className="caribex-crm-link" title="Open invoice details" onClick={() => void openInvoiceDetails(invoice)}>{invoice.invoice_number || `Shipment ${invoice.tracking}`}</button></td><td>{invoice.tracking}</td><td>{money(balance.total)}</td><td>{maybeMoney(balance.paid)}</td><td className={(balance.balance ?? 0) > 0 ? "is-alert" : ""}>{maybeMoney(balance.balance)}</td><td>{invoice.invoice_sent_at ? dateLabel(invoice.invoice_sent_at) : "No"}</td><td>{emailStatus}</td><td>{viewStatus}</td><td><span className={`caribex-crm-status ${String(invoice.approval_status || "").toUpperCase() === "APPROVED" ? "is-approved" : ""}`}>{statusLabel(invoice.approval_status)}</span></td></tr>; })}</tbody></table></div><p className="caribex-crm-readonly-note">Email-open tracking is an estimate: some email providers block tracking images, while privacy features may request them automatically. Portal viewed is recorded separately when the customer opens the invoice in their signed-in portal. Only invoices sent after tracking is deployed can report an email open.</p>{invoiceEmailTrackingAvailable === false && <p className="caribex-crm-readonly-note">Email-open tracking is unavailable until its database migration is applied.</p>}{invoiceViewTrackingAvailable === false && <p className="caribex-crm-readonly-note">Portal-view tracking is unavailable until its database migration is applied.</p>}{selectedInvoices.length === 0 && invoiceDataReady && !invoiceDataError && <p className="caribex-crm-empty">No invoices are associated with this customer.</p>}</div>}
 
         {tab === "packages" && <div className="caribex-crm-panel"><div className="caribex-crm-panel-heading"><div><h4>Packages</h4><p>Shipment status, dimensions, last scan or container load, linked invoice, and notes. Click a status total to filter shipments.</p></div><span>{pedidosReady && !pedidosError ? `${selectedPackages.length} total` : "—"}</span></div>
           {!pedidosReady && !pedidosError && <p className="caribex-crm-loading" role="status">Loading shipment data…</p>}

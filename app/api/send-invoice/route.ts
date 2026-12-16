@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { buildInvoiceEmailOpenPixelUrl, createInvoiceEmailOpenToken, hashInvoiceEmailOpenToken } from "@/lib/invoice-email-open";
 import { calculateWorkflowBilling } from "@/lib/workflow-billing";
 import { parseInvoiceChargeLine } from "@/lib/invoice-pricing";
 import { formatCustomerName } from "@/lib/customer-format";
@@ -380,6 +381,25 @@ export async function POST(request: Request) {
       return charge.amount;
     };
 
+    const trackingInvoiceIds = groupedShipmentIds.length
+      ? groupedShipmentIds
+      : currentShipment?.id
+        ? [currentShipment.id]
+        : [];
+    const invoiceOpenToken = trackingInvoiceIds.length ? createInvoiceEmailOpenToken() : null;
+    const invoiceOpenTrackingHash = invoiceOpenToken ? hashInvoiceEmailOpenToken(invoiceOpenToken) : null;
+    let invoiceOpenPixelUrl: string | null = null;
+    if (invoiceOpenToken && invoiceOpenTrackingHash) {
+      const { error: trackingInsertError } = await authClient
+        .from("invoice_email_open_tracking")
+        .insert({ token_hash: invoiceOpenTrackingHash, invoice_ids: trackingInvoiceIds });
+      if (trackingInsertError) {
+        console.warn("Invoice email open tracking could not be initialized:", trackingInsertError.message);
+      } else {
+        invoiceOpenPixelUrl = buildInvoiceEmailOpenPixelUrl(invoiceOpenToken);
+      }
+    }
+
     const html = `<!DOCTYPE html>
 <html>
   <body style="margin:0; padding:0; background-color:#0f172a; font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;">
@@ -518,6 +538,7 @@ export async function POST(request: Request) {
         </td>
       </tr>
     </table>
+    ${invoiceOpenPixelUrl ? `<img src="${escapeHtml(invoiceOpenPixelUrl)}" width="1" height="1" alt="" style="display:block;width:1px;height:1px;border:0;outline:none;" />` : ""}
   </body>
 </html>`;
 
@@ -538,17 +559,20 @@ export async function POST(request: Request) {
     if (!resendResponse.ok) {
       const errText = await resendResponse.text();
       console.error("Resend API error:", errText);
+      if (invoiceOpenTrackingHash) {
+        const { error: cleanupError } = await authClient
+          .from("invoice_email_open_tracking")
+          .delete()
+          .eq("token_hash", invoiceOpenTrackingHash);
+        if (cleanupError) console.warn("Could not clean up rejected invoice email tracking:", cleanupError.message);
+      }
       return NextResponse.json(
         { error: "Failed to send email" },
         { status: 502 },
       );
     }
 
-    const sentShipmentIds = groupedShipmentIds.length
-      ? groupedShipmentIds
-      : currentShipment?.id
-        ? [currentShipment.id]
-        : [];
+    const sentShipmentIds = trackingInvoiceIds;
     if (sentShipmentIds.length) {
       const { error: timestampError } = await authClient
         .from("paquetes_registro")
