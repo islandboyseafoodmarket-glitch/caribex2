@@ -530,8 +530,19 @@ export async function POST(request: Request) {
       sent: false,
       reason: "Invoice delivery is evaluated after the shipment is unloaded.",
     };
-    const { error: updateError } = await supabase.from("paquetes_registro").update(payload).eq("id", shipmentId);
+    let guardedUpdate = supabase.from("paquetes_registro").update(payload).eq("id", shipmentId);
+    guardedUpdate = shipment.estado === null ? guardedUpdate.is("estado", null) : guardedUpdate.eq("estado", shipment.estado);
+    const { data: updatedShipment, error: updateError } = await guardedUpdate
+      .select("id, estado, fecha_descargado, hora_descargado, fecha_entregado, hora_entregado")
+      .maybeSingle();
     if (updateError) throw updateError;
+    if (!updatedShipment) {
+      return NextResponse.json({
+        error: "This shipment was updated by another scanner. Refresh the shipment and try again.",
+        code: "CONCURRENT_WORKFLOW_UPDATE",
+        tracking: shipment.tracking,
+      }, { status: 409 });
+    }
 
     const customer = Array.isArray(shipment.numero_cliente) ? shipment.numero_cliente[0] : shipment.numero_cliente;
     let unloadedChildren: Array<{ id: string; tracking: string }> = [];

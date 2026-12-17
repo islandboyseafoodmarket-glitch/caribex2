@@ -41,41 +41,73 @@ export default function ContainerUnloadingPage() {
   const [live, setLive] = useState(false);
   const previousPendingRef = useRef<number | null>(null);
   const alertAudioRef = useRef<AudioContext | null>(null);
+  const refreshInFlightRef = useRef<Promise<void> | null>(null);
+  const refreshQueuedRef = useRef(false);
+  const refreshTimerRef = useRef<number | null>(null);
 
   const refresh = useCallback(async (silent = false) => {
+    if (refreshInFlightRef.current) {
+      refreshQueuedRef.current = true;
+      return refreshInFlightRef.current;
+    }
     if (silent) setRefreshing(true); else setLoading(true);
+    const request = (async () => {
+      try {
+        const { data } = await supabase.auth.getSession();
+        const token = data.session?.access_token;
+        if (!token) { router.replace("/login"); return; }
+        const response = await fetch("/api/admin/containers", { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(body.error || "Could not load container unloading data.");
+        const next = Array.isArray(body.containers) ? body.containers as Container[] : [];
+        setContainers(next);
+        setSelectedId((current) => next.some((container) => container.id === current) ? current : next[0]?.id || "");
+        setLastUpdated(new Date().toISOString());
+        setError("");
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : "Could not load container unloading data.");
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    })();
+    refreshInFlightRef.current = request;
     try {
-      const { data } = await supabase.auth.getSession();
-      const token = data.session?.access_token;
-      if (!token) { router.replace("/login"); return; }
-      const response = await fetch("/api/admin/containers", { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
-      const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(body.error || "Could not load container unloading data.");
-      const next = Array.isArray(body.containers) ? body.containers as Container[] : [];
-      setContainers(next);
-      setSelectedId((current) => next.some((container) => container.id === current) ? current : next[0]?.id || "");
-      setLastUpdated(new Date().toISOString());
-      setError("");
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not load container unloading data.");
+      await request;
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      refreshInFlightRef.current = null;
+      if (refreshQueuedRef.current) {
+        refreshQueuedRef.current = false;
+        void refresh(true);
+      }
     }
   }, [router]);
+
+  const scheduleRefresh = useCallback(() => {
+    if (refreshTimerRef.current !== null) return;
+    refreshTimerRef.current = window.setTimeout(() => {
+      refreshTimerRef.current = null;
+      void refresh(true);
+    }, 300);
+  }, [refresh]);
 
   useEffect(() => { void refresh(); }, [refresh]);
 
   useEffect(() => {
     const channel = supabase
       .channel("container-unloading-live-board")
-      .on("postgres_changes", { event: "*", schema: "public", table: "paquetes_registro" }, () => void refresh(true))
-      .on("postgres_changes", { event: "*", schema: "public", table: "contenedor_paquetes" }, () => void refresh(true))
-      .on("postgres_changes", { event: "*", schema: "public", table: "contenedores" }, () => void refresh(true))
+      .on("postgres_changes", { event: "*", schema: "public", table: "paquetes_registro" }, scheduleRefresh)
+      .on("postgres_changes", { event: "*", schema: "public", table: "contenedor_paquetes" }, scheduleRefresh)
+      .on("postgres_changes", { event: "*", schema: "public", table: "contenedores" }, scheduleRefresh)
       .subscribe((status) => setLive(status === "SUBSCRIBED"));
-    const interval = window.setInterval(() => void refresh(true), 8000);
-    return () => { window.clearInterval(interval); supabase.removeChannel(channel); };
-  }, [refresh]);
+    const interval = window.setInterval(scheduleRefresh, 8000);
+    return () => {
+      window.clearInterval(interval);
+      if (refreshTimerRef.current !== null) window.clearTimeout(refreshTimerRef.current);
+      refreshTimerRef.current = null;
+      supabase.removeChannel(channel);
+    };
+  }, [scheduleRefresh]);
 
   const selected = containers.find((container) => container.id === selectedId) || null;
   const term = filter.trim().toLowerCase();
