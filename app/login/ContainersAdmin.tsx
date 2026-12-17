@@ -259,7 +259,7 @@ export default function ContainersAdmin() {
           {containers.map((container) => <option key={container.id} value={container.id}>{container.codigo} · {dateLabel(container.creado_en)} · {container.shipments.length} shipments · #{container.id.slice(0, 8)}</option>)}
         </select>
         <input className="container-dashboard-filter" value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Filter tracking, customer, or location" />
-        <a className="container-dashboard-button secondary" href="/live" target="_blank" rel="noreferrer"><ExternalLink size={16} aria-hidden="true" /> Live unloading screen</a>
+        <a className="container-dashboard-button secondary" href="/live" target="_blank" rel="noreferrer"><ExternalLink size={16} aria-hidden="true" /> Live · Container unloading</a>
         <button className="container-dashboard-button secondary" type="button" onClick={() => setRefreshNonce((value) => value + 1)} disabled={loading} aria-label="Refresh containers"><RefreshCw size={16} aria-hidden="true" /> {loading ? "Refreshing…" : "Refresh"}</button>
         <button className="container-dashboard-button" type="button" onClick={printManifest} disabled={!selected}>Print / Save PDF manifest</button>
       </div>
