@@ -7,6 +7,7 @@ import { calculateWorkflowBilling, isBox } from "@/lib/workflow-billing";
 import { DATABASE_STATUS, normalizeFerryPort, statusMatches } from "@/lib/shipping-rules";
 import { isInvoiceOnlyShipment } from "@/lib/shipment-eligibility";
 import { resolveScannerPermissions, scannerPermissionErrorStatus, type ScannerPermissionKey } from "@/lib/scanner-permissions";
+import { normalizeWorkflowKey } from "@/lib/scanner-workflow-stage";
 
 export const dynamic = "force-dynamic";
 
@@ -421,7 +422,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ ...reversal, current: WORKFLOW.find((step) => step.key === "UNLOADED") });
     }
     const shipmentId = String(body?.shipment_id || "").trim();
-    const requestedKey = String(body?.next_key || "").trim();
+    const requestedKey = normalizeWorkflowKey(body?.next_key);
     const operationId = String(body?.operation_id || "").trim();
     const requestHash = createHash("sha256").update(JSON.stringify({ shipment_id: shipmentId, next_key: requestedKey, expected_customer_id: body?.expected_customer_id ?? null })).digest("hex");
     if (operationId) {
