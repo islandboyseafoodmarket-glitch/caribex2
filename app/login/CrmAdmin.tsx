@@ -373,6 +373,7 @@ export default function CrmAdmin({
   const [packageStageFilter, setPackageStageFilter] = useState<CrmPackageStage | "ALL">("ALL");
   const [tab, setTab] = useState<CrmTab>("invoices");
   const [paymentHistoryInvoice, setPaymentHistoryInvoice] = useState<Invoice | null>(null);
+  const [globalPaymentReportLoading, setGlobalPaymentReportLoading] = useState(false);
   const [invoiceDetailInvoice, setInvoiceDetailInvoice] = useState<Invoice | null>(null);
   const [invoiceDetailPreview, setInvoiceDetailPreview] = useState<InvoicePreviewProps | null>(null);
   const [invoiceDetailLoading, setInvoiceDetailLoading] = useState(false);
@@ -1033,6 +1034,29 @@ export default function CrmAdmin({
     }
   };
 
+  const printAllPaymentsReport = async () => {
+    if (!isAdmin || globalPaymentReportLoading) return;
+    const reportWindow = window.open("", "_blank", "width=1080,height=800");
+    if (!reportWindow) { setCrmError("Please allow pop-ups to generate the all-payments PDF report."); return; }
+    setGlobalPaymentReportLoading(true);
+    setCrmError(null);
+    try {
+      const payload = await crmFetch("/api/admin/payments?scope=all");
+      const entries = Array.isArray(payload.entries) ? payload.entries as Array<Record<string, unknown>> : [];
+      const escapeHtml = (value: unknown) => String(value ?? "").replace(/[&<>\"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" } as Record<string, string>)[character] || character);
+      const moneyValue = (value: unknown) => `$${Number(value || 0).toFixed(2)}`;
+      const rows = entries.map((entry) => `<tr><td>${escapeHtml(entry.payment_date || "—")}<br><small>${escapeHtml(new Date(String(entry.created_at)).toLocaleString("en-US", { timeZone: "America/Tegucigalpa" }))}</small></td><td>${escapeHtml(entry.invoice_id)}</td><td>${escapeHtml(entry.entry_type)}</td><td class="amount ${entry.entry_type === "REVERSAL" ? "negative" : "positive"}">${entry.entry_type === "REVERSAL" ? "−" : ""}${escapeHtml(moneyValue(entry.amount))}</td><td>${escapeHtml(entry.method || "—")}</td><td>${escapeHtml(entry.reference || "—")}${entry.notes ? `<small class="notes">${escapeHtml(entry.notes)}</small>` : ""}</td></tr>`).join("");
+      const total = entries.reduce((sum, entry) => sum + (entry.entry_type === "REVERSAL" ? -1 : 1) * Number(entry.amount || 0), 0);
+      reportWindow.document.write(`<!doctype html><html><head><title>All active payments — Caribex</title><style>@page{size:auto;margin:14mm}body{font-family:Arial,sans-serif;color:#172b3a;margin:0}main{max-width:1080px;margin:0 auto}h1{margin:0 0 6px;color:#0f4c81;font-size:22px}p{color:#475569;margin:4px 0 16px}.summary{display:flex;gap:28px;flex-wrap:wrap;border-block:1px solid #cbd5e1;padding:14px 0;margin:18px 0}.summary strong{display:block;color:#0f4c81;font-size:18px;margin-top:3px}table{width:100%;border-collapse:collapse;font-size:11px}th,td{text-align:left;vertical-align:top;border-bottom:1px solid #e2e8f0;padding:8px}th{background:#f1f5f9;color:#334155}.amount{font-weight:700}.positive{color:#166534}.negative{color:#b45309}.notes{display:block;white-space:pre-wrap;margin-top:4px;color:#475569}button{margin-top:18px;border:0;border-radius:6px;background:#2563eb;color:#fff;padding:9px 14px;font-weight:700}@media print{button{display:none}}</style></head><body><main><h1>All active payments</h1><p>Current payment ledger only. Deleted or audit records are excluded.</p><div class="summary"><div>Records<strong>${entries.length}</strong></div><div>Net ledger amount<strong>${escapeHtml(moneyValue(total))}</strong></div><div>Generated<strong>${escapeHtml(new Date().toLocaleString("en-US", { timeZone: "America/Tegucigalpa" }))}</strong></div></div><table><thead><tr><th>Date</th><th>Invoice ID</th><th>Entry type</th><th>Amount</th><th>Method</th><th>Reference / notes</th></tr></thead><tbody>${rows || `<tr><td colspan="6">No active payment records found.</td></tr>`}</tbody></table><button onclick="window.print()">Print / Save as PDF</button></main></body></html>`);
+      reportWindow.document.close();
+    } catch (error) {
+      reportWindow.close();
+      setCrmError(error instanceof Error ? error.message : "Could not generate the all-payments report.");
+    } finally {
+      setGlobalPaymentReportLoading(false);
+    }
+  };
+
   const deleteInvoice = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const invoice = invoiceDetailInvoice;
@@ -1195,7 +1219,7 @@ export default function CrmAdmin({
         </div>}
 
         {tab === "payments" && <div className="caribex-crm-panel">
-          <div className="caribex-crm-panel-heading"><div><h4>Payments</h4><p>Payment totals by invoice. Open payment history to see each transaction’s amount, date, method, and reference/notes.</p></div><span>{maybeMoney(totals.paid)} paid</span></div>
+          <div className="caribex-crm-panel-heading"><div><h4>Payments</h4><p>Payment totals by invoice. Open payment history to see each transaction’s amount, date, method, and reference/notes.</p></div><div style={{ display: "flex", alignItems: "center", gap: ".6rem", flexWrap: "wrap", justifyContent: "flex-end" }}>{isAdmin && <button type="button" className="pa-secondary-btn" onClick={() => void printAllPaymentsReport()} disabled={globalPaymentReportLoading}>{globalPaymentReportLoading ? "Preparing PDF…" : "All payments PDF report"}</button>}<span>{maybeMoney(totals.paid)} paid</span></div></div>
           <div className="caribex-crm-payment-summary"><div><small>Invoiced</small><strong>{money(totals.invoiced)}</strong></div><div><small>Paid</small><strong>{maybeMoney(totals.paid)}</strong></div><div><small>Outstanding</small><strong className={(totals.owed ?? 0) > 0 ? "is-alert" : ""}>{maybeMoney(totals.owed)}</strong></div></div>
           <div className="caribex-crm-table-wrap"><table className="caribex-crm-table"><thead><tr><th>Invoice / shipment</th><th>Total</th><th>Paid</th><th>Outstanding</th><th>Payment details</th></tr></thead><tbody>{selectedInvoices.map((invoice) => { const balance = invoiceBalance(invoice); return <tr key={invoice.id}><td><strong>{invoice.invoice_number || `Shipment ${invoice.tracking}`}</strong><small style={{ display: "block" }}>{invoice.tracking}</small></td><td>{money(balance.total)}</td><td>{maybeMoney(balance.paid)}</td><td className={(balance.balance ?? 0) > 0 ? "is-alert" : ""}>{maybeMoney(balance.balance)}</td><td><button type="button" className="pa-secondary-btn" onClick={() => setPaymentHistoryInvoice(invoice)}>View payment history</button></td></tr>; })}</tbody></table></div>
           {selectedInvoices.length === 0 && invoiceDataReady && !invoiceDataError && <p className="caribex-crm-empty">No invoices are associated with this customer.</p>}

@@ -182,9 +182,19 @@ async function assertLedgerReady(supabase: SupabaseClient) {
 export async function GET(request: Request) {
   try {
     const supabase = adminClient();
-    await requirePaymentActor(request, supabase);
+    const actor = await requirePaymentActor(request, supabase);
     await assertLedgerReady(supabase);
     const url = new URL(request.url);
+    if (url.searchParams.get("scope")?.trim().toLowerCase() === "all") {
+      if (actor.role !== "admin") throw new HttpError(403, "ADMIN_ACCESS_REQUIRED", "Administrator access is required for the global payment report");
+      const { data: entries, error: entriesError } = await supabase
+        .from("invoice_payment_entries")
+        .select("id, invoice_id, entry_type, amount, method, reference, notes, payment_date, created_by, created_at, original_payment_id, idempotency_key, is_legacy")
+        .order("created_at", { ascending: true })
+        .order("id", { ascending: true });
+      if (entriesError) throw entriesError;
+      return NextResponse.json({ entries: (entries || []).map((entry) => normalizeEntry(entry as Record<string, unknown>)) });
+    }
     const invoiceIdValue = url.searchParams.get("invoice_id")?.trim() || "";
     const invoiceIdsValue = url.searchParams.get("invoice_ids")?.trim() || "";
     if (invoiceIdValue && invoiceIdsValue) {
