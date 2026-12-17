@@ -416,6 +416,12 @@ export default function CrmAdmin({
     return () => { mountedRef.current = false; };
   }, []);
 
+  useEffect(() => {
+    if (!crmNotice) return;
+    const timeout = window.setTimeout(() => setCrmNotice(null), 10_000);
+    return () => window.clearTimeout(timeout);
+  }, [crmNotice]);
+
   const invoiceIdsKey = useMemo(() => facturas.map((invoice) => invoice.id).filter(Boolean).sort().join(","), [facturas]);
 
   useEffect(() => {
