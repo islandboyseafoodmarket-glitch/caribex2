@@ -4094,6 +4094,8 @@ main {
 .caribex-crm-invoice-staff-notes-heading span { color: #8a805f; font-size: .72rem; }
 .caribex-crm-invoice-staff-notes-list { display: grid; gap: .35rem; margin-top: .5rem; }
 .caribex-crm-invoice-staff-notes-list p { margin: 0; color: #625a43; font-size: .78rem; line-height: 1.45; overflow-wrap: anywhere; }
+.caribex-crm-invoice-staff-notes-list p.is-account-note { padding: .5rem .6rem; border: 1px solid #e4c85e; border-left: 4px solid #c49a00; border-radius: .4rem; background: #fff1a8; color: #443a18; font-weight: 700; }
+.caribex-crm-invoice-staff-notes-list p.is-account-note span { color: #6d5700; }
 .caribex-crm-invoice-staff-notes-list p span { margin-right: .45rem; color: #8a805f; font-size: .68rem; font-weight: 800; }
 .caribex-crm-invoice-staff-notes-empty { margin: .5rem 0 0; color: #8a805f; font-size: .76rem; font-style: italic; }
 .caribex-crm-invoice-dialog > .caribex-crm-invoice-preview { min-height: 0; flex: 1 1 auto; overflow-x: hidden; overflow-y: auto; padding: 1rem 1.25rem 1.4rem; border: 0; border-radius: 0; background: #fff; }
