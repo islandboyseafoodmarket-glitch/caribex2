@@ -57,10 +57,13 @@ async function requireCrmActor(request: Request, supabase: ReturnType<typeof adm
 
 function errorResponse(error: unknown) {
   const message = error instanceof Error ? error.message : String((error as { message?: unknown })?.message || "CRM request failed");
+  const code = typeof error === "object" && error !== null && "code" in error ? String((error as { code?: unknown }).code || "") : "";
   if (error instanceof CrmRouteError) return NextResponse.json({ error: message }, { status: error.status });
   if (/CUSTOMER_NOT_FOUND|CRM_FOLLOWUP_NOT_FOUND|CRM_NOTE_NOT_FOUND/.test(message)) return NextResponse.json({ error: "Customer, note, or follow-up task was not found" }, { status: 404 });
   if (/CUSTOMER_EMAIL_ALREADY_IN_USE/.test(message)) return NextResponse.json({ error: "That email address is already used by another customer" }, { status: 409 });
-  if (/CRM_ACTOR_REQUIRED|ADMIN_ACTOR_REQUIRED|SERVICE_ROLE_REQUIRED/.test(message)) return NextResponse.json({ error: "CRM access is required" }, { status: 403 });
+  if (/ADMIN_ACTOR_REQUIRED|SERVICE_ROLE_REQUIRED/.test(message)) return NextResponse.json({ error: "Only an administrator can archive CRM notes" }, { status: 403 });
+  if (/CRM_HISTORY|INVALID_CRM_NOTE|CRM_NOTE_ARCHIVE/.test(message) || code === "42501" || code === "22023") return NextResponse.json({ error: message }, { status: 400 });
+  if (/CRM_ACTOR_REQUIRED/.test(message)) return NextResponse.json({ error: "CRM access is required" }, { status: 403 });
   if (/INVALID_|REQUIRED|must be/i.test(message)) return NextResponse.json({ error: message }, { status: 400 });
   console.error("Admin CRM API error:", message);
   return NextResponse.json({ error: "CRM request could not be completed" }, { status: 500 });
