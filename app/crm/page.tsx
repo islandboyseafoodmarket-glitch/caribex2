@@ -8,6 +8,7 @@ import CrmAccessGuard from "./CrmAccessGuard";
 import { supabase } from "../../lib/supabaseClient";
 import { CRM_TAB_VERSION } from "../../lib/crm-version";
 import { isInvoiceOnlyShipment } from "../../lib/shipment-eligibility";
+import { resolveOperationsWorkspaceRoute } from "../../lib/workspace-routing";
 
 type Customer = {
   id: string;
@@ -278,7 +279,9 @@ function CrmWorkspace() {
   }, [loadCustomers, loadShipments, loadInvoices]);
 
   const retryPaymentBalances = () => void loadPaymentBalances(facturas.map((invoice) => invoice.id));
-  const returnToPreviousWorkspace = () => router.replace("/gestion-almacen");
+  const returnToPreviousWorkspace = async () => {
+    router.replace(await resolveOperationsWorkspaceRoute());
+  };
 
   return (
     <main style={{ minHeight: "100vh", padding: "1.25rem", background: "#f1f5f9" }}>

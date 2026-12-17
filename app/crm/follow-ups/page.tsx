@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import CrmAccessGuard from "../CrmAccessGuard";
 import { supabase } from "../../../lib/supabaseClient";
+import { resolveOperationsWorkspaceRoute } from "../../../lib/workspace-routing";
 
 type FollowUpStatus = "OPEN" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
 type FollowUpPriority = "LOW" | "NORMAL" | "HIGH";
@@ -49,6 +50,7 @@ function FollowUpWorklist() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
+  const [returningToWorkspace, setReturningToWorkspace] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [assignees, setAssignees] = useState<Assignee[]>([]);
 
@@ -156,6 +158,15 @@ function FollowUpWorklist() {
     }
   };
 
+  const returnToPreviousWorkspace = async () => {
+    setReturningToWorkspace(true);
+    try {
+      router.replace(await resolveOperationsWorkspaceRoute());
+    } finally {
+      setReturningToWorkspace(false);
+    }
+  };
+
   return (
     <main style={{ minHeight: "100vh", padding: "1.25rem", background: "#f1f5f9" }}>
       <div style={{ maxWidth: 1400, margin: "0 auto" }}>
@@ -165,7 +176,7 @@ function FollowUpWorklist() {
             <p style={{ margin: ".3rem 0 0", color: "#64748b" }}>Open and in-progress CRM tasks, ordered by due date. Created by and owner are tracked separately.</p>
           </div>
           <div style={{ display: "flex", gap: ".5rem", flexWrap: "wrap" }}>
-            <button type="button" className="pa-secondary-btn" onClick={() => router.replace("/gestion-almacen")}>Back to Admin</button>
+            <button type="button" className="pa-secondary-btn" disabled={returningToWorkspace} onClick={() => void returnToPreviousWorkspace()}>{returningToWorkspace ? "Opening workspace…" : "Back to Admin"}</button>
             <button type="button" className="pa-secondary-btn" onClick={() => router.push("/crm")}>Customer CRM</button>
             <button type="button" className="pa-secondary-btn" disabled={loading} onClick={() => setRefreshKey((value) => value + 1)}>{loading ? "Refreshing…" : "Refresh"}</button>
           </div>
