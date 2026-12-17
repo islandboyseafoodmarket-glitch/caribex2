@@ -5,7 +5,7 @@ import { buildCrmEmailOpenPixelUrl, createCrmEmailOpenToken, hashCrmEmailOpenTok
 import { buildCrmPresetMessage } from "./crm-email-presets.ts";
 
 test("CRM email HTML escapes customer-controlled names and message content", () => {
-  const html = buildCrmCustomerEmailHtml("<script>alert(1)</script> & Co", "Hello <img src=x onerror=alert(1)>\nThanks & regards");
+  const html = buildCrmCustomerEmailHtml("<script>alert(1)</script> & Co\nHello <img src=x onerror=alert(1)>\nThanks & regards");
   assert.equal(html.includes("<script>"), false);
   assert.equal(html.includes("<img"), false);
   assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt; &amp; Co/);
@@ -19,10 +19,11 @@ test("CRM email HTML escaping covers all HTML-significant characters", () => {
 test("CRM email HTML includes an escaped open-tracking pixel only when supplied", () => {
   const token = createCrmEmailOpenToken("message-301");
   const pixelUrl = buildCrmEmailOpenPixelUrl(token);
-  const html = buildCrmCustomerEmailHtml("Ava", "Hello", pixelUrl);
+  const html = buildCrmCustomerEmailHtml("Hello Ava,", pixelUrl);
   assert.match(html, /api\/crm-email-open\?token=/);
   assert.equal(html.includes("width=\"1\" height=\"1\""), true);
-  assert.equal(buildCrmCustomerEmailHtml("Ava", "Hello").includes("crm-email-open"), false);
+  assert.equal((html.match(/Hello Ava,/g) || []).length, 1);
+  assert.equal(buildCrmCustomerEmailHtml("Hello Ava,").includes("crm-email-open"), false);
 });
 
 test("CRM open tokens are stable per message and stored as SHA-256 hashes", () => {

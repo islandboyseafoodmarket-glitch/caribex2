@@ -26,7 +26,7 @@ function money(value: number) {
 }
 
 function cleanLine(value: unknown, fallback: string, maximum = 160) {
-  const line = String(value ?? "").replace(/[\r\n\t]+/g, " ").trim().slice(0, maximum);
+  const line = String(value ?? "").replace(/[\r\n\t]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, maximum);
   return line || fallback;
 }
 

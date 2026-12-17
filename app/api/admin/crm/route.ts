@@ -445,7 +445,6 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "This message is still pending but its safe retry window has passed. Check the Resend dashboard before sending another copy.", retryable: false, message: pending }, { status: 409 });
       }
       const recipient = String(pending.recipient_email || "");
-      const customerName = String(pending.customer_name_snapshot || "Customer");
 
       let resendResponse: Response;
       try {
@@ -461,7 +460,7 @@ export async function POST(request: Request) {
             to: [recipient],
             subject,
             text: messageBody,
-            html: buildCrmCustomerEmailHtml(customerName, messageBody, buildCrmEmailOpenPixelUrl(openToken)),
+            html: buildCrmCustomerEmailHtml(messageBody, buildCrmEmailOpenPixelUrl(openToken)),
           }),
         });
       } catch {
