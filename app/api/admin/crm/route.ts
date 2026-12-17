@@ -389,6 +389,31 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "CRM email is not configured. No message was sent.", retryable: false }, { status: 503 });
       }
 
+      // Refresh the customer immediately before starting the message. The CRM page can
+      // hold a stale customer object after contact details change; the RPC also reads
+      // the row server-side, but this preflight makes the UUID mismatch/state failure
+      // explicit and prevents an opaque CUSTOMER_EMAIL_REQUIRED response.
+      const { data: refreshedCustomer, error: customerRefreshError } = await supabase
+        .from("numero_cliente")
+        .select("id, numero_cliente, email")
+        .eq("id", customerId)
+        .maybeSingle();
+      if (customerRefreshError) throw customerRefreshError;
+      const refreshedEmail = typeof refreshedCustomer?.email === "string" ? refreshedCustomer.email.trim() : "";
+      const hasValidRefreshedEmail = refreshedEmail.length >= 3
+        && refreshedEmail.length <= 254
+        && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(refreshedEmail);
+      console.info("[CRM] send_message customer refresh", {
+        customerId,
+        accountNumber: refreshedCustomer?.numero_cliente ?? null,
+        hasEmail: Boolean(refreshedEmail),
+        hasValidEmail: hasValidRefreshedEmail,
+      });
+      if (!refreshedCustomer) throw new CrmRouteError("Customer was not found. Refresh CRM and select the customer again.", 404);
+      if (!hasValidRefreshedEmail) {
+        throw new CrmRouteError("Customer email is required. Update the customer contact details and try again.", 400);
+      }
+
       const { data: pendingData, error: startError } = await supabase.rpc("crm_start_customer_message", {
         p_message_id: messageId,
         p_actor_id: actor.user.id,
