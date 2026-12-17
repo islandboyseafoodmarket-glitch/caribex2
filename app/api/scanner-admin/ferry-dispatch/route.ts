@@ -126,6 +126,59 @@ export async function POST(request: Request) {
     const supabase = adminClient();
     const userId = await requireStaff(request, supabase);
     const body = await request.json();
+    if (body?.action === "return_from_ferry") {
+      await requireScannerPermission(request, supabase, "admin_return_from_ferry");
+      const shipmentId = String(body?.shipment_id || "").trim();
+      const tracking = String(body?.tracking || "").trim();
+      const reason = String(body?.reason || "").trim();
+      if ((!shipmentId && !tracking) || reason.length < 3) {
+        return NextResponse.json({ error: "Shipment identifier and a return reason of at least 3 characters are required" }, { status: 400 });
+      }
+      if (reason.length > 1000) return NextResponse.json({ error: "The return reason is too long" }, { status: 400 });
+
+      let shipmentQuery = supabase.from("paquetes_registro").select("id, tracking, estado, fecha_entregado, hora_entregado");
+      shipmentQuery = shipmentId ? shipmentQuery.eq("id", shipmentId) : shipmentQuery.eq("tracking", tracking);
+      const { data: shipment, error: shipmentError } = await shipmentQuery.limit(1).maybeSingle();
+      if (shipmentError) throw shipmentError;
+      if (!shipment) return NextResponse.json({ error: "Shipment not found" }, { status: 404 });
+      if (shipment.fecha_entregado || shipment.hora_entregado || statusMatches(shipment.estado, DATABASE_STATUS.PICKED_UP)) {
+        return NextResponse.json({ error: "A picked-up shipment cannot be returned from ferry dispatch" }, { status: 409 });
+      }
+
+      const { data: activeEntries, error: entryLookupError } = await supabase
+        .from("ferry_manifest_entries")
+        .select("id, numero_reserva, enviado_en, despachado_en")
+        .eq("paquete_id", shipment.id)
+        .not("despachado_en", "is", null)
+        .limit(50);
+      if (entryLookupError) throw entryLookupError;
+      if (!activeEntries?.length) return NextResponse.json({ error: "This shipment is not currently dispatched to the ferry" }, { status: 409 });
+      if (activeEntries.some((entry) => String(entry.numero_reserva || "").trim() || entry.enviado_en)) {
+        return NextResponse.json({ error: "This shipment has a ferry booking or submission and cannot be returned automatically" }, { status: 409 });
+      }
+
+      const returnedAt = new Date().toISOString();
+      const { data: updatedEntries, error: updateError } = await supabase
+        .from("ferry_manifest_entries")
+        .update({ despachado_en: null, returned_from_ferry_at: returnedAt, returned_from_ferry_by: userId, returned_from_ferry_reason: reason })
+        .eq("paquete_id", shipment.id)
+        .not("despachado_en", "is", null)
+        .select("id, paquete_id, despachado_en, returned_from_ferry_at, returned_from_ferry_reason");
+      if (updateError) throw updateError;
+      const { error: logError } = await supabase.from("staff_action_logs").insert({
+        actor_id: userId,
+        actor_role: "staff",
+        action: "return_from_ferry",
+        entity_type: "paquetes_registro",
+        entity_id: shipment.id,
+        tracking: shipment.tracking,
+        success: true,
+        details: { reason, previous_dispatch_count: activeEntries.length, returned_entry_ids: (updatedEntries || []).map((entry) => entry.id) },
+        user_agent: request.headers.get("user-agent") || null,
+      });
+      if (logError) console.warn("Return from ferry audit log failed", logError.message);
+      return NextResponse.json({ ok: true, action: "return_from_ferry", tracking: shipment.tracking, returned_entries: updatedEntries?.length || 0 });
+    }
     const port = parsePort(body?.port);
     const shipmentId = String(body?.shipment_id || "").trim();
     let containerId = String(body?.container_id || "").trim();

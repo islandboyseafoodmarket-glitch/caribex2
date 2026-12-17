@@ -379,6 +379,58 @@ export async function POST(request: Request) {
     const supabase = adminClient();
     const actor = await requireStaff(request, supabase);
     const body = await request.json();
+    if (body?.action === "reverse_pickup") {
+      if (!actor.permissions.admin_reverse_pickup) throw new Error("Access denied: admin reverse pickup permission is required");
+      const shipmentId = String(body?.shipment_id || "").trim();
+      const reason = String(body?.reason || "").trim();
+      if (!shipmentId || reason.length < 3) return NextResponse.json({ error: "Shipment and a reversal reason of at least 3 characters are required" }, { status: 400 });
+      if (reason.length > 1000) return NextResponse.json({ error: "The pickup reversal reason is too long" }, { status: 400 });
+
+      const { data: shipment, error: shipmentError } = await supabase
+        .from("paquetes_registro")
+        .select("id, tracking, estado, fecha_descargado, hora_descargado, fecha_entregado, hora_entregado, entregado_por, numero_cliente_id")
+        .eq("id", shipmentId)
+        .maybeSingle();
+      if (shipmentError) throw shipmentError;
+      if (!shipment) return NextResponse.json({ error: "Shipment not found" }, { status: 404 });
+      if (!shipment.fecha_entregado && !shipment.hora_entregado && !statusMatches(shipment.estado, DATABASE_STATUS.PICKED_UP)) {
+        return NextResponse.json({ error: "This shipment is not currently marked as picked up" }, { status: 409 });
+      }
+      if (!shipment.fecha_descargado || !shipment.hora_descargado) {
+        return NextResponse.json({ error: "Pickup cannot be reversed because the prior unloaded state is not recorded" }, { status: 409 });
+      }
+
+      const [{ data: signatures, error: signatureError }, { data: ferryEntries, error: ferryError }] = await Promise.all([
+        supabase.from("pickup_signatures").select("id").contains("shipment_ids", [shipment.id]).limit(1),
+        supabase.from("ferry_manifest_entries").select("id").eq("paquete_id", shipment.id).not("despachado_en", "is", null).limit(1),
+      ]);
+      if (signatureError) throw signatureError;
+      if (ferryError) throw ferryError;
+      if (signatures?.length) return NextResponse.json({ error: "Pickup reversal is blocked because a pickup signature record exists; preserve the signature and use an administrative correction process" }, { status: 409 });
+      if (ferryEntries?.length) return NextResponse.json({ error: "Pickup reversal is blocked while the shipment has an active ferry dispatch" }, { status: 409 });
+
+      const previous = { estado: shipment.estado, fecha_entregado: shipment.fecha_entregado, hora_entregado: shipment.hora_entregado, entregado_por: shipment.entregado_por };
+      const { error: updateError } = await supabase
+        .from("paquetes_registro")
+        .update({ estado: DATABASE_STATUS.UNLOADED, fecha_entregado: null, hora_entregado: null, entregado_por: null })
+        .eq("id", shipment.id);
+      if (updateError) throw updateError;
+      const { error: logError } = await supabase.from("staff_action_logs").insert({
+        actor_id: actor.user.id,
+        actor_name: actor.profile?.nombre || actor.profile?.nombre_personal || actor.user.email || null,
+        actor_email: actor.user.email || null,
+        actor_role: actor.role,
+        action: "reverse_pickup",
+        entity_type: "paquetes_registro",
+        entity_id: shipment.id,
+        tracking: shipment.tracking,
+        success: true,
+        details: { reason, previous, resulting_state: DATABASE_STATUS.UNLOADED },
+        user_agent: request.headers.get("user-agent") || null,
+      });
+      if (logError) console.warn("Pickup reversal audit log failed", logError.message);
+      return NextResponse.json({ ok: true, action: "reverse_pickup", tracking: shipment.tracking, current: WORKFLOW.find((step) => step.key === "UNLOADED") });
+    }
     const shipmentId = String(body?.shipment_id || "").trim();
     const requestedKey = String(body?.next_key || "").trim();
     const operationId = String(body?.operation_id || "").trim();
