@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { requireScannerPermission, scannerPermissionErrorStatus } from "../../../../lib/scanner-permissions";
 
 export const dynamic = "force-dynamic";
 
@@ -10,24 +11,17 @@ function adminClient() {
   return createClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } });
 }
 
-async function requireAdmin(request: Request) {
+async function requireContainerUnloadingAccess(request: Request) {
   const authorization = request.headers.get("authorization");
   if (!authorization?.startsWith("Bearer ")) throw new Error("Authentication is required");
   const supabase = adminClient();
-  const { data: userData, error: userError } = await supabase.auth.getUser(authorization.slice(7));
-  if (userError || !userData.user) throw new Error("Invalid authentication token");
-  const { data: admin, error: adminError } = await supabase
-    .from("administradores")
-    .select("id")
-    .eq("id", userData.user.id)
-    .maybeSingle();
-  if (adminError || !admin) throw new Error("Administrator access is required");
+  await requireScannerPermission(request, supabase, "workflow_container_unloading", { requireScannerSession: false });
   return supabase;
 }
 
 export async function GET(request: Request) {
   try {
-    const supabase = await requireAdmin(request);
+    const supabase = await requireContainerUnloadingAccess(request);
     const [{ data: containers, error: containerError }, { data: links, error: linkError }] = await Promise.all([
       supabase.from("contenedores").select("id, codigo, descripcion, creado_en, creado_por").order("creado_en", { ascending: false }),
       supabase.from("contenedor_paquetes").select("contenedor_id, paquete_id, creado_en"),
@@ -76,6 +70,6 @@ export async function GET(request: Request) {
     });
   } catch (error: any) {
     const message = error?.message || "Could not load containers";
-    return NextResponse.json({ error: message }, { status: message.includes("required") || message.includes("Administrator") ? 403 : 500 });
+    return NextResponse.json({ error: message }, { status: scannerPermissionErrorStatus(message) });
   }
 }

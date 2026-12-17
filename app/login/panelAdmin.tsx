@@ -57,7 +57,7 @@ const STAFF_PERMISSION_OPTIONS = [
   { key: "shipment_workflow", label: "Workflow App / Shipment workflow" },
   { key: "workflow_receiving", label: "Android workflow — Receiving" },
   { key: "workflow_check_in", label: "Android workflow — Check In" },
-  { key: "workflow_container_unloading", label: "Android workflow — Container Unloading" },
+  { key: "workflow_container_unloading", label: "Operations — Live Container Unloading" },
   { key: "workflow_client_pickup", label: "Android workflow — Client Pickup" },
   { key: "admin_customer_lookup", label: "Android operations — Customer Lookup" },
   { key: "customer_notes_read", label: "Android operations — Read private customer notes" },
