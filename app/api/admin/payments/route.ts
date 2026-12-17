@@ -187,11 +187,22 @@ export async function GET(request: Request) {
     const url = new URL(request.url);
     if (url.searchParams.get("scope")?.trim().toLowerCase() === "all") {
       if (actor.role !== "admin") throw new HttpError(403, "ADMIN_ACCESS_REQUIRED", "Administrator access is required for the global payment report");
-      const { data: entries, error: entriesError } = await supabase
+      const fromDate = url.searchParams.get("from")?.trim() || "";
+      const toDate = url.searchParams.get("to")?.trim() || "";
+      const status = url.searchParams.get("status")?.trim().toUpperCase() || "ALL";
+      if (fromDate && !/^\d{4}-\d{2}-\d{2}$/.test(fromDate)) throw new HttpError(400, "INVALID_FROM_DATE", "from must be an ISO date (YYYY-MM-DD)");
+      if (toDate && !/^\d{4}-\d{2}-\d{2}$/.test(toDate)) throw new HttpError(400, "INVALID_TO_DATE", "to must be an ISO date (YYYY-MM-DD)");
+      if (fromDate && toDate && fromDate > toDate) throw new HttpError(400, "INVALID_DATE_RANGE", "from must be on or before to");
+      if (!["ALL", "PAYMENT", "REVERSAL"].includes(status)) throw new HttpError(400, "INVALID_PAYMENT_STATUS", "status must be ALL, PAYMENT, or REVERSAL");
+      let entriesQuery = supabase
         .from("invoice_payment_entries")
         .select("id, invoice_id, entry_type, amount, method, reference, notes, payment_date, created_by, created_at, original_payment_id, idempotency_key, is_legacy")
         .order("created_at", { ascending: true })
         .order("id", { ascending: true });
+      if (fromDate) entriesQuery = entriesQuery.gte("payment_date", fromDate);
+      if (toDate) entriesQuery = entriesQuery.lte("payment_date", toDate);
+      if (status !== "ALL") entriesQuery = entriesQuery.eq("entry_type", status);
+      const { data: entries, error: entriesError } = await entriesQuery;
       if (entriesError) throw entriesError;
       return NextResponse.json({ entries: (entries || []).map((entry) => normalizeEntry(entry as Record<string, unknown>)) });
     }
