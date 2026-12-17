@@ -1,0 +1,8 @@
+{
+  "crons": [
+    {
+      "path": "/api/cron/monthly-payment-closing",
+      "schedule": "0 2 1 * *"
+    }
+  ]
+}
