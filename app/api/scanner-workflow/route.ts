@@ -409,27 +409,16 @@ export async function POST(request: Request) {
       if (signatures?.length) return NextResponse.json({ error: "Pickup reversal is blocked because a pickup signature record exists; preserve the signature and use an administrative correction process" }, { status: 409 });
       if (ferryEntries?.length) return NextResponse.json({ error: "Pickup reversal is blocked while the shipment has an active ferry dispatch" }, { status: 409 });
 
-      const previous = { estado: shipment.estado, fecha_entregado: shipment.fecha_entregado, hora_entregado: shipment.hora_entregado, entregado_por: shipment.entregado_por };
-      const { error: updateError } = await supabase
-        .from("paquetes_registro")
-        .update({ estado: DATABASE_STATUS.UNLOADED, fecha_entregado: null, hora_entregado: null, entregado_por: null })
-        .eq("id", shipment.id);
-      if (updateError) throw updateError;
-      const { error: logError } = await supabase.from("staff_action_logs").insert({
-        actor_id: actor.user.id,
-        actor_name: actor.profile?.nombre || actor.profile?.nombre_personal || actor.user.email || null,
-        actor_email: actor.user.email || null,
-        actor_role: actor.role,
-        action: "reverse_pickup",
-        entity_type: "paquetes_registro",
-        entity_id: shipment.id,
-        tracking: shipment.tracking,
-        success: true,
-        details: { reason, previous, resulting_state: DATABASE_STATUS.UNLOADED },
-        user_agent: request.headers.get("user-agent") || null,
+      const authorization = request.headers.get("authorization") || "";
+      const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+      if (!anonKey || !authorization.startsWith("Bearer ")) throw new Error("Authenticated Supabase access is required");
+      const authenticatedSupabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, anonKey, {
+        auth: { autoRefreshToken: false, persistSession: false },
+        global: { headers: { Authorization: authorization } },
       });
-      if (logError) console.warn("Pickup reversal audit log failed", logError.message);
-      return NextResponse.json({ ok: true, action: "reverse_pickup", tracking: shipment.tracking, current: WORKFLOW.find((step) => step.key === "UNLOADED") });
+      const { data: reversal, error: reversalError } = await authenticatedSupabase.rpc("perform_pickup_reversal", { p_shipment_id: shipment.id, p_reason: reason });
+      if (reversalError) throw reversalError;
+      return NextResponse.json({ ...reversal, current: WORKFLOW.find((step) => step.key === "UNLOADED") });
     }
     const shipmentId = String(body?.shipment_id || "").trim();
     const requestedKey = String(body?.next_key || "").trim();

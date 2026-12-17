@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { ArrowRight, CheckCircle2, Keyboard, LogOut, PackageCheck, Play, ScanLine, Search, Square, UserRound, XCircle } from "lucide-react";
+import { ArrowRight, CheckCircle2, Keyboard, LogOut, PackageCheck, Play, ScanLine, Search, Square, Undo2, UserRound, XCircle } from "lucide-react";
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from "html5-qrcode";
 import { supabase } from "../../lib/supabaseClient";
 import { detectCarrier } from "../lib/carrierDetection";
@@ -49,6 +49,7 @@ export default function ScannerWorkflowPage() {
   const router = useRouter();
   const [sessionReady, setSessionReady] = useState(false);
   const [operator, setOperator] = useState("Staff");
+  const [canReversePickup, setCanReversePickup] = useState(false);
   const [manualCode, setManualCode] = useState("");
   const [shipment, setShipment] = useState<WorkflowResponse | null>(null);
   const [message, setMessage] = useState<{ tone: "success" | "error" | "info"; text: string } | null>(null);
@@ -83,9 +84,10 @@ export default function ScannerWorkflowPage() {
       if (!data.user) { router.replace("/login"); return; }
       const [{ data: admin }, { data: staff }] = await Promise.all([
         supabase.from("administradores").select("id").eq("id", data.user.id).maybeSingle(),
-        supabase.from("personal").select("nombre, nombre_personal").eq("id", data.user.id).maybeSingle(),
+        supabase.from("personal").select("nombre, nombre_personal, permissions").eq("id", data.user.id).maybeSingle(),
       ]);
       if (!admin && !staff) { await supabase.auth.signOut(); router.replace("/login"); return; }
+      setCanReversePickup(Boolean(admin) || staff?.permissions?.admin_reverse_pickup === true);
       setOperator(staff?.nombre || staff?.nombre_personal || data.user.email || "Staff");
       const { data: currentSession } = await supabase.auth.getSession();
       const refreshToken = currentSession.session?.refresh_token;
@@ -232,6 +234,25 @@ export default function ScannerWorkflowPage() {
     } finally { setUpdating(false); }
   };
 
+  const reversePickup = async () => {
+    if (!canReversePickup || shipment?.current.key !== "PICKED_UP") return;
+    const reason = window.prompt("Reason for reversing this pickup:")?.trim() || "";
+    if (!reason) return;
+    setUpdating(true); setMessage(null);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      const activeScannerSession = scannerSessionToken || sessionStorage.getItem("caribex_scanner_session") || "";
+      const response = await fetch("/api/scanner-workflow", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token || ""}`, "x-scanner-session": activeScannerSession }, body: JSON.stringify({ action: "reverse_pickup", shipment_id: shipment.shipment.id, reason }) });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || "Pickup reversal failed");
+      const unloaded = shipment.workflow.find((step) => step.key === "UNLOADED");
+      if (unloaded) setShipment((current) => current ? { ...current, current: unloaded, next: current.workflow.find((step) => step.key === "PICKED_UP") || null, shipment: { ...current.shipment, estado: unloaded.status } } : current);
+      setMessage({ tone: "success", text: `${payload.tracking || shipment.shipment.tracking} was restored to Ready for Pickup.` });
+    } catch (error) { setMessage({ tone: "error", text: error instanceof Error ? error.message : "Pickup reversal failed" }); }
+    finally { setUpdating(false); }
+  };
+
   async function replayQueuedOperations() {
     if (replayInFlightRef.current || !navigator.onLine) return;
     replayInFlightRef.current = true;
@@ -311,7 +332,7 @@ export default function ScannerWorkflowPage() {
         {message && <div className={`${styles.message} ${styles[message.tone]}`} role={message.tone === "error" ? "alert" : "status"} aria-live="assertive">{message.tone === "success" ? <CheckCircle2 size={20} /> : message.tone === "error" ? <XCircle size={20} /> : <ScanLine size={20} />}<div><strong>{message.tone === "error" ? "SCAN ERROR" : message.tone === "success" ? "SCAN COMPLETE" : "SCANNER READY"}</strong><span>{message.text}</span></div></div>}
         {pendingOperations.length > 0 && <div className={styles.queuePanel} role="status"><div><strong>{pendingOperations.length} pending operation{pendingOperations.length === 1 ? "" : "s"}</strong><span>Not complete until the server confirms. Retry occurs on reconnect.</span></div><button type="button" className={styles.queueRetryButton} onClick={() => void replayQueuedOperations()} disabled={replayingQueue || !navigator.onLine}>{replayingQueue ? "Retrying…" : "Retry now"}</button></div>}
       </div>
-      {shipment && <section className={styles.shipmentCard}><div className={styles.shipmentTop}><div><p className={styles.eyebrow}>SHIPMENT FOUND</p><h2>{shipment.shipment.tracking}</h2><p>{shipment.shipment.nombre_paqueteria || "Carrier not recorded"} · {shipment.shipment.tipo_paquete || "Package"}</p></div><span className={styles.currentBadge}>{shipment.current.label}</span></div><div className={styles.details}><div><small>Customer</small><strong>{Array.isArray(shipment.shipment.numero_cliente) ? shipment.shipment.numero_cliente[0]?.nombre : shipment.shipment.numero_cliente?.nombre || "Unassigned"}</strong></div><div><small>Account</small><strong>{Array.isArray(shipment.shipment.numero_cliente) ? shipment.shipment.numero_cliente[0]?.numero_cliente || "—" : shipment.shipment.numero_cliente?.numero_cliente || "—"}</strong></div><div><small>Port / Location</small><strong>{formatPortName(Array.isArray(shipment.shipment.numero_cliente) ? shipment.shipment.numero_cliente[0]?.puerto : shipment.shipment.numero_cliente?.puerto)}</strong></div><div><small>Current database status</small><strong>{shipment.shipment.estado || "—"}</strong></div></div><div className={styles.nextAction}>{shipment.next ? <><div><small>NEXT ALLOWED ACTION</small><h3>{shipment.next.label}</h3><p>{shipment.next.description}</p></div><button type="button" className={styles.advanceButton} onClick={() => void advance()} disabled={updating}><CheckCircle2 size={19} /> {updating ? "Updating…" : `Move to ${shipment.next.label}`}</button></> : <div className={styles.complete}><CheckCircle2 size={23} /><div><h3>Workflow complete</h3><p>This shipment is already marked picked up.</p></div></div>}</div><button type="button" className={styles.scanNextButton} onClick={scanNext}><ScanLine size={18} /> Scan next shipment</button></section>}
+      {shipment && <section className={styles.shipmentCard}><div className={styles.shipmentTop}><div><p className={styles.eyebrow}>SHIPMENT FOUND</p><h2>{shipment.shipment.tracking}</h2><p>{shipment.shipment.nombre_paqueteria || "Carrier not recorded"} · {shipment.shipment.tipo_paquete || "Package"}</p></div><span className={styles.currentBadge}>{shipment.current.label}</span></div><div className={styles.details}><div><small>Customer</small><strong>{Array.isArray(shipment.shipment.numero_cliente) ? shipment.shipment.numero_cliente[0]?.nombre : shipment.shipment.numero_cliente?.nombre || "Unassigned"}</strong></div><div><small>Account</small><strong>{Array.isArray(shipment.shipment.numero_cliente) ? shipment.shipment.numero_cliente[0]?.numero_cliente || "—" : shipment.shipment.numero_cliente?.numero_cliente || "—"}</strong></div><div><small>Port / Location</small><strong>{formatPortName(Array.isArray(shipment.shipment.numero_cliente) ? shipment.shipment.numero_cliente[0]?.puerto : shipment.shipment.numero_cliente?.puerto)}</strong></div><div><small>Current database status</small><strong>{shipment.shipment.estado || "—"}</strong></div></div><div className={styles.nextAction}>{shipment.next ? <><div><small>NEXT ALLOWED ACTION</small><h3>{shipment.next.label}</h3><p>{shipment.next.description}</p></div><button type="button" className={styles.advanceButton} onClick={() => void advance()} disabled={updating}><CheckCircle2 size={19} /> {updating ? "Updating…" : `Move to ${shipment.next.label}`}</button></> : <div className={styles.complete}><CheckCircle2 size={23} /><div><h3>Workflow complete</h3><p>This shipment is already marked picked up.</p></div></div>}</div>{canReversePickup && shipment.current.key === "PICKED_UP" && <button type="button" className={styles.secondaryButton} onClick={() => void reversePickup()} disabled={updating}><Undo2 size={17} /> Revert Pickup</button>}<button type="button" className={styles.scanNextButton} onClick={scanNext}><ScanLine size={18} /> Scan next shipment</button></section>}
     </section>
   </main>;
 }
