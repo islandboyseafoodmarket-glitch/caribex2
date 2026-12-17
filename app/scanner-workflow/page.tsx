@@ -22,6 +22,9 @@ function scannerErrorMessage(status: number, payload: any, scannedCode: string) 
     return `No shipment was found for “${scannedCode}”. Scan the shipping barcode again, or verify that this tracking number was registered in Receiving.`;
   }
   if (status === 401) return "Your staff session has expired. Sign in again before scanning.";
+  if (status === 409 && payload?.code === "CONCURRENT_WORKFLOW_UPDATE") {
+    return "Another scanner updated this shipment first. Scan it again to refresh its current status.";
+  }
   if (status === 400 && !payload?.error) return "The scanner sent an empty or invalid barcode. Scan the label again.";
   return serverMessage;
 }
@@ -217,6 +220,11 @@ export default function ScannerWorkflowPage() {
           await queueScannerOperation(operation);
           await refreshQueue();
           setMessage({ tone: "info", text: "Pending, not complete. The scanner will retry this operation when the connection returns." });
+          return;
+        }
+        if (response.status === 409 && payload?.code === "CONCURRENT_WORKFLOW_UPDATE") {
+          setShipment(null);
+          setMessage({ tone: "error", text: "Another scanner updated this shipment first. Scan it again to refresh its current status." });
           return;
         }
         throw new Error(payload.error || "Status update failed");

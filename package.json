@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
+    "test:scanner-concurrency": "node scripts/scanner-concurrency-smoke.mjs",
     "test": "node --experimental-strip-types --test lib/*.test.ts"
   },
   "dependencies": {
