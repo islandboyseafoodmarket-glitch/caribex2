@@ -138,6 +138,7 @@ type CrmMessage = {
   created_by_email: string | null;
   created_at: string;
   sent_at: string | null;
+  opened_at: string | null;
 };
 
 type CrmFollowUp = {
@@ -1198,6 +1199,7 @@ export default function CrmAdmin({
             <div className="caribex-crm-record-list">{records.messages.map((message) => <article className="caribex-crm-message-record" key={message.id}>
               <div className="caribex-crm-message-record-heading"><div><strong>{message.subject}</strong><small>{message.template_key === "THANK_YOU_PAYMENT" ? "Thank-you preset" : message.template_key === "UNPAID_INVOICE" ? "Unpaid-invoice preset" : message.template_key === "BOXES_READY" ? "Pickup-ready preset" : "Blank/custom message"} · {message.language_code === "ES" ? "Spanish" : "English"} · To {message.recipient_email} · {message.created_by_name}{message.created_by_email ? ` (${message.created_by_email})` : ""} · {dateLabel(message.created_at)}</small></div><span className={`caribex-crm-status is-message-${message.status.toLowerCase()}`}>{message.status === "SENT" ? "Accepted by Resend" : message.status === "FAILED" ? "Failed" : "Pending"}</span></div>
               <p>{message.body}</p>
+              {message.status === "SENT" && <small className={message.opened_at ? "caribex-crm-message-opened" : "caribex-crm-email-hint"}>{message.opened_at ? `Opened ${dateLabel(message.opened_at)}` : "No open detected yet (email providers may block or prefetch tracking images)."}</small>}
               {message.provider_error && <small className="caribex-crm-message-error">{message.provider_error}</small>}
               {message.status === "PENDING" && <small className="caribex-crm-message-error">Check the Resend dashboard before composing a replacement; this attempt may have been accepted.</small>}
             </article>)}

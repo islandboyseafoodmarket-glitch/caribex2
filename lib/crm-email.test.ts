@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildCrmCustomerEmailHtml, escapeCrmEmailHtml, validateCrmMessageBody, validateCrmMessageSubject } from "./crm-email.ts";
+import { buildCrmEmailOpenPixelUrl, createCrmEmailOpenToken, hashCrmEmailOpenToken } from "./crm-email-open.ts";
 import { buildCrmPresetMessage } from "./crm-email-presets.ts";
 
 test("CRM email HTML escapes customer-controlled names and message content", () => {
@@ -13,6 +14,24 @@ test("CRM email HTML escapes customer-controlled names and message content", () 
 
 test("CRM email HTML escaping covers all HTML-significant characters", () => {
   assert.equal(escapeCrmEmailHtml(`&<>\"'`), "&amp;&lt;&gt;&quot;&#39;");
+});
+
+test("CRM email HTML includes an escaped open-tracking pixel only when supplied", () => {
+  const token = createCrmEmailOpenToken("message-301");
+  const pixelUrl = buildCrmEmailOpenPixelUrl(token);
+  const html = buildCrmCustomerEmailHtml("Ava", "Hello", pixelUrl);
+  assert.match(html, /api\/crm-email-open\?token=/);
+  assert.equal(html.includes("width=\"1\" height=\"1\""), true);
+  assert.equal(buildCrmCustomerEmailHtml("Ava", "Hello").includes("crm-email-open"), false);
+});
+
+test("CRM open tokens are stable per message and stored as SHA-256 hashes", () => {
+  const first = createCrmEmailOpenToken("message-301");
+  const second = createCrmEmailOpenToken("message-301");
+  assert.equal(first, second);
+  assert.match(first, /^[a-f0-9]{64}$/);
+  assert.match(hashCrmEmailOpenToken(first) || "", /^[a-f0-9]{64}$/);
+  assert.equal(hashCrmEmailOpenToken("not-a-token"), null);
 });
 
 test("CRM email subject validation trims and rejects empty, long, or multiline subjects", () => {

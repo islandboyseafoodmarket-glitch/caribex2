@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { buildCrmCustomerEmailHtml, validateCrmMessageBody, validateCrmMessageSubject } from "@/lib/crm-email";
+import { buildCrmEmailOpenPixelUrl, createCrmEmailOpenToken, hashCrmEmailOpenToken } from "@/lib/crm-email-open";
 
 export const dynamic = "force-dynamic";
 
@@ -193,7 +194,7 @@ export async function GET(request: Request) {
       }
       if (historySection === "messages") {
         return supabase.from("crm_customer_messages")
-          .select("id, customer_id, customer_name_snapshot, customer_account_number, recipient_email, subject, body, template_key, template_options, language_code, status, provider_message_id, provider_error, created_by, created_by_name, created_by_email, sent_by, sent_by_name, sent_by_email, created_at, updated_at, sent_at", { count: "exact" })
+          .select("id, customer_id, customer_name_snapshot, customer_account_number, recipient_email, subject, body, template_key, template_options, language_code, status, provider_message_id, provider_error, created_by, created_by_name, created_by_email, sent_by, sent_by_name, sent_by_email, created_at, updated_at, sent_at, opened_at", { count: "exact" })
           .eq("customer_id", customerId).order("created_at", { ascending: false }).order("id", { ascending: false })
           .range(pageOffset, rangeEnd);
       }
@@ -388,6 +389,9 @@ export async function POST(request: Request) {
       if (!RESEND_API_KEY) {
         return NextResponse.json({ error: "CRM email is not configured. No message was sent.", retryable: false }, { status: 503 });
       }
+      const openToken = createCrmEmailOpenToken(messageId);
+      const openTokenHash = hashCrmEmailOpenToken(openToken);
+      if (!openTokenHash) throw new Error("CRM email open token could not be created");
 
       // Refresh the customer immediately before starting the message. The CRM page can
       // hold a stale customer object after contact details change; the RPC also reads
@@ -420,6 +424,7 @@ export async function POST(request: Request) {
         p_actor_name: actor.name,
         p_actor_email: actor.user.email || null,
         p_customer_id: customerId,
+        p_open_token_hash: openTokenHash,
         p_subject: subject,
         p_body: messageBody,
         p_template_key: templateKey,
@@ -456,7 +461,7 @@ export async function POST(request: Request) {
             to: [recipient],
             subject,
             text: messageBody,
-            html: buildCrmCustomerEmailHtml(customerName, messageBody),
+            html: buildCrmCustomerEmailHtml(customerName, messageBody, buildCrmEmailOpenPixelUrl(openToken)),
           }),
         });
       } catch {
