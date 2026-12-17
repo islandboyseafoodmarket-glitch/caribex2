@@ -9,6 +9,14 @@ export type AdminUpdate = {
 
 export const RECENT_ADMIN_UPDATES: AdminUpdate[] = [
   {
+    date: "2026-12-16",
+    version: "Web CRM v1.0.6",
+    area: "CRM email history and delivery behavior",
+    platform: "CRM admin web",
+    summary: "CRM emails now show one greeting with normalized customer-name spacing, preserve the required invoice identifiers, track new email opens, and no longer create automatic CRM notes when sending. Email history remains separate from CRM notes.",
+    reference: "crm-email-cleanup",
+  },
+  {
     date: "2026-12-10",
     version: "Web Admin Activity v1.0.5",
     area: "Staff Activity categories and audit clarity",
