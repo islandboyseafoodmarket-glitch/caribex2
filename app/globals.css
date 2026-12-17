@@ -4182,10 +4182,10 @@ main {
 .customer-tv-card-package-list { display: grid; gap: .12rem; margin-top: .2rem; }
 .customer-tv-card-package { display: block; min-width: 0; padding: .3rem .08rem; border-bottom: 1px solid #e5e7eb; background: transparent; }
 .customer-tv-card-package-main { display: flex; min-width: 0; flex-wrap: wrap; align-items: baseline; gap: .18rem .55rem; }
-.customer-tv-card-package-main > strong { font-size: clamp(.78rem, .95vw, .95rem); font-weight: 900; overflow-wrap: anywhere; }
+.customer-tv-card-package-main > strong { font-size: clamp(.92rem, 1.1vw, 1.1rem); font-weight: 900; overflow-wrap: anywhere; }
 .customer-tv-card-package-main > strong.is-picked-up { color: #15803d; }
 .customer-tv-card-package-main > strong.is-not-picked-up { color: #374151; }
-.customer-tv-card-package-main > span { color: #64748b; font-size: .65rem; overflow-wrap: anywhere; }
+.customer-tv-card-package-main > span { color: #475569; font-size: clamp(.82rem, .9vw, 1rem); font-weight: 800; overflow-wrap: anywhere; }
 .customer-tv-card-package-list + .customer-tv-panel-empty, .customer-tv-customer-card > .customer-tv-panel-empty { padding: .7rem 0 .2rem; color: #64748b; font-size: .75rem; }
 .customer-tv-empty { color: #a9bbd1; }
 .customer-tv-empty strong { color: #f8fafc; }

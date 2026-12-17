@@ -82,7 +82,7 @@ export default function CustomerScreenPage() {
   const soundEnabledRef = useRef(true);
   const requestInFlightRef = useRef(false);
 
-  const playThreeBeeps = useCallback(async () => {
+  const playHighClaritySynthPing = useCallback(async () => {
     try {
       const AudioContextConstructor = window.AudioContext;
       if (!AudioContextConstructor) return false;
@@ -94,25 +94,31 @@ export default function CustomerScreenPage() {
       if (context.state === "suspended") await context.resume();
       if (context.state !== "running") return false;
 
-      const startAt = context.currentTime + 0.03;
-      const tones = [784, 988, 1318.51];
-      tones.forEach((frequency, index) => {
-        const offset = index * 0.31;
-        const at = startAt + offset;
-        const oscillator = context.createOscillator();
-        const gain = context.createGain();
-        oscillator.type = "triangle";
-        oscillator.frequency.setValueAtTime(frequency, at);
-        gain.gain.setValueAtTime(0.0001, at);
-        gain.gain.exponentialRampToValueAtTime(0.28, at + 0.012);
-        gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.25);
-        oscillator.connect(gain);
-        gain.connect(context.destination);
-        oscillator.start(at);
-        oscillator.stop(at + 0.26);
-      });
-      // Wait through the final tone so queued customer alerts never overlap.
-      await new Promise((resolve) => window.setTimeout(resolve, 1000));
+      const at = context.currentTime + 0.03;
+      const oscillator = context.createOscillator();
+      const overtone = context.createOscillator();
+      const gain = context.createGain();
+      const overtoneGain = context.createGain();
+      oscillator.type = "sine";
+      overtone.type = "sine";
+      oscillator.frequency.setValueAtTime(1046.5, at);
+      overtone.frequency.setValueAtTime(2093, at);
+      gain.gain.setValueAtTime(0.0001, at);
+      gain.gain.exponentialRampToValueAtTime(0.34, at + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.58);
+      overtoneGain.gain.setValueAtTime(0.0001, at);
+      overtoneGain.gain.exponentialRampToValueAtTime(0.08, at + 0.012);
+      overtoneGain.gain.exponentialRampToValueAtTime(0.0001, at + 0.34);
+      oscillator.connect(gain);
+      overtone.connect(overtoneGain);
+      gain.connect(context.destination);
+      overtoneGain.connect(context.destination);
+      oscillator.start(at);
+      overtone.start(at);
+      oscillator.stop(at + 0.6);
+      overtone.stop(at + 0.36);
+      // Wait through the ping so queued customer alerts never overlap.
+      await new Promise((resolve) => window.setTimeout(resolve, 750));
       return true;
     } catch {
       return false;
@@ -139,7 +145,7 @@ export default function CustomerScreenPage() {
     drainingAlertsRef.current = true;
     try {
       while (pendingAnnouncementCustomerIdsRef.current.length && soundEnabledRef.current) {
-        const played = await playThreeBeeps();
+        const played = await playHighClaritySynthPing();
         if (!played) {
           soundEnabledRef.current = false;
           setSoundEnabled(false);
@@ -151,7 +157,7 @@ export default function CustomerScreenPage() {
     } finally {
       drainingAlertsRef.current = false;
     }
-  }, [playThreeBeeps]);
+  }, [playHighClaritySynthPing]);
 
   const refresh = useCallback(async () => {
     if (requestInFlightRef.current) return;
@@ -271,7 +277,7 @@ export default function CustomerScreenPage() {
               return <div className="customer-tv-card-package" key={item.id}>
                 <div className="customer-tv-card-package-main">
                   <strong className="is-not-picked-up">{item.tracking}</strong>
-                  {item.dimensions && <span>{item.dimensions.replace(/\s*×\s*/g, "x")}</span>}
+                  {item.dimensions && <span className="customer-tv-card-package-dimensions">{item.dimensions.replace(/\s*×\s*/g, "x")}</span>}
                 </div>
               </div>;
             })}</div> : <p className="customer-tv-panel-empty">No unloaded shipments are ready for pickup / No hay envíos descargados listos para retiro.</p>}
