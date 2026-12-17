@@ -150,6 +150,10 @@ type CrmFollowUp = {
   status: FollowUpStatus;
   created_by_name: string;
   created_by_email: string | null;
+  assignee_id: string | null;
+  assignee_name: string | null;
+  assignee_email: string | null;
+  assigned_at: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -180,7 +184,10 @@ type OpenFollowUp = {
   due_date: string | null;
   priority: FollowUpPriority;
   status: FollowUpStatus;
+  assignee_name?: string | null;
 };
+
+type CrmAssignee = { id: string; name: string; email: string | null };
 
 type ContactDraft = { nombre: string; email: string; telefono: string; puerto: string };
 
@@ -389,6 +396,8 @@ export default function CrmAdmin({
   const [openFollowUps, setOpenFollowUps] = useState<OpenFollowUp[]>([]);
   const [openFollowUpsLoading, setOpenFollowUpsLoading] = useState(false);
   const [openFollowUpsError, setOpenFollowUpsError] = useState<string | null>(null);
+  const [assignees, setAssignees] = useState<CrmAssignee[]>([]);
+  const [assigneesError, setAssigneesError] = useState<string | null>(null);
   const [crmLoading, setCrmLoading] = useState(false);
   const [crmError, setCrmError] = useState<string | null>(null);
   const [crmNotice, setCrmNotice] = useState<string | null>(null);
@@ -404,7 +413,7 @@ export default function CrmAdmin({
   const [messageDraft, setMessageDraft] = useState("");
   const [messageSending, setMessageSending] = useState(false);
   const [messageRetryPending, setMessageRetryPending] = useState(false);
-  const [taskDraft, setTaskDraft] = useState({ title: "", details: "", due_date: getLocalDateInputValue(), priority: "NORMAL" as FollowUpPriority });
+  const [taskDraft, setTaskDraft] = useState({ title: "", details: "", due_date: getLocalDateInputValue(), priority: "NORMAL" as FollowUpPriority, assignee_id: "" });
   const selectedIdRef = useRef(selectedId);
   selectedIdRef.current = selectedId;
   const requestGeneration = useRef(0);
@@ -620,6 +629,16 @@ export default function CrmAdmin({
   }, [refreshSequence]);
 
   useEffect(() => {
+    let active = true;
+    void crmFetch("/api/admin/crm?view=assignees").then((payload) => {
+      if (active) setAssignees(Array.isArray(payload.assignees) ? payload.assignees : []);
+    }).catch((error) => {
+      if (active) setAssigneesError(error instanceof Error ? error.message : "Assignee directory could not be loaded");
+    });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
     setContactDraft(selected ? { nombre: selected.nombre || "", email: selected.email || "", telefono: selected.telefono || "", puerto: selected.puerto || "" } : EMPTY_CONTACT);
     setContactEditing(false);
     setMessageTemplate("CUSTOM");
@@ -646,7 +665,7 @@ export default function CrmAdmin({
     setSectionErrors({ notes: null, followups: null, followupEvents: null, contactHistory: null, messages: null });
     setNoteDraft("");
     setMessageDraft("");
-    setTaskDraft({ title: "", details: "", due_date: getLocalDateInputValue(), priority: "NORMAL" });
+    setTaskDraft({ title: "", details: "", due_date: getLocalDateInputValue(), priority: "NORMAL", assignee_id: "" });
     const loadFirstPage = async (section: SectionKey) => {
       try {
         const query = new URLSearchParams({ customer_id: selected.id, section, offset: "0", limit: "50" });
@@ -858,8 +877,9 @@ export default function CrmAdmin({
         details: taskDraft.details.trim(),
         due_date: taskDraft.due_date || null,
         priority: taskDraft.priority,
+        assignee_id: taskDraft.assignee_id || null,
       });
-      setTaskDraft({ title: "", details: "", due_date: getLocalDateInputValue(), priority: "NORMAL" });
+      setTaskDraft({ title: "", details: "", due_date: getLocalDateInputValue(), priority: "NORMAL", assignee_id: "" });
       setCrmNotice("Follow-up task created and recorded in history.");
       setRefreshSequence((value) => value + 1);
     } catch (error) {
@@ -880,6 +900,20 @@ export default function CrmAdmin({
       setRefreshSequence((value) => value + 1);
     } catch (error) {
       setCrmError(error instanceof Error ? error.message : "Follow-up status could not be updated");
+    } finally {
+      setCrmBusy(false);
+    }
+  };
+
+  const assignFollowUp = async (followUpId: string, assigneeId: string) => {
+    setCrmBusy(true);
+    setCrmError(null);
+    try {
+      await crmFetch("/api/admin/crm", "PATCH", { action: "assign_followup", follow_up_id: followUpId, assignee_id: assigneeId || null });
+      setCrmNotice("Task owner updated and recorded in follow-up history.");
+      setRefreshSequence((value) => value + 1);
+    } catch (error) {
+      setCrmError(error instanceof Error ? error.message : "Task owner could not be updated");
     } finally {
       setCrmBusy(false);
     }
@@ -1162,7 +1196,7 @@ export default function CrmAdmin({
         {tab === "notes" && <div className="caribex-crm-workspace">
           <section className="caribex-crm-panel"><div className="caribex-crm-panel-heading"><div><h4>Customer notes</h4><p>Private CRM history, separate from shipment and invoice notes. Administrators can archive a note; archived notes remain in history but stop appearing in scanner notices.</p></div><span>{records.notes.length} loaded{sectionPages.notes.total > records.notes.length ? ` of ${sectionPages.notes.total}` : ""}</span></div><form className="caribex-crm-form" onSubmit={submitNote}><label>New note<textarea required maxLength={5000} rows={3} value={noteDraft} onChange={(event) => setNoteDraft(event.target.value)} placeholder="Record a customer preference, conversation, or context for the next contact…" /></label><div className="caribex-crm-form-actions"><small>{noteDraft.trim().length}/5,000 characters</small><button type="submit" className="pa-primary-btn" disabled={crmBusy || !noteDraft.trim()}><Plus size={15} /> {crmBusy ? "Saving…" : "Add note"}</button></div></form><div className="caribex-crm-record-list">{sectionErrors.notes && <div className="caribex-crm-feedback is-error" role="alert"><AlertCircle size={16} /> Notes could not be loaded: {sectionErrors.notes} {onRetryInvoices && <button type="button" className="pa-secondary-btn" onClick={() => setRefreshSequence((value) => value + 1)}>Retry</button>}</div>}{records.notes.map((note) => <article className="caribex-crm-note" key={note.id}><div style={{ display: "flex", justifyContent: "space-between", gap: "1rem", alignItems: "flex-start" }}><p style={{ margin: 0 }}>{note.body}</p>{isAdmin && !note.archived_at && <button type="button" className="pa-secondary-btn" disabled={crmBusy} onClick={() => void archiveNote(note)} title="Archive this CRM note"><Archive size={14} /> Archive note</button>}</div><small>{note.created_by_name} · {dateLabel(note.created_at)}{note.created_by_email ? ` · ${note.created_by_email}` : ""}{note.archived_at ? ` · Archived ${dateLabel(note.archived_at)}${note.archived_by_name ? ` by ${note.archived_by_name}` : ""}${note.archive_reason ? ` · ${note.archive_reason}` : ""}` : ""}</small></article>)}{sectionLoading.notes && <p className="caribex-crm-loading" role="status">Loading notes…</p>}{!sectionLoading.notes && !sectionErrors.notes && records.notes.length === 0 && <p className="caribex-crm-empty">No CRM notes yet.</p>}{sectionPages.notes.hasMore && <button type="button" className="pa-secondary-btn" disabled={sectionLoading.notes} onClick={() => void loadOlder("notes")}>{sectionLoading.notes ? "Loading…" : "Load older notes"}</button>}</div></section>
 
-          <section className="caribex-crm-panel"><div className="caribex-crm-panel-heading"><div><h4>Follow-up tasks</h4><p>Create a dated action and update its status; every change is retained in the task history.</p></div><span>{openFollowUpsError || openFollowUpsLoading ? "Open count unavailable" : `${openFollowUps.filter((task) => task.customer_id === selected.id).length} open`} · {records.followups.length} loaded{sectionPages.followups.total > records.followups.length ? ` of ${sectionPages.followups.total}` : ""}</span></div><form className="caribex-crm-form" onSubmit={submitFollowUp}><label>Task title<input required minLength={2} maxLength={160} value={taskDraft.title} onChange={(event) => setTaskDraft((current) => ({ ...current, title: event.target.value }))} placeholder="Call to confirm delivery window" /></label><label>Details<textarea maxLength={5000} rows={2} value={taskDraft.details} onChange={(event) => setTaskDraft((current) => ({ ...current, details: event.target.value }))} placeholder="Optional context or next action" /></label><div className="caribex-crm-form-grid"><label>Due date<input type="date" value={taskDraft.due_date} onChange={(event) => setTaskDraft((current) => ({ ...current, due_date: event.target.value }))} /></label><label>Priority<select value={taskDraft.priority} onChange={(event) => setTaskDraft((current) => ({ ...current, priority: event.target.value as FollowUpPriority }))}><option value="LOW">Low</option><option value="NORMAL">Normal</option><option value="HIGH">High</option></select></label></div><div className="caribex-crm-form-actions"><span /><button type="submit" className="pa-primary-btn" disabled={crmBusy || taskDraft.title.trim().length < 2}><Plus size={15} /> {crmBusy ? "Saving…" : "Create follow-up"}</button></div></form><div className="caribex-crm-record-list">{sectionErrors.followups && <div className="caribex-crm-feedback is-error" role="alert"><AlertCircle size={16} /> Follow-up tasks could not be loaded: {sectionErrors.followups} <button type="button" className="pa-secondary-btn" onClick={() => setRefreshSequence((value) => value + 1)}>Retry</button></div>}{records.followups.map((task) => <article className="caribex-crm-task" key={task.id}><div className="caribex-crm-task-top"><div><strong>{task.title}</strong><small><Clock3 size={12} /> Due {dateOnlyLabel(task.due_date)} · {statusLabel(task.priority)} priority · Created by {task.created_by_name}</small></div><label className="caribex-crm-task-status">Status<select value={task.status} disabled={crmBusy} onChange={(event) => void changeFollowUpStatus(task.id, event.target.value as FollowUpStatus)}><option value="OPEN">Open</option><option value="IN_PROGRESS">In progress</option><option value="COMPLETED">Completed</option><option value="CANCELLED">Cancelled</option></select></label></div>{task.details && <p>{task.details}</p>}</article>)}{sectionLoading.followups && <p className="caribex-crm-loading" role="status">Loading follow-up tasks…</p>}{!sectionLoading.followups && !sectionErrors.followups && records.followups.length === 0 && <p className="caribex-crm-empty">No follow-up tasks yet.</p>}{sectionPages.followups.hasMore && <button type="button" className="pa-secondary-btn" disabled={sectionLoading.followups} onClick={() => void loadOlder("followups")}>{sectionLoading.followups ? "Loading…" : "Load older follow-ups"}</button>}</div></section>
+          <section className="caribex-crm-panel"><div className="caribex-crm-panel-heading"><div><h4>Follow-up tasks</h4><p>Create a dated action and update its status; every change is retained in the task history.</p></div><span>{openFollowUpsError || openFollowUpsLoading ? "Open count unavailable" : `${openFollowUps.filter((task) => task.customer_id === selected.id).length} open`} · {records.followups.length} loaded{sectionPages.followups.total > records.followups.length ? ` of ${sectionPages.followups.total}` : ""}</span></div><form className="caribex-crm-form" onSubmit={submitFollowUp}><label>Task title<input required minLength={2} maxLength={160} value={taskDraft.title} onChange={(event) => setTaskDraft((current) => ({ ...current, title: event.target.value }))} placeholder="Call to confirm delivery window" /></label><label>Details<textarea maxLength={5000} rows={2} value={taskDraft.details} onChange={(event) => setTaskDraft((current) => ({ ...current, details: event.target.value }))} placeholder="Optional context or next action" /></label><div className="caribex-crm-form-grid"><label>Due date<input type="date" value={taskDraft.due_date} onChange={(event) => setTaskDraft((current) => ({ ...current, due_date: event.target.value }))} /></label><label>Priority<select value={taskDraft.priority} onChange={(event) => setTaskDraft((current) => ({ ...current, priority: event.target.value as FollowUpPriority }))}><option value="LOW">Low</option><option value="NORMAL">Normal</option><option value="HIGH">High</option></select></label></div><label>Owner<select value={taskDraft.assignee_id} onChange={(event) => setTaskDraft((current) => ({ ...current, assignee_id: event.target.value }))}><option value="">Unassigned</option>{assignees.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label><div className="caribex-crm-form-actions"><span /><button type="submit" className="pa-primary-btn" disabled={crmBusy || taskDraft.title.trim().length < 2}><Plus size={15} /> {crmBusy ? "Saving…" : "Create follow-up"}</button></div></form><div className="caribex-crm-record-list">{sectionErrors.followups && <div className="caribex-crm-feedback is-error" role="alert"><AlertCircle size={16} /> Follow-up tasks could not be loaded: {sectionErrors.followups} <button type="button" className="pa-secondary-btn" onClick={() => setRefreshSequence((value) => value + 1)}>Retry</button></div>}{records.followups.map((task) => <article className="caribex-crm-task" key={task.id}><div className="caribex-crm-task-top"><div><strong>{task.title}</strong><small><Clock3 size={12} /> Due {dateOnlyLabel(task.due_date)} · {statusLabel(task.priority)} priority · Created by {task.created_by_name}</small><small>Owner: {task.assignee_name || "Unassigned"}</small></div><label className="caribex-crm-task-status">Status<select value={task.status} disabled={crmBusy} onChange={(event) => void changeFollowUpStatus(task.id, event.target.value as FollowUpStatus)}><option value="OPEN">Open</option><option value="IN_PROGRESS">In progress</option><option value="COMPLETED">Completed</option><option value="CANCELLED">Cancelled</option></select></label><label className="caribex-crm-task-status">Owner<select aria-label={`Owner for ${task.title}`} value={task.assignee_id || ""} disabled={crmBusy || Boolean(assigneesError)} onChange={(event) => void assignFollowUp(task.id, event.target.value)}><option value="">Unassigned</option>{assignees.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label></div>{task.details && <p>{task.details}</p>}</article>)}{sectionLoading.followups && <p className="caribex-crm-loading" role="status">Loading follow-up tasks…</p>}{!sectionLoading.followups && !sectionErrors.followups && records.followups.length === 0 && <p className="caribex-crm-empty">No follow-up tasks yet.</p>}{sectionPages.followups.hasMore && <button type="button" className="pa-secondary-btn" disabled={sectionLoading.followups} onClick={() => void loadOlder("followups")}>{sectionLoading.followups ? "Loading…" : "Load older follow-ups"}</button>}</div></section>
 
           <section className="caribex-crm-panel caribex-crm-history-panel"><div className="caribex-crm-panel-heading"><div><h4>Customer activity history</h4><p>Contact edits, notes, and follow-up task events.</p></div><span>{activityLoadedCount} loaded{activityTotalCount > activityLoadedCount ? ` of ${activityTotalCount}` : ""}</span></div><div className="caribex-crm-timeline">{(sectionErrors.notes || sectionErrors.followupEvents || sectionErrors.contactHistory) && <div className="caribex-crm-feedback is-error" role="alert"><AlertCircle size={16} /> Some activity history could not be loaded. {onRetryInvoices && <button type="button" className="pa-secondary-btn" onClick={() => setRefreshSequence((value) => value + 1)}>Retry activity load</button>}</div>}{activity.map((item) => <article className="caribex-crm-timeline-item" key={item.id}><span className={`caribex-crm-timeline-marker is-${item.kind}`} /> <div><strong>{item.title}</strong><p>{item.text}</p><small>{item.actor} · {dateLabel(item.createdAt)}</small></div></article>)}{CRM_SECTIONS.filter((section) => ["notes", "followupEvents", "contactHistory"].includes(section) && sectionPages[section].hasMore).length > 0 && <button type="button" className="pa-secondary-btn" disabled={sectionLoading.notes || sectionLoading.followupEvents || sectionLoading.contactHistory} onClick={() => { ( ["notes", "followupEvents", "contactHistory"] as SectionKey[]).filter((section) => sectionPages[section].hasMore).forEach((section) => { void loadOlder(section); }); }}>{sectionLoading.notes || sectionLoading.followupEvents || sectionLoading.contactHistory ? "Loading older activity…" : "Load older activity"}</button>}{(sectionLoading.notes || sectionLoading.followupEvents || sectionLoading.contactHistory) && <p className="caribex-crm-loading" role="status">Loading activity history…</p>}{!sectionLoading.notes && !sectionLoading.followupEvents && !sectionLoading.contactHistory && !sectionErrors.notes && !sectionErrors.followupEvents && !sectionErrors.contactHistory && activity.length === 0 && <p className="caribex-crm-empty">No CRM activity recorded yet.</p>}</div></section>
         </div>}

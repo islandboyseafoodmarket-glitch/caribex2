@@ -3175,6 +3175,12 @@ const App = () => {
             </button>
           )}
 
+          {activeTab === 'crm' && (
+            <a href="/crm/follow-ups" className="pa-primary-btn" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', whiteSpace: 'nowrap', textDecoration: 'none' }}>
+              Global follow-up worklist
+            </a>
+          )}
+
           {activeTab === 'labels' && (
             <div style={{ width: '100%', maxWidth: 760, margin: '0 auto', padding: '1.5rem', border: '1px solid #e2e8f0', borderRadius: '1rem', background: '#f8fafc' }}>
               <div style={{ display: 'inline-flex', alignItems: 'center', border: '1px solid #bfdbfe', borderRadius: '999px', background: '#eff6ff', color: '#1d4ed8', padding: '0.3rem 0.65rem', fontSize: '0.74rem', fontWeight: 800, marginBottom: '0.75rem' }}>Caribex Labels v{CARIBEX_LABEL_TAB_VERSION}</div>

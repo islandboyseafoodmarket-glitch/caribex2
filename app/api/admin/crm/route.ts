@@ -137,14 +137,29 @@ function validDateOnly(value: unknown) {
 export async function GET(request: Request) {
   try {
     const supabase = adminClient();
-    await requireCrmActor(request, supabase);
+    const actor = await requireCrmActor(request, supabase);
     const url = new URL(request.url);
+    if (url.searchParams.get("view") === "assignees") {
+      const { data: staff, error: staffError } = await supabase
+        .from("personal")
+        .select("id, nombre, permissions")
+        .order("nombre", { ascending: true })
+        .limit(200);
+      if (staffError) throw staffError;
+      const assignees = [
+        { id: actor.user.id, name: actor.name, email: actor.user.email || null },
+        ...(staff || [])
+          .filter((person) => String((person.permissions as { crm?: unknown } | null)?.crm ?? "true").toLowerCase() !== "false")
+          .map((person) => ({ id: person.id, name: person.nombre || "Staff", email: null })),
+      ].filter((person, index, rows) => rows.findIndex((candidate) => candidate.id === person.id) === index);
+      return NextResponse.json({ assignees });
+    }
     if (url.searchParams.get("view") === "open_followups") {
       const offset = pageNumber(url.searchParams.get("offset"), 0, MAX_OFFSET, "offset");
       const limit = pageNumber(url.searchParams.get("limit"), MAX_PAGE_SIZE, MAX_PAGE_SIZE, "limit", 1);
       const { data, error, count } = await supabase
         .from("crm_customer_followups")
-        .select("id, customer_id, customer_name_snapshot, customer_account_number, title, details, due_date, priority, status, created_by, created_by_name, created_by_email, created_at, updated_at", { count: "exact" })
+        .select("id, customer_id, customer_name_snapshot, customer_account_number, title, details, due_date, priority, status, created_by, created_by_name, created_by_email, assignee_id, assignee_name, assignee_email, assigned_at, created_at, updated_at", { count: "exact" })
         .in("status", ["OPEN", "IN_PROGRESS"])
         .order("due_date", { ascending: true, nullsFirst: false })
         .order("id", { ascending: true })
@@ -182,7 +197,7 @@ export async function GET(request: Request) {
       }
       if (historySection === "followups") {
         return supabase.from("crm_customer_followups")
-          .select("id, customer_id, customer_name_snapshot, customer_account_number, title, details, due_date, priority, status, created_by, created_by_name, created_by_email, created_at, updated_at, completed_at", { count: "exact" })
+          .select("id, customer_id, customer_name_snapshot, customer_account_number, title, details, due_date, priority, status, created_by, created_by_name, created_by_email, assignee_id, assignee_name, assignee_email, assigned_at, created_at, updated_at, completed_at", { count: "exact" })
           .eq("customer_id", customerId).order("created_at", { ascending: false }).order("id", { ascending: false })
           .range(pageOffset, rangeEnd);
       }
@@ -333,6 +348,20 @@ export async function PATCH(request: Request) {
         p_actor_email: actor.user.email || null,
         p_follow_up_id: followUpId,
         p_status: status,
+      });
+      if (error) throw error;
+      return NextResponse.json({ ok: true, followup: data });
+    }
+
+    if (action === "assign_followup") {
+      const followUpId = requireUuid(body.follow_up_id, "follow_up_id");
+      const assigneeId = body.assignee_id == null || body.assignee_id === "" ? null : requireUuid(body.assignee_id, "assignee_id");
+      const { data, error } = await supabase.rpc("crm_assign_followup", {
+        p_actor_id: actor.user.id,
+        p_actor_name: actor.name,
+        p_actor_email: actor.user.email || null,
+        p_follow_up_id: followUpId,
+        p_assignee_id: assigneeId,
       });
       if (error) throw error;
       return NextResponse.json({ ok: true, followup: data });
@@ -525,6 +554,7 @@ export async function POST(request: Request) {
       const details = typeof body.details === "string" ? body.details.trim() : "";
       const dueDate = validDateOnly(body.due_date);
       const priority = String(body.priority || "NORMAL") as FollowUpPriority;
+      const assigneeId = body.assignee_id == null || body.assignee_id === "" ? null : requireUuid(body.assignee_id, "assignee_id");
       if (title.length < 2 || title.length > 160) throw new CrmRouteError("Follow-up title must be between 2 and 160 characters", 400);
       if (details.length > 5000) throw new CrmRouteError("Follow-up details must be 5,000 characters or fewer", 400);
       if (!FOLLOWUP_PRIORITIES.includes(priority)) throw new CrmRouteError("Choose a valid follow-up priority", 400);
@@ -537,6 +567,7 @@ export async function POST(request: Request) {
         p_details: details,
         p_due_date: dueDate,
         p_priority: priority,
+        p_assignee_id: assigneeId,
       });
       if (error) throw error;
       return NextResponse.json({ ok: true, followup: data }, { status: 201 });
