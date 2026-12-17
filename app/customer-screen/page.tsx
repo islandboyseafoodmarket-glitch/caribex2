@@ -82,7 +82,7 @@ export default function CustomerScreenPage() {
   const soundEnabledRef = useRef(true);
   const requestInFlightRef = useRef(false);
 
-  const playHighClaritySynthPing = useCallback(async () => {
+  const playReceptionBell = useCallback(async () => {
     try {
       const AudioContextConstructor = window.AudioContext;
       if (!AudioContextConstructor) return false;
@@ -104,21 +104,21 @@ export default function CustomerScreenPage() {
       oscillator.frequency.setValueAtTime(1046.5, at);
       overtone.frequency.setValueAtTime(2093, at);
       gain.gain.setValueAtTime(0.0001, at);
-      gain.gain.exponentialRampToValueAtTime(0.34, at + 0.012);
-      gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.58);
+      gain.gain.exponentialRampToValueAtTime(0.28, at + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.46);
       overtoneGain.gain.setValueAtTime(0.0001, at);
-      overtoneGain.gain.exponentialRampToValueAtTime(0.08, at + 0.012);
-      overtoneGain.gain.exponentialRampToValueAtTime(0.0001, at + 0.34);
+      overtoneGain.gain.exponentialRampToValueAtTime(0.1, at + 0.012);
+      overtoneGain.gain.exponentialRampToValueAtTime(0.0001, at + 0.3);
       oscillator.connect(gain);
       overtone.connect(overtoneGain);
       gain.connect(context.destination);
       overtoneGain.connect(context.destination);
       oscillator.start(at);
       overtone.start(at);
-      oscillator.stop(at + 0.6);
-      overtone.stop(at + 0.36);
-      // Wait through the ping so queued customer alerts never overlap.
-      await new Promise((resolve) => window.setTimeout(resolve, 750));
+      oscillator.stop(at + 0.48);
+      overtone.stop(at + 0.32);
+      // Wait through the bell decay so queued customer alerts never overlap.
+      await new Promise((resolve) => window.setTimeout(resolve, 650));
       return true;
     } catch {
       return false;
@@ -145,7 +145,7 @@ export default function CustomerScreenPage() {
     drainingAlertsRef.current = true;
     try {
       while (pendingAnnouncementCustomerIdsRef.current.length && soundEnabledRef.current) {
-        const played = await playHighClaritySynthPing();
+        const played = await playReceptionBell();
         if (!played) {
           soundEnabledRef.current = false;
           setSoundEnabled(false);
@@ -157,7 +157,7 @@ export default function CustomerScreenPage() {
     } finally {
       drainingAlertsRef.current = false;
     }
-  }, [playHighClaritySynthPing]);
+  }, [playReceptionBell]);
 
   const refresh = useCallback(async () => {
     if (requestInFlightRef.current) return;
