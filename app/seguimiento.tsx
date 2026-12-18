@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { supabase } from "../lib/supabaseClient";
+import { applyShipmentVisibility, visibleShipments } from "../lib/shipment-visibility";
 import { useTranslation } from "react-i18next";
 
 type ShipmentResult = {
@@ -71,19 +72,20 @@ export function SeguimientoSection() {
       const {
         data: shipmentsData,
         error: shipmentsError,
-      } = await supabase
-        .from("paquetes_registro")
-        .select(
-          "id, tracking, nombre_paqueteria, tipo_paquete, contenido, registro, estado, hora_fecha"
-        )
-        .eq("numero_cliente_id", client.id)
-        .order("hora_fecha", { ascending: false });
+      } = await applyShipmentVisibility(
+        supabase
+          .from("paquetes_registro")
+          .select(
+            "id, tracking, nombre_paqueteria, tipo_paquete, contenido, registro, estado, hora_fecha"
+          )
+          .eq("numero_cliente_id", client.id),
+      ).order("hora_fecha", { ascending: false });
 
       if (shipmentsError) {
         throw shipmentsError;
       }
 
-      setShipments((shipmentsData as ShipmentResult[]) || []);
+      setShipments(visibleShipments(shipmentsData) as ShipmentResult[]);
     } catch (err: any) {
       // eslint-disable-next-line no-console
       console.error("Error al buscar envíos", err);

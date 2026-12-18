@@ -28,6 +28,7 @@ import { BILLABLE_INVOICE_ITEMS, INVOICE_ADDITIONAL_CHARGE_OPTIONS, INVOICE_DISC
 import { INVOICE_FILTER_COLORS, tabColorStyle } from "../../lib/shipment-colors";
 import { FERRY_PORT_LABELS, FERRY_PORT_ORDER } from "../../lib/shipping-rules";
 import { isInvoiceOnlyShipment } from "../../lib/shipment-eligibility";
+import { applyShipmentVisibility, visibleShipments } from "../../lib/shipment-visibility";
 import { CARIBEX_LABEL_TAB_VERSION } from "../../lib/caribex-label-version";
 import { CLIENT360_TAB_VERSION } from "../../lib/client360-version";
 import { CRM_TAB_VERSION } from "../../lib/crm-version";
@@ -1656,12 +1657,13 @@ const App = () => {
 
   const cargarPedidos = useCallback(async () => {
     try {
-    const { data, error } = await supabase
-      .from("paquetes_registro")
-      .select(
-        "id, tracking, invoice_number, nombre_paqueteria, tipo_paquete, contenido, notas, notas_imagenes, estado, invoice_status, issue_status, cubic_feet, prepaid_review_required, prepaid_review_status, numero_cliente:numero_cliente_id (id, numero_cliente, nombre, email, telefono), numero_cliente_id, registro, descargado, entregado_por, hora_fecha, fecha_transito, fecha_descargado, hora_descargado, fecha_entregado, hora_entregado",
-      )
-      .order("creado_en", { ascending: false });
+    const { data, error } = await applyShipmentVisibility(
+      supabase
+        .from("paquetes_registro")
+        .select(
+          "id, tracking, invoice_number, nombre_paqueteria, tipo_paquete, contenido, notas, notas_imagenes, estado, invoice_status, issue_status, cubic_feet, prepaid_review_required, prepaid_review_status, numero_cliente:numero_cliente_id (id, numero_cliente, nombre, email, telefono), numero_cliente_id, registro, descargado, entregado_por, hora_fecha, fecha_transito, fecha_descargado, hora_descargado, fecha_entregado, hora_entregado",
+        ),
+    ).order("creado_en", { ascending: false });
 
     if (error) {
       setPedidosLoadError(error.message || "Shipment data could not be loaded.");
@@ -1671,7 +1673,7 @@ const App = () => {
     }
 
     if (data) {
-      const rows = (data as any[]).filter((row) => !isInvoiceOnlyShipment(row));
+      const rows = visibleShipments<any>(data).filter((row: any) => !isInvoiceOnlyShipment(row));
       const packageIds = rows.map((row) => row.id).filter(Boolean);
       const [{ data: containerLinks }, { data: containers }, { data: checkins }] = packageIds.length
         ? await Promise.all([
@@ -1750,7 +1752,7 @@ const App = () => {
     const { data, error } = await supabase
       .from("paquetes_registro")
       .select(
-        "id, tracking, invoice_number, nombre_paqueteria, tipo_paquete, contenido, notas, notas_imagenes, issue_status, billing_subtotal, billing_tax, billing_total, approval_status, invoice_status, payment_method, payment_notes, payment_reference, payment_date, invoice_sent_at, customer_invoice_note, cubic_feet, prepaid_review_required, prepaid_review_status, creado_en, numero_cliente:numero_cliente_id (id, numero_cliente, nombre, email, puerto)",
+        "id, tracking, estado, invoice_number, nombre_paqueteria, tipo_paquete, contenido, notas, notas_imagenes, issue_status, billing_subtotal, billing_tax, billing_total, approval_status, invoice_status, payment_method, payment_notes, payment_reference, payment_date, invoice_sent_at, customer_invoice_note, cubic_feet, prepaid_review_required, prepaid_review_status, creado_en, numero_cliente:numero_cliente_id (id, numero_cliente, nombre, email, puerto)",
       )
       .or("estado.ilike.%descargado%,estado.ilike.%entregado%")
       .order("creado_en", { ascending: false });
@@ -1763,7 +1765,8 @@ const App = () => {
     }
 
     if (data) {
-      const packageIds = (data as any[]).map((row) => row.id).filter(Boolean);
+      const visibleData = visibleShipments<any>(data);
+      const packageIds = visibleData.map((row: any) => row.id).filter(Boolean);
       const [{ data: links }, { data: containers }, { data: checkins }] = packageIds.length
         ? await Promise.all([
             supabase.from("contenedor_paquetes").select("paquete_id, contenedor_id").in("paquete_id", packageIds),
@@ -1785,7 +1788,7 @@ const App = () => {
           checkinByPackage.set(checkin.paquete_id, checkin);
         }
       });
-      const mapped = (data as any[]).map((row) => ({
+      const mapped = visibleData.map((row: any) => ({
         id: row.id as string,
         tracking: (row.tracking as string) || "-",
         invoice_number: (row.invoice_number as string | null) ?? null,

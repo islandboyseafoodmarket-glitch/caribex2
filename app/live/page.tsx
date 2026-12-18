@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabaseClient";
 import { formatPortName } from "../../lib/port-format";
 import { formatStaffDateTime } from "../../lib/staff-date-format";
+import { visibleShipments } from "../../lib/shipment-visibility";
 import { normalizeWorkflowKey } from "../../lib/scanner-workflow-stage";
 
 type Shipment = {
@@ -60,7 +61,7 @@ export default function ContainerUnloadingPage() {
         const body = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(body.error || "Could not load container unloading data.");
         const next = Array.isArray(body.containers) ? body.containers as Container[] : [];
-        setContainers(next);
+        setContainers(next.map((container) => ({ ...container, shipments: visibleShipments(container.shipments) })));
         setSelectedId((current) => next.some((container) => container.id === current) ? current : next[0]?.id || "");
         setLastUpdated(new Date().toISOString());
         setError("");

@@ -4,6 +4,7 @@ import { buildInvoiceEmailOpenPixelUrl, createInvoiceEmailOpenToken, hashInvoice
 import { calculateWorkflowBilling } from "@/lib/workflow-billing";
 import { parseInvoiceChargeLine } from "@/lib/invoice-pricing";
 import { formatCustomerName } from "@/lib/customer-format";
+import { applyShipmentVisibility } from "@/lib/shipment-visibility";
 
 const RESEND_API_KEY = process.env.RESEND_API_KEY;
 const escapeHtml = (value: string) => value.replace(/[&<>'"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[character] || character));
@@ -145,9 +146,9 @@ export async function POST(request: Request) {
     // Invoices are grouped by customer and operational container. This keeps
     // one customer from receiving a separate email for every item in the same
     // shipment/container while preserving each item's tracking and charge.
-    const { data: currentShipment } = await authClient
+    const { data: currentShipment } = await applyShipmentVisibility(authClient
       .from("paquetes_registro")
-      .select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, numero_cliente_id, estado, billing_subtotal, billing_tax, billing_total, invoice_status, invoice_number, creado_en")
+      .select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, numero_cliente_id, estado, billing_subtotal, billing_tax, billing_total, invoice_status, invoice_number, creado_en"))
       .eq("tracking", tracking)
       .neq("estado", "Archivado")
       .order("creado_en", { ascending: false })
@@ -219,9 +220,9 @@ export async function POST(request: Request) {
         resolvedServiceDate = resolvedServiceDate || container?.creado_en || null;
         const packageIds = (links || []).map((link) => link.paquete_id).filter(Boolean);
         if (packageIds.length) {
-          const { data: directRows } = await authClient
+          const { data: directRows } = await applyShipmentVisibility(authClient
             .from("paquetes_registro")
-            .select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, numero_cliente_id, estado, billing_subtotal, billing_tax, billing_total")
+            .select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, numero_cliente_id, estado, billing_subtotal, billing_tax, billing_total"))
             .in("id", packageIds)
             .eq("numero_cliente_id", currentShipment.numero_cliente_id)
             .neq("estado", "Archivado")
@@ -233,9 +234,9 @@ export async function POST(request: Request) {
             : { data: [] };
           const childIds = Array.from(new Set((childLinks || []).map((link) => link.paquete_id).filter((id) => !directIds.includes(id))));
           const { data: childRows } = childIds.length
-            ? await authClient
+              ? await applyShipmentVisibility(authClient
                 .from("paquetes_registro")
-                .select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, numero_cliente_id, estado, billing_subtotal, billing_tax, billing_total")
+                .select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, numero_cliente_id, estado, billing_subtotal, billing_tax, billing_total"))
                 .in("id", childIds)
                 .eq("numero_cliente_id", currentShipment.numero_cliente_id)
                 .neq("estado", "Archivado")

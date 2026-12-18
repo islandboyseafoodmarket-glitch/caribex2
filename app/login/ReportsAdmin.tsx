@@ -6,6 +6,7 @@ import { supabase } from "../../lib/supabaseClient";
 import { isReferralSource, REFERRAL_SOURCE_LABELS } from "../../lib/referral-source";
 import { adminPackageTypeLabel, adminShipmentStatusLabel } from "../../lib/admin-ui-labels";
 import { fetchShipmentActivityLogs, isMeaningfulShipmentActivity as shouldShowShipmentActivity, shipmentActivityChangeLines } from "../../lib/shipment-activity";
+import { applyShipmentVisibility, visibleShipments } from "../../lib/shipment-visibility";
 
 type ReportRow = {
   id: string;
@@ -90,7 +91,7 @@ export default function ReportsAdmin() {
     let mounted = true;
     (async () => {
       const [{ data: packages, error: packageError }, { data: links, error: linkError }, { data: customers, error: customerError }, { data: checkins, error: checkinError }] = await Promise.all([
-        supabase.from("paquetes_registro").select("id, tracking, estado, creado_en, registro, numero_cliente_id, tipo_paquete, contenido").order("creado_en", { ascending: false }),
+        applyShipmentVisibility(supabase.from("paquetes_registro").select("id, tracking, estado, creado_en, registro, numero_cliente_id, tipo_paquete, contenido")).order("creado_en", { ascending: false }),
         supabase.from("contenedor_paquetes").select("paquete_id, contenedor_id"),
         supabase.from("numero_cliente").select("id, nombre, numero_cliente, email, telefono, heard_about_us, heard_about_us_details, creado_en").order("creado_en", { ascending: false }),
         supabase.from("paquetes_checkin").select("paquete_id, alto, ancho, largo, parent_box_id, creado_en").order("creado_en", { ascending: false }),
@@ -99,7 +100,7 @@ export default function ReportsAdmin() {
       const customerById = new Map((customers || []).map((customer: any) => [customer.id, customer]));
       const containerByPackage = new Map((links || []).map((link: any) => [link.paquete_id, link.contenedor_id]));
       const checkinByPackage = new Map((checkins || []).map((checkin: any) => [checkin.paquete_id, checkin]));
-      const mapped = (packages || []).map((pkg: any) => ({
+      const mapped = visibleShipments(packages).map((pkg: any) => ({
         id: pkg.id,
         nombre: customerById.get(pkg.numero_cliente_id)?.nombre || "",
         account: customerById.get(pkg.numero_cliente_id)?.numero_cliente ?? null,

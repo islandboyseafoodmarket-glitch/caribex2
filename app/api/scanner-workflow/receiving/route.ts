@@ -6,6 +6,7 @@ import { getInvoicePricingSettings } from "@/lib/invoice-settings-server";
 import { formatCustomerName } from "@/lib/customer-format";
 import { caribexManualLabelOwnerMatches, caribexManualLabelOwnerMismatchMessage } from "@/lib/caribex-manual-label-owner";
 import { requireScannerPermission, requireScannerActor, scannerPermissionErrorStatus } from "@/lib/scanner-permissions";
+import { applyShipmentVisibility } from "@/lib/shipment-visibility";
 
 function escapeHtml(value: unknown) {
   return String(value ?? "").replace(/[&<>'"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" })[character] || character);
@@ -222,8 +223,8 @@ export async function GET(request: Request) {
     const stage = params.get("stage") === "check_in" ? "check_in" : "received";
     await requireScannerPermission(request, supabase, stage === "check_in" ? "workflow_check_in" : "workflow_receiving");
     const statuses = stage === "check_in" ? CHECK_IN_STAGE_QUERY : RECEIVING_STAGE_QUERY;
-    let query = supabase.from("paquetes_registro").select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, notas_imagenes, registro, estado, hora_fecha, creado_en, numero_cliente_id, billing_subtotal, billing_tax, billing_total, invoice_status, approval_status, numero_cliente:numero_cliente_id (id, numero_cliente, nombre)").in("estado", statuses).order("creado_en", { ascending: false }).limit(1000);
-    if (search) query = query.or(`tracking.ilike.%${search}%,nombre_paqueteria.ilike.%${search}%,contenido.ilike.%${search}%`);
+    const searchOr = search ? `tracking.ilike.%${search}%,nombre_paqueteria.ilike.%${search}%,contenido.ilike.%${search}%` : undefined;
+    let query = applyShipmentVisibility(supabase.from("paquetes_registro").select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, notas_imagenes, registro, estado, hora_fecha, creado_en, numero_cliente_id, billing_subtotal, billing_tax, billing_total, invoice_status, approval_status, numero_cliente:numero_cliente_id (id, numero_cliente, nombre)").in("estado", statuses), searchOr).order("creado_en", { ascending: false }).limit(1000);
     const { data, error } = await query;
     if (error) throw error;
     const ids = (data || []).map((row) => row.id);

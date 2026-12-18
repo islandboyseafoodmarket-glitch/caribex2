@@ -32,6 +32,7 @@ import PaymentLedgerDialog from "../../components/PaymentLedgerDialog";
 import CustomerScreenToggle from "../../components/CustomerScreenToggle";
 import { reauthenticateCurrentUser } from "../../lib/admin-reauth";
 import { supabase } from "../../lib/supabaseClient";
+import { visibleShipments } from "../../lib/shipment-visibility";
 import type { PaymentBalance } from "./PaymentsAdmin";
 import { buildCrmPresetMessage, type CrmMessageLanguage, type CrmMessageTemplate, type CrmMessageTemplateOptions } from "../../lib/crm-email-presets";
 
@@ -327,8 +328,8 @@ function detailsObject(value: unknown): Record<string, unknown> {
 
 export default function CrmAdmin({
   clientes,
-  pedidos,
-  facturas,
+  pedidos: pedidosInput,
+  facturas: facturasInput,
   clientesReady = true,
   clientesError = null,
   onRetryClientes,
@@ -366,6 +367,8 @@ export default function CrmAdmin({
   onCustomerUpdated?: (customerId: string, contact: ContactDraft) => void;
   isAdmin?: boolean;
 }) {
+  const pedidos = useMemo(() => visibleShipments(pedidosInput), [pedidosInput]);
+  const facturas = useMemo(() => visibleShipments(facturasInput), [facturasInput]);
   const [customerSearch, setCustomerSearch] = useState("");
   const [invoiceSearch, setInvoiceSearch] = useState("");
   const [queue, setQueue] = useState<Queue>("ONE");

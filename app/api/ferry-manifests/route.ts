@@ -2,6 +2,7 @@ import { randomBytes } from "crypto";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { DATABASE_STATUS, normalizeFerryPort, statusMatches } from "@/lib/shipping-rules";
+import { applyShipmentVisibility, SHIPMENT_VISIBILITY_FILTER } from "@/lib/shipment-visibility";
 
 export const dynamic = "force-dynamic";
 
@@ -94,10 +95,10 @@ export async function GET(request: Request) {
       const packageIds = Array.from(new Set((links || []).map((link) => link.paquete_id).filter(Boolean)));
       if (!packageIds.length) return NextResponse.json({ container, pending_packages: [] });
 
-      const { data: packages, error: packagesError } = await supabaseAdmin
+      const { data: packages, error: packagesError } = await applyShipmentVisibility(supabaseAdmin
         .from("paquetes_registro")
         .select("id, tracking, estado, numero_cliente_id")
-        .in("id", packageIds)
+        .in("id", packageIds))
         .limit(5000);
       if (packagesError) throw packagesError;
       const pendingPackages = (packages || []).filter((item) => !packageHasBeenUnloaded(item.estado));
@@ -138,8 +139,9 @@ export async function GET(request: Request) {
     const { data: entries, error: entriesError } = manifestIds.length
       ? await supabaseAdmin
           .from("ferry_manifest_entries")
-          .select("manifiesto_id, puerto, numero_reserva, nombre_receptor")
+          .select("manifiesto_id, puerto, numero_reserva, nombre_receptor, shipment:paquetes_registro!inner(id)")
           .in("manifiesto_id", manifestIds)
+          .or(SHIPMENT_VISIBILITY_FILTER, { referencedTable: "shipment" })
       : { data: [], error: null };
     if (entriesError) throw entriesError;
 
@@ -186,10 +188,10 @@ export async function POST(request: Request) {
     const packageIds = (links || []).map((link) => link.paquete_id).filter(Boolean);
     if (!packageIds.length) return NextResponse.json({ error: "This container has no packages" }, { status: 400 });
 
-    const { data: packages, error: packagesError } = await supabaseAdmin
+    const { data: packages, error: packagesError } = await applyShipmentVisibility(supabaseAdmin
       .from("paquetes_registro")
       .select("id, tracking, contenido, notas, estado, numero_cliente_id")
-      .in("id", packageIds);
+      .in("id", packageIds));
     if (packagesError) throw packagesError;
     const customerIds = Array.from(new Set((packages || []).map((item) => item.numero_cliente_id).filter(Boolean)));
     if (!customerIds.length) return NextResponse.json({ error: "No packages have assigned customers" }, { status: 400 });

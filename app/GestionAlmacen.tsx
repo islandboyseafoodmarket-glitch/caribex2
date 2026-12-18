@@ -73,6 +73,7 @@ import ConsolidacionPlayground from "./seleccion-etapas/consolidacion";
 import { supabase } from "../lib/supabaseClient";
 import { BILLABLE_INVOICE_ITEMS, HANDLING_FEE_RATE, roundMoney } from "../lib/invoice-pricing";
 import type { WorkflowBillingPricing } from "../lib/workflow-billing";
+import { applyShipmentVisibility, visibleShipments } from "../lib/shipment-visibility";
 
 const EXTRA_CHARGE_OPTIONS = [
   "Storage fees (daily)",
@@ -2277,15 +2278,17 @@ export default function GestionAlmacen() {
   }, []);
 
   const cargarPaquetes = useCallback(async () => {
-    const { data, error } = await supabase
-      .from("paquetes_registro")
-      .select(
-        "id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, notas_imagenes, registro, descargado, entregado_por, estado, hora_fecha, fecha_descargado, fecha_entregado, hora_entregado, numero_cliente_id, billing_subtotal, billing_tax, billing_total, approval_status, invoice_status, invoice_sent_at, payment_method, payment_date, payment_reference, payment_notes, issue_status",
-      )
-      .order("creado_en", { ascending: false });
+    const { data, error } = await applyShipmentVisibility(
+      supabase
+        .from("paquetes_registro")
+        .select(
+          "id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, notas_imagenes, registro, descargado, entregado_por, estado, hora_fecha, fecha_descargado, fecha_entregado, hora_entregado, numero_cliente_id, billing_subtotal, billing_tax, billing_total, approval_status, invoice_status, invoice_sent_at, payment_method, payment_date, payment_reference, payment_notes, issue_status",
+        ),
+    ).order("creado_en", { ascending: false });
 
       if (!error && data) {
-      const packageIds = (data as any[]).map((row) => row.id).filter(Boolean);
+      const visibleData = visibleShipments(data);
+      const packageIds = visibleData.map((row: any) => row.id).filter(Boolean);
       const { data: lateFeeCheckins } = packageIds.length
         ? await supabase.from("paquetes_checkin").select("paquete_id, cargos_adicionales, creado_en").in("paquete_id", packageIds).order("creado_en", { ascending: false }).limit(10000)
         : { data: [] };
@@ -2394,13 +2397,13 @@ export default function GestionAlmacen() {
 
       // Mapa id -> tracking para poder mostrar trackings consolidados
       const trackingById: Record<string, string> = {};
-      for (const row of data as any[]) {
+      for (const row of visibleData as any[]) {
         if (row.id && row.tracking) {
           trackingById[String(row.id)] = String(row.tracking);
         }
       }
 
-      const mapped: Package[] = data.map((row: any) => {
+      const mapped: Package[] = visibleData.map((row: any) => {
         // Cliente efectivo: el que viene de paquetes_registro o, si falta,
         // el heredado desde paquetes_checkin (por ejemplo, hijos consolidados).
         const rawClientId: string | null = row.numero_cliente_id || null;

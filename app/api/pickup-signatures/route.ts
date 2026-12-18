@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { DATABASE_STATUS, normalizeStatus, statusMatches } from "../../../lib/shipping-rules";
 import { isInvoiceOnlyShipment, isPickedUpShipment, isReadyForPickupShipment } from "../../../lib/shipment-eligibility";
+import { applyShipmentVisibility } from "../../../lib/shipment-visibility";
 
 const MAX_SHIPMENTS = 100;
 const MAX_TRACKING_LENGTH = 200;
@@ -166,10 +167,10 @@ export async function POST(request: Request) {
 
     const lookupValues = shipmentIds.length ? shipmentIds : trackings;
     const lookupColumn = shipmentIds.length ? "id" : "tracking";
-    let shipmentQuery = supabase
+    let shipmentQuery = applyShipmentVisibility(supabase
       .from("paquetes_registro")
       .select("id, tracking, numero_cliente_id, estado, issue_status, fecha_entregado, hora_entregado")
-      .in(lookupColumn, lookupValues);
+      .in(lookupColumn, lookupValues));
     // Legacy tracking-only callers may omit IDs, but customer_id still scopes
     // resolution so a duplicate tracking owned by another customer cannot win.
     if (!shipmentIds.length && suppliedCustomerId) shipmentQuery = shipmentQuery.eq("numero_cliente_id", suppliedCustomerId);
@@ -219,9 +220,9 @@ export async function POST(request: Request) {
     let authoritativeSignedContainerCode: string | null = null;
 
     if (suppliedContainerCode) {
-      const { data: customerShipments, error: customerShipmentError } = await supabase
+      const { data: customerShipments, error: customerShipmentError } = await applyShipmentVisibility(supabase
         .from("paquetes_registro")
-        .select("id, tracking, numero_cliente_id, estado, issue_status, fecha_entregado, hora_entregado, tipo_paquete, nombre_paqueteria")
+        .select("id, tracking, numero_cliente_id, estado, issue_status, fecha_entregado, hora_entregado, tipo_paquete, nombre_paqueteria"))
         .eq("numero_cliente_id", resolvedCustomerId)
         .neq("estado", "Archivado")
         .limit(MAX_CUSTOMER_SHIPMENTS);

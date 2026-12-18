@@ -4,6 +4,7 @@ import { calculateWorkflowBilling, isBox } from "@/lib/workflow-billing";
 import { CHECK_IN_STAGE_QUERY, DATABASE_STATUS, IN_TRANSIT_STAGE_QUERY, RECEIVING_STAGE_QUERY } from "@/lib/shipping-rules";
 import { centralAmericaDateParts } from "@/lib/staff-date-format";
 import { getInvoicePricingSettings } from "@/lib/invoice-settings-server";
+import { applyShipmentVisibility } from "@/lib/shipment-visibility";
 
 export const dynamic = "force-dynamic";
 
@@ -52,9 +53,9 @@ export async function POST(request: Request) {
     const body = await request.json();
     const nextKey = String(body?.next_key || "");
     if (nextKey === "CHECK_IN") {
-      const { data: received, error: listError } = await supabase
+      const { data: received, error: listError } = await applyShipmentVisibility(supabase
         .from("paquetes_registro")
-        .select("id, tracking, numero_cliente_id")
+        .select("id, tracking, numero_cliente_id"))
         .in("estado", RECEIVING_STAGE_QUERY)
         .limit(500);
       if (listError) throw listError;
@@ -102,9 +103,9 @@ export async function POST(request: Request) {
     if (nextKey !== "IN_TRANSIT") {
       return NextResponse.json({ error: "Only bulk Recibido to Check In or Check In to In-Transit is supported" }, { status: 400 });
     }
-    const { data: rows, error: listError } = await supabase
+    const { data: rows, error: listError } = await applyShipmentVisibility(supabase
       .from("paquetes_registro")
-      .select("id, tracking, numero_cliente_id, tipo_paquete, billing_subtotal, billing_tax, billing_total, invoice_status")
+      .select("id, tracking, numero_cliente_id, tipo_paquete, billing_subtotal, billing_tax, billing_total, invoice_status"))
       .in("estado", IN_TRANSIT_STAGE_QUERY)
       .limit(500);
     if (listError) throw listError;

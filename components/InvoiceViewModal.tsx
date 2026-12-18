@@ -2,6 +2,7 @@
 
 import { type ReactNode, useEffect, useState } from "react";
 import { supabase } from "../lib/supabaseClient";
+import { isVisibleShipment } from "../lib/shipment-visibility";
 
 export type InvoiceViewData = {
   id: string;
@@ -59,7 +60,7 @@ export default function InvoiceViewModal({ invoice, onClose, actions, onOpenShip
         .or(`paquete_id.eq.${invoice.id},parent_box_id.eq.${invoice.id}`)
         .order("creado_en", { ascending: true });
       if (!active || controller.signal.aborted) return;
-      const rows = (data || []).filter((row: any) => row.paquetes_registro).map((row: any) => ({
+      const rows = (data || []).filter((row: any) => row.paquetes_registro && isVisibleShipment(row.paquetes_registro)).map((row: any) => ({
         ...row.paquetes_registro,
         parent_box_id: row.parent_box_id,
       }));

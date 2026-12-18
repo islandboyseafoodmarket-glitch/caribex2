@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { applyShipmentVisibility } from "@/lib/shipment-visibility";
 
 function getSupabase() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -28,7 +29,7 @@ export async function GET(
   const shipmentFields =
     "tracking, nombre_paqueteria, tipo_paquete, contenido, estado, numero_cliente_id, fecha_descargado, hora_descargado, fecha_entregado, hora_entregado";
   const isUuid = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(id);
-  let lookup = supabase.from("paquetes_registro").select(shipmentFields);
+  let lookup = applyShipmentVisibility(supabase.from("paquetes_registro").select(shipmentFields));
   lookup = isUuid ? lookup.eq("id", id) : lookup.ilike("tracking", id.trim());
   const { data, error } = await lookup.maybeSingle();
 

@@ -8,6 +8,7 @@ import { DATABASE_STATUS, normalizeFerryPort, statusMatches } from "@/lib/shippi
 import { isInvoiceOnlyShipment } from "@/lib/shipment-eligibility";
 import { resolveScannerPermissions, scannerPermissionErrorStatus, type ScannerPermissionKey } from "@/lib/scanner-permissions";
 import { normalizeWorkflowKey } from "@/lib/scanner-workflow-stage";
+import { applyShipmentVisibility } from "@/lib/shipment-visibility";
 
 export const dynamic = "force-dynamic";
 
@@ -229,9 +230,9 @@ async function getContainerInvoiceReadiness(supabase: SupabaseClient, shipment: 
   const directIds = Array.from(new Set((links || []).map((link) => link.paquete_id).filter(Boolean)));
   if (!directIds.length) return { inContainer: true, ready: true, pending: [] as string[] };
 
-  const { data: directRows, error: directRowsError } = await supabase
+  const { data: directRows, error: directRowsError } = await applyShipmentVisibility(supabase
     .from("paquetes_registro")
-    .select("id, tracking, estado, numero_cliente_id")
+    .select("id, tracking, estado, numero_cliente_id"))
     .in("id", directIds)
     .neq("estado", "Archivado")
     .limit(5000);
@@ -245,7 +246,7 @@ async function getContainerInvoiceReadiness(supabase: SupabaseClient, shipment: 
   if (childLinksError) throw childLinksError;
   const childIds = Array.from(new Set((childLinks || []).map((link) => link.paquete_id).filter(Boolean)));
   const { data: childRows, error: childRowsError } = childIds.length
-    ? await supabase.from("paquetes_registro").select("id, tracking, estado, numero_cliente_id").in("id", childIds).neq("estado", "Archivado").limit(5000)
+    ? await applyShipmentVisibility(supabase.from("paquetes_registro").select("id, tracking, estado, numero_cliente_id")).in("id", childIds).neq("estado", "Archivado").limit(5000)
     : { data: [], error: null };
   if (childRowsError) throw childRowsError;
 
@@ -293,7 +294,7 @@ export async function GET(request: Request) {
     const rawCode = url.searchParams.get("code")?.trim() || "";
     if (!rawCode) return NextResponse.json({ error: "Scan or enter a tracking number" }, { status: 400 });
 
-    let query = supabase.from("paquetes_registro").select("id, tracking, nombre_paqueteria, tipo_paquete, estado, issue_status, numero_cliente_id, billing_subtotal, billing_tax, billing_total, invoice_status, approval_status, registro, hora_fecha, creado_en, fecha_descargado, hora_descargado, fecha_entregado, hora_entregado, numero_cliente:numero_cliente_id (id, numero_cliente, nombre, email, telefono, puerto)");
+    let query = applyShipmentVisibility(supabase.from("paquetes_registro").select("id, tracking, nombre_paqueteria, tipo_paquete, estado, issue_status, numero_cliente_id, billing_subtotal, billing_tax, billing_total, invoice_status, approval_status, registro, hora_fecha, creado_en, fecha_descargado, hora_descargado, fecha_entregado, hora_entregado, numero_cliente:numero_cliente_id (id, numero_cliente, nombre, email, telefono, puerto)"));
     const idMatch = rawCode.match(/(?:pedidos\/)?([0-9a-f]{8}-[0-9a-f-]{27})/i);
     if (idMatch) query = query.eq("id", idMatch[1]);
     else {
@@ -345,7 +346,7 @@ export async function GET(request: Request) {
     const parentId = parentLink?.parent_box_id ? String(parentLink.parent_box_id) : null;
     const relatedIds = Array.from(new Set([...childIds, ...(parentId ? [parentId] : [])])).filter((id) => id !== data.id);
     const { data: relatedRows, error: relatedRowsError } = relatedIds.length
-      ? await supabase.from("paquetes_registro").select("id, tracking, nombre_paqueteria, tipo_paquete, estado, creado_en, fecha_descargado, hora_descargado, fecha_entregado, hora_entregado").in("id", relatedIds).limit(500)
+      ? await applyShipmentVisibility(supabase.from("paquetes_registro").select("id, tracking, nombre_paqueteria, tipo_paquete, estado, creado_en, fecha_descargado, hora_descargado, fecha_entregado, hora_entregado").in("id", relatedIds)).limit(500)
       : { data: [], error: null };
     if (relatedRowsError) throw relatedRowsError;
     const relatedById = new Map((relatedRows || []).map((row) => [String(row.id), row]));

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { requireScannerPermission, scannerPermissionErrorStatus } from "../../../../lib/scanner-permissions";
+import { applyShipmentVisibility } from "@/lib/shipment-visibility";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +32,7 @@ export async function GET(request: Request) {
 
     const packageIds = Array.from(new Set((links || []).map((link) => link.paquete_id).filter(Boolean)));
     const { data: shipments, error: shipmentError } = packageIds.length
-      ? await supabase.from("paquetes_registro").select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, creado_en, registro, estado, hora_fecha, descargado, fecha_descargado, hora_descargado, fecha_entregado, hora_entregado, numero_cliente_id, billing_subtotal, billing_tax, billing_total").in("id", packageIds)
+      ? await applyShipmentVisibility(supabase.from("paquetes_registro").select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, creado_en, registro, estado, hora_fecha, descargado, fecha_descargado, hora_descargado, fecha_entregado, hora_entregado, numero_cliente_id, billing_subtotal, billing_tax, billing_total").in("id", packageIds))
       : { data: [], error: null };
     if (shipmentError) throw shipmentError;
 

@@ -10,6 +10,14 @@ export type AdminUpdate = {
 export const RECENT_ADMIN_UPDATES: AdminUpdate[] = [
   {
     date: "2026-12-17",
+    version: "Client 360 v1.0.8 and shipment visibility",
+    area: "Shipments, invoices, Client 360, reports, and dashboard counts",
+    platform: "Admin web, Staff web, customer portal, TV, and scanner APIs",
+    summary: "Excluded retained PURGED shipment and invoice placeholders from operational lists and totals while preserving valid shipments, manual invoices, permissions, and audit history. Client 360 now derives shipments and invoices from one server-filtered, paginated dataset and scopes related lookups to visible shipment IDs. Added visibility, null-state, search-filter, and pagination regression coverage.",
+    reference: "this commit: Hide purged shipments and optimize Client 360",
+  },
+  {
+    date: "2026-12-17",
     version: "Web Operations and Scanner Safety",
     area: "Live container unloading, scanner workflow, and ferry-stage handling",
     platform: "Admin web, Staff web, and scanner workflow web",

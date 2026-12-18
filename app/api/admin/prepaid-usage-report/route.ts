@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient, type SupabaseClient, type User } from "@supabase/supabase-js";
 import { createPrepaidUsageReportPdf, type PrepaidReportShipment } from "@/lib/prepaid-usage-report";
 import { formatCustomerName, formatPortName } from "@/lib/customer-format";
+import { applyShipmentVisibility } from "@/lib/shipment-visibility";
 
 export const dynamic = "force-dynamic";
 
@@ -228,11 +229,13 @@ export async function POST(request: Request) {
       throw new RouteError(409, "The saved customer email changed. Review the recipient and try again.");
     }
 
-    const shipments = await fetchPaged<ShipmentRow>(() => supabase!
-      .from("paquetes_registro")
-      .select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, estado, cubic_feet, numero_cliente_id, creado_en, registro, hora_fecha")
-      .eq("numero_cliente_id", requestValues!.customerId)
-      .order("creado_en", { ascending: false }));
+    const shipments = await fetchPaged<ShipmentRow>(() => applyShipmentVisibility(
+      supabase!
+        .from("paquetes_registro")
+        .select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, estado, cubic_feet, numero_cliente_id, creado_en, registro, hora_fecha")
+        .eq("numero_cliente_id", requestValues!.customerId)
+        .order("creado_en", { ascending: false }),
+    ));
     const shipmentIds = shipments.map((row) => row.id).filter(Boolean);
 
     const [links, checkins] = shipmentIds.length

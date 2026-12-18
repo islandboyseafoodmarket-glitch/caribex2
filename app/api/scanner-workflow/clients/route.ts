@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { isArchivedShipment, isInvoiceOnlyShipment, isInTransitShipment, isPickedUpShipment, isReadyForPickupShipment } from "@/lib/shipment-eligibility";
 import { requireScannerPermission, scannerPermissionErrorStatus } from "@/lib/scanner-permissions";
+import { applyShipmentVisibility } from "@/lib/shipment-visibility";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -97,12 +98,12 @@ export async function GET(request: Request) {
       created_by_name: note.created_by_name,
     }));
 
-    const { data: allPackages, error: packageError } = await supabase
+    const { data: allPackages, error: packageError } = await applyShipmentVisibility(supabase
       .from("paquetes_registro")
       .select("id, tracking, nombre_paqueteria, tipo_paquete, estado, invoice_status, approval_status, billing_total, fecha_descargado, hora_descargado, fecha_entregado, hora_entregado")
       .eq("numero_cliente_id", client.id)
       .neq("estado", "Archivado")
-      .order("registro", { ascending: false })
+      .order("registro", { ascending: false }))
       // Client Pickup must count every shipment for the customer, not only the
       // first 100 rows returned by Supabase.
       .limit(5000);

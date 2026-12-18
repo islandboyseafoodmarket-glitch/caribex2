@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { createPrepaidUsageReportPdf, type PrepaidReportShipment } from "@/lib/prepaid-usage-report";
+import { applyShipmentVisibility } from "@/lib/shipment-visibility";
 
 export const dynamic = "force-dynamic";
 
@@ -45,11 +46,12 @@ function chunks<T>(values: T[], size: number) {
 async function fetchShipments(supabase: ReturnType<typeof adminClient>, customerId: string) {
   const results: ShipmentRow[] = [];
   for (let start = 0; ; start += PAGE_SIZE) {
-    const { data, error } = await supabase
+    const shipmentQuery = supabase
       .from("paquetes_registro")
       .select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, estado, cubic_feet, creado_en, registro, hora_fecha")
       .eq("numero_cliente_id", customerId)
-      .order("creado_en", { ascending: false })
+      .order("creado_en", { ascending: false });
+    const { data, error } = await applyShipmentVisibility(shipmentQuery)
       .range(start, start + PAGE_SIZE - 1);
     if (error) throw error;
     const rows = (data || []) as ShipmentRow[];

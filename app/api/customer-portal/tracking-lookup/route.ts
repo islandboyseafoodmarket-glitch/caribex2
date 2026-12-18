@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { applyShipmentVisibility } from "@/lib/shipment-visibility";
 
 export const dynamic = "force-dynamic";
 
@@ -34,11 +35,11 @@ export async function POST(request: Request) {
     if (customerError) throw customerError;
     if (!customer) return NextResponse.json({ error: "Customer profile not found" }, { status: 404 });
 
-    const { data: matches, error: shipmentError } = await supabase
+    const { data: matches, error: shipmentError } = await applyShipmentVisibility(supabase
       .from("paquetes_registro")
       .select("id, tracking, numero_cliente_id, estado")
       .eq("tracking", tracking)
-      .order("creado_en", { ascending: false })
+      .order("creado_en", { ascending: false }))
       .limit(20);
     if (shipmentError) throw shipmentError;
     if (!matches?.length) return NextResponse.json({ found: false }, { headers: { "Cache-Control": "private, no-store" } });

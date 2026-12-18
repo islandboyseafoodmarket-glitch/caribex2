@@ -4,6 +4,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { DATABASE_STATUS, FERRY_PORT, FERRY_PORT_LABELS, type FerryPort, normalizeFerryPort, statusMatches } from "@/lib/shipping-rules";
 import { isInvoiceOnlyShipment } from "@/lib/shipment-eligibility";
 import { requireScannerPermission, scannerPermissionErrorStatus } from "@/lib/scanner-permissions";
+import { applyShipmentVisibility } from "@/lib/shipment-visibility";
 
 export const dynamic = "force-dynamic";
 
@@ -35,7 +36,11 @@ async function containerPackages(supabase: SupabaseClient, containerId: string) 
   if (linkError) throw linkError;
   const ids = Array.from(new Set((links || []).map((row) => row.paquete_id).filter(Boolean)));
   if (!ids.length) return [];
-  const { data: packages, error } = await supabase.from("paquetes_registro").select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, estado, numero_cliente_id, fecha_descargado, hora_descargado, fecha_entregado, hora_entregado").in("id", ids).limit(5000);
+  const { data: packages, error } = await applyShipmentVisibility(supabase
+    .from("paquetes_registro")
+    .select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, estado, numero_cliente_id, fecha_descargado, hora_descargado, fecha_entregado, hora_entregado")
+    .in("id", ids))
+    .limit(5000);
   if (error) throw error;
   const customerIds = Array.from(new Set((packages || []).map((row) => row.numero_cliente_id).filter(Boolean)));
   const { data: customers, error: customerError } = customerIds.length

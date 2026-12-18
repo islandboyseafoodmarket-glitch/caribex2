@@ -1,5 +1,6 @@
 import { createAdminClient, jsonResponse, authErrorResponse, requireAdmin } from "../../../../lib/scanner-api";
 import { DATABASE_STATUS } from "../../../../lib/shipping-rules";
+import { applyShipmentVisibility, SHIPMENT_VISIBILITY_FILTER } from "../../../../lib/shipment-visibility";
 
 export const dynamic = "force-dynamic";
 
@@ -7,7 +8,12 @@ async function countRows(supabase: ReturnType<typeof createAdminClient>, table: 
   // Keep the response bounded while still requesting the exact server count.
   // Head-only count requests can fail for some production PostgREST table
   // combinations and surface as a generic Admin "Unexpected error".
-  let query = supabase.from(table).select("id", { count: "exact" }).limit(1);
+  const shipmentRelation = table === "paquetes_checkin"
+    ? "paquetes_registro!paquetes_checkin_paquete_id_fkey!inner(id)"
+    : table === "ferry_manifest_entries" ? "paquetes_registro!inner(id)" : null;
+  let query = supabase.from(table).select(shipmentRelation ? `id, shipment:${shipmentRelation}` : "id", { count: "exact" }).limit(1);
+  if (table === "paquetes_registro") query = applyShipmentVisibility(query);
+  if (shipmentRelation) query = query.or(SHIPMENT_VISIBILITY_FILTER, { referencedTable: "shipment" });
   if (filter) query = filter(query);
   const { count, error } = await query;
   if (error) throw error;
@@ -20,10 +26,10 @@ async function getCurrentCheckInShipmentIds(supabase: ReturnType<typeof createAd
   // Count the intersection so the metric reflects the current stage without
   // changing shipment data or counting shipments that already advanced.
   const [currentStageResult, checkInResult] = await Promise.all([
-    supabase
+    applyShipmentVisibility(supabase
       .from("paquetes_registro")
       .select("id")
-      .in("estado", [DATABASE_STATUS.RECEIVED, DATABASE_STATUS.CHECK_IN, "Check In", "Check-in"])
+      .in("estado", [DATABASE_STATUS.RECEIVED, DATABASE_STATUS.CHECK_IN, "Check In", "Check-in"]))
       .limit(10000),
     supabase.from("paquetes_checkin").select("paquete_id").limit(10000),
   ]);

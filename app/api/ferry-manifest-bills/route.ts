@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { FERRY_PORT_LABELS, FERRY_PORT_ORDER, normalizeFerryPort, type FerryPort } from "@/lib/shipping-rules";
 import { formatCustomerName } from "@/lib/customer-format";
+import { applyShipmentVisibility } from "@/lib/shipment-visibility";
 
 export const dynamic = "force-dynamic";
 
@@ -74,10 +75,10 @@ export async function GET(request: Request) {
     }
 
     const [{ data: packages, error: packageError }, { data: balances, error: balanceError }] = await Promise.all([
-      supabase
+      applyShipmentVisibility(supabase
         .from("paquetes_registro")
         .select("id, tracking, numero_cliente_id, invoice_number, billing_total, invoice_status")
-        .in("id", packageIds)
+        .in("id", packageIds))
         .limit(5000),
       supabase
         .from("invoice_payment_balances")

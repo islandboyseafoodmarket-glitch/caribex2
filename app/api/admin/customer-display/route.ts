@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { isArchivedShipment, isInvoiceOnlyShipment } from "@/lib/shipment-eligibility";
 import { areAllCustomerScreenPackagesPickedUp, countEarlierUnloadedPackages, isCustomerScreenPackageVisible, sortCustomerScreenPackagesNewestFirst } from "@/lib/customer-screen-data";
+import { applyShipmentVisibility } from "@/lib/shipment-visibility";
 
 export const dynamic = "force-dynamic";
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -144,20 +145,22 @@ async function loadCustomerDisplay(db: ReturnType<typeof adminClient>, queueRow:
   const allRows: DbShipment[] = [];
   let shipmentsTruncated = false;
   for (let offset = 0; offset < MAX_ROWS; offset += PAGE_SIZE) {
-    const { data, error } = await db.from("paquetes_registro")
+    const shipmentQuery = db.from("paquetes_registro")
       .select("id, creado_en, tracking, estado, tipo_paquete, nombre_paqueteria, fecha_entregado, hora_entregado")
       .eq("numero_cliente_id", customerId)
-      .order("creado_en", { ascending: false })
+      .order("creado_en", { ascending: false });
+    const { data, error } = await applyShipmentVisibility(shipmentQuery)
       .range(offset, offset + PAGE_SIZE - 1);
     if (error) throw error;
     const rows = (data || []) as DbShipment[];
     allRows.push(...rows);
     if (rows.length < PAGE_SIZE) break;
     if (offset + rows.length >= MAX_ROWS) {
-      const { data: extraRows, error: extraError } = await db.from("paquetes_registro")
+      const extraShipmentQuery = db.from("paquetes_registro")
         .select("id")
         .eq("numero_cliente_id", customerId)
-        .order("creado_en", { ascending: false })
+        .order("creado_en", { ascending: false });
+      const { data: extraRows, error: extraError } = await applyShipmentVisibility(extraShipmentQuery)
         .range(MAX_ROWS, MAX_ROWS);
       if (extraError) throw extraError;
       shipmentsTruncated = Boolean(extraRows?.length);

@@ -5,6 +5,7 @@ import { Box, PackageOpen, ChevronDown, ChevronUp, Eye, Trash2 } from "lucide-re
 import { supabase } from "../lib/supabaseClient";
 import { formatStaffDateTime } from "../lib/staff-date-format";
 import { SHIPMENT_STAGE_COLORS, tabColorStyle } from "../lib/shipment-colors";
+import { applyShipmentVisibility, isVisibleShipment, visibleShipments } from "../lib/shipment-visibility";
 
 type InTransitPackage = {
   id: number;
@@ -122,9 +123,9 @@ const InTransitStage: React.FC<InTransitProps> = ({
         // Para simplificar la primera versión, contamos los paquetes por contenedor
         const rows: ContainerRow[] = [];
         for (const row of base) {
-          const { count, error: countError } = await supabase
+          const { data: linkedShipments, error: countError } = await supabase
             .from("contenedor_paquetes")
-            .select("id", { count: "exact", head: true })
+            .select("id, paquetes_registro:paquete_id (estado, tipo_paquete)")
             .eq("contenedor_id", row.id);
 
           if (countError) continue;
@@ -133,7 +134,7 @@ const InTransitStage: React.FC<InTransitProps> = ({
             id: String(row.id),
             codigo: String(row.codigo),
             creado_en: row.creado_en as string | null,
-            shipmentCount: count ?? 0,
+            shipmentCount: (linkedShipments || []).filter((link: any) => isVisibleShipment(link.paquetes_registro)).length,
           });
         }
 
@@ -203,12 +204,14 @@ const InTransitStage: React.FC<InTransitProps> = ({
 
     // 2) Cargar los paquetes desde paquetes_registro
     // Nota: usamos un select sencillo para evitar fallos por relaciones inexistentes.
-    const { data: pkgs, error: pkgError } = await supabase
-      .from("paquetes_registro")
-      .select(
-        "id, tracking, nombre_paqueteria, tipo_paquete, estado, numero_cliente_id, numero_cliente (numero_cliente, nombre)",
-      )
-      .in("id", paqueteIds as any[]);
+    const { data: pkgs, error: pkgError } = await applyShipmentVisibility(
+      supabase
+        .from("paquetes_registro")
+        .select(
+          "id, tracking, nombre_paqueteria, tipo_paquete, estado, numero_cliente_id, numero_cliente (numero_cliente, nombre)",
+        )
+        .in("id", paqueteIds as any[]),
+    );
 
     if (pkgError || !pkgs) {
       setContainerShipments([]);
@@ -222,7 +225,7 @@ const InTransitStage: React.FC<InTransitProps> = ({
 
     // Solo queremos mostrar aquí envíos que sigan en tránsito, no los que ya
     // fueron descargados o entregados.
-    const transitPkgs = (pkgs as any[]).filter((p) => {
+    const transitPkgs = visibleShipments<any>(pkgs).filter((p: any) => {
       const raw = (p.estado ? String(p.estado) : "").toLowerCase().trim();
       if (!raw) return false;
       // variantes comunes: "En transito", "En tránsito", "In-Transit"

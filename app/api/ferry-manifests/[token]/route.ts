@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { formatCustomerName, formatPortName } from "@/lib/customer-format";
+import { SHIPMENT_VISIBILITY_FILTER } from "@/lib/shipment-visibility";
 
 export const dynamic = "force-dynamic";
 const RESEND_API_KEY = process.env.RESEND_API_KEY;
@@ -74,8 +75,9 @@ async function getManifest(token: string) {
   const [{ data: entries, error: entriesError }, { data: container, error: containerError }] = await Promise.all([
     supabaseAdmin
       .from("ferry_manifest_entries")
-      .select("id, manifiesto_id, paquete_id, numero_cliente_id, puerto, numero_cuenta, nombre_cliente, etiqueta_cantidad, numero_reserva, nombre_receptor, enviado_en, email_status, email_sent_at, email_error")
+      .select("id, manifiesto_id, paquete_id, numero_cliente_id, puerto, numero_cuenta, nombre_cliente, etiqueta_cantidad, numero_reserva, nombre_receptor, enviado_en, email_status, email_sent_at, email_error, shipment:paquetes_registro!inner(id)")
       .eq("manifiesto_id", manifest.id)
+      .or(SHIPMENT_VISIBILITY_FILTER, { referencedTable: "shipment" })
       .order("puerto", { ascending: true })
       .order("nombre_cliente", { ascending: true }),
     supabaseAdmin.from("contenedores").select("codigo, creado_en").eq("id", manifest.contenedor_id).maybeSingle(),
@@ -85,6 +87,7 @@ async function getManifest(token: string) {
 
   const grouped = new Map<string, any>();
   for (const entry of entries || []) {
+    const { shipment: _shipment, ...entryFields } = entry;
     const key = `${entry.numero_cliente_id}:${entry.puerto}`;
     const current = grouped.get(key);
     if (current) {
@@ -95,7 +98,7 @@ async function getManifest(token: string) {
       if (!current.enviado_en && entry.enviado_en) current.enviado_en = entry.enviado_en;
     } else {
       grouped.set(key, {
-        ...entry,
+        ...entryFields,
         package_count: 1,
         package_ids: [entry.paquete_id],
         etiqueta_cantidad: "BOX= 1",

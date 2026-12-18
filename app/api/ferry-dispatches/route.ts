@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { isVisibleShipment } from "@/lib/shipment-visibility";
 
 export const dynamic = "force-dynamic";
 
@@ -128,7 +129,10 @@ export async function GET(request: Request) {
     const containerById = new Map((containers || []).map((row) => [row.id, row]));
     const packageById = new Map((packages || []).map((row) => [row.id, row]));
     return NextResponse.json({
-      dispatches: operationalEntries.map((entry) => {
+      dispatches: operationalEntries.filter((entry) => {
+        const shipment = packageById.get(entry.paquete_id);
+        return !shipment || isVisibleShipment(shipment);
+      }).map((entry) => {
         const manifest = manifestById.get(entry.manifiesto_id);
         const pkg = packageById.get(entry.paquete_id);
         return {

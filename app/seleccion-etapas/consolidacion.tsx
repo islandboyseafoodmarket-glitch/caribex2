@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { supabase } from "../../lib/supabaseClient";
+import { applyShipmentVisibility, visibleShipments } from "../../lib/shipment-visibility";
 
 type PackageCategoryId = "BOX" | "PACKAGE";
 
@@ -74,15 +75,17 @@ const ConsolidacionPlayground: React.FC<ConsolidacionProps> = ({
       setError(null);
       try {
         const [{ data: pkgData }, { data: clientData }] = await Promise.all([
-          supabase
-            .from("paquetes_registro")
-            .select("id, tracking, nombre_paqueteria, tipo_paquete, estado"),
+          applyShipmentVisibility(
+            supabase
+              .from("paquetes_registro")
+              .select("id, tracking, nombre_paqueteria, tipo_paquete, estado"),
+          ),
           supabase
             .from("numero_cliente")
             .select("id, numero_cliente, nombre"),
         ]);
 
-        const rows = (pkgData || []) as any[];
+        const rows = visibleShipments(pkgData) as any[];
         const boxRows = rows.filter((r) => r.tipo_paquete === "BOX");
         // Solo permitir como hijos los paquetes tipo PACKAGE que sigan en estado 'Recibido'
         const pkgRows = rows.filter(

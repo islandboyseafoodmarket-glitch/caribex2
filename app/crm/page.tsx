@@ -8,6 +8,7 @@ import CrmAccessGuard from "./CrmAccessGuard";
 import { supabase } from "../../lib/supabaseClient";
 import { CRM_TAB_VERSION } from "../../lib/crm-version";
 import { isInvoiceOnlyShipment } from "../../lib/shipment-eligibility";
+import { applyShipmentVisibility, visibleShipments } from "../../lib/shipment-visibility";
 import { resolveOperationsWorkspaceRoute } from "../../lib/workspace-routing";
 
 type Customer = {
@@ -133,12 +134,13 @@ function CrmWorkspace() {
     setPedidosReady(false);
     setPedidosError(null);
     try {
-      const { data, error } = await supabase
-        .from("paquetes_registro")
-        .select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, estado, issue_status, numero_cliente_id, hora_fecha, registro, fecha_transito, fecha_descargado, hora_descargado, fecha_entregado, hora_entregado, invoice_number, numero_cliente:numero_cliente_id (id, numero_cliente, nombre)")
-        .order("creado_en", { ascending: false });
+      const { data, error } = await applyShipmentVisibility(
+        supabase
+          .from("paquetes_registro")
+          .select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, estado, issue_status, numero_cliente_id, hora_fecha, registro, fecha_transito, fecha_descargado, hora_descargado, fecha_entregado, hora_entregado, invoice_number, numero_cliente:numero_cliente_id (id, numero_cliente, nombre)"),
+      ).order("creado_en", { ascending: false });
       if (error) throw error;
-      const rows = ((data || []) as any[]).filter((row) => !isInvoiceOnlyShipment(row));
+      const rows = visibleShipments<any>(data).filter((row: any) => !isInvoiceOnlyShipment(row));
       const packageIds = rows.map((row) => String(row.id)).filter(Boolean);
       const checkinResult = packageIds.length
         ? await supabase.from("paquetes_checkin").select("paquete_id, problema, problema_notas, creado_en, largo, ancho, alto").in("paquete_id", packageIds).order("creado_en", { ascending: false }).limit(10000)
@@ -235,11 +237,11 @@ function CrmWorkspace() {
     try {
       const { data, error } = await supabase
         .from("paquetes_registro")
-        .select("id, tracking, invoice_number, nombre_paqueteria, tipo_paquete, contenido, billing_subtotal, billing_tax, billing_total, approval_status, invoice_status, invoice_sent_at, payment_method, payment_reference, payment_notes, payment_date, customer_invoice_note, creado_en, numero_cliente_id, numero_cliente:numero_cliente_id (id, numero_cliente, nombre, email)")
+        .select("id, tracking, estado, invoice_number, nombre_paqueteria, tipo_paquete, contenido, billing_subtotal, billing_tax, billing_total, approval_status, invoice_status, invoice_sent_at, payment_method, payment_reference, payment_notes, payment_date, customer_invoice_note, creado_en, numero_cliente_id, numero_cliente:numero_cliente_id (id, numero_cliente, nombre, email)")
         .or("estado.ilike.%descargado%,estado.ilike.%entregado%")
         .order("creado_en", { ascending: false });
       if (error) throw error;
-      const mapped: Invoice[] = ((data || []) as any[]).map((row) => ({
+      const mapped: Invoice[] = visibleShipments<any>(data).map((row: any) => ({
         id: String(row.id),
         tracking: String(row.tracking || "-"),
         invoice_number: row.invoice_number ?? null,
