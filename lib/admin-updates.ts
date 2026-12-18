@@ -10,11 +10,19 @@ export type AdminUpdate = {
 export const RECENT_ADMIN_UPDATES: AdminUpdate[] = [
   {
     date: "2026-12-17",
+    version: "Dispatch report freshness",
+    area: "Ferry dispatch report",
+    platform: "Admin web and authorized Staff web",
+    summary: "Explicitly disabled upstream fetch caching for the dispatch report after live verification found stale pre-purge results. Preserved existing ferry permissions, pagination, and operational shipment visibility filtering.",
+    reference: "this commit: Prevent stale dispatch report reads",
+  },
+  {
+    date: "2026-12-17",
     version: "Client 360 v1.0.8 and shipment visibility",
     area: "Shipments, invoices, Client 360, reports, and dashboard counts",
     platform: "Admin web, Staff web, customer portal, TV, and scanner APIs",
     summary: "Excluded retained PURGED shipment and invoice placeholders from operational lists and totals while preserving valid shipments, manual invoices, permissions, and audit history. Client 360 now derives shipments and invoices from one server-filtered, paginated dataset and scopes related lookups to visible shipment IDs. Added visibility, null-state, search-filter, and pagination regression coverage.",
-    reference: "this commit: Hide purged shipments and optimize Client 360",
+    reference: "15cdde3",
   },
   {
     date: "2026-12-17",

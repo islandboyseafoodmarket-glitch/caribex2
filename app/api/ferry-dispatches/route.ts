@@ -3,6 +3,8 @@ import { createClient } from "@supabase/supabase-js";
 import { isVisibleShipment } from "@/lib/shipment-visibility";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
+export const fetchCache = "force-no-store";
 
 const ENTRY_MANIFEST_BATCH_SIZE = 20;
 const RESULT_PAGE_SIZE = 20;
@@ -20,7 +22,10 @@ function adminClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) throw new Error("Supabase server environment variables are missing");
-  return createClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } });
+  return createClient(url, key, {
+    auth: { autoRefreshToken: false, persistSession: false },
+    global: { fetch: (input, init) => fetch(input, { ...init, cache: "no-store" }) },
+  });
 }
 
 async function requireAccess(request: Request) {

@@ -107,3 +107,12 @@ test("ferry bill and manifest summaries filter purged shipments before totals", 
     assert.match(source, /\.or\(SHIPMENT_VISIBILITY_FILTER, \{ referencedTable: "shipment" \}\)/);
   }
 });
+
+test("dispatch reports explicitly bypass upstream and route fetch caches", async () => {
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync(new URL("../app/api/ferry-dispatches/route.ts", import.meta.url), "utf8");
+  assert.match(source, /export const revalidate = 0/);
+  assert.match(source, /export const fetchCache = "force-no-store"/);
+  assert.match(source, /fetch\(input, \{ \.\.\.init, cache: "no-store" \}\)/);
+  assert.match(source, /permissions\.ferry_manifests !== true/);
+});
