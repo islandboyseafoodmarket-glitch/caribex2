@@ -9,12 +9,20 @@ export type AdminUpdate = {
 
 export const RECENT_ADMIN_UPDATES: AdminUpdate[] = [
   {
+    date: "2026-12-18",
+    version: "Shipments v1.0.12",
+    area: "Shipments overview, Admin navigation, and container unloading",
+    platform: "Admin web and authorized unloading web",
+    summary: "Moved Operations overview above the shipment list, removed its separate Admin menu entry and the Shipments sidebar count badge, and retained existing shipment actions and other counters. Server counts exclude PURGED and invoice-only records while keeping invoiced physical shipments. Added scoped no-store reads, queued and debounced refreshes, and empty-container filtering on the unloading board without changing container management, permissions, or database records.",
+    reference: "this commit: Integrate operations overview into Shipments",
+  },
+  {
     date: "2026-12-17",
     version: "Dispatch report freshness",
     area: "Ferry dispatch report",
     platform: "Admin web and authorized Staff web",
     summary: "Explicitly disabled upstream fetch caching for the dispatch report after live verification found stale pre-purge results. Preserved existing ferry permissions, pagination, and operational shipment visibility filtering.",
-    reference: "this commit: Prevent stale dispatch report reads",
+    reference: "5e9f7b3",
   },
   {
     date: "2026-12-17",

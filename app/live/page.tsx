@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabaseClient";
 import { formatPortName } from "../../lib/port-format";
 import { formatStaffDateTime } from "../../lib/staff-date-format";
-import { visibleShipments } from "../../lib/shipment-visibility";
+import { physicalShipments } from "../../lib/physical-shipment-visibility";
 import { normalizeWorkflowKey } from "../../lib/scanner-workflow-stage";
 
 type Shipment = {
@@ -60,8 +60,11 @@ export default function ContainerUnloadingPage() {
         const response = await fetch("/api/admin/containers", { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
         const body = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(body.error || "Could not load container unloading data.");
-        const next = Array.isArray(body.containers) ? body.containers as Container[] : [];
-        setContainers(next.map((container) => ({ ...container, shipments: visibleShipments(container.shipments) })));
+        const rawContainers = Array.isArray(body.containers) ? body.containers as Container[] : [];
+        const next = rawContainers
+          .map((container) => ({ ...container, shipments: physicalShipments(container.shipments) }))
+          .filter((container) => container.shipments.length > 0);
+        setContainers(next);
         setSelectedId((current) => next.some((container) => container.id === current) ? current : next[0]?.id || "");
         setLastUpdated(new Date().toISOString());
         setError("");

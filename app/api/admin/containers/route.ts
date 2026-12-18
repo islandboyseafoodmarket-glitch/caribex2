@@ -1,15 +1,22 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { requireScannerPermission, scannerPermissionErrorStatus } from "../../../../lib/scanner-permissions";
-import { applyShipmentVisibility } from "@/lib/shipment-visibility";
+import { applyPhysicalShipmentVisibility } from "@/lib/physical-shipment-visibility";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
+export const fetchCache = "force-no-store";
+
+const NO_STORE_HEADERS = { "Cache-Control": "private, no-store, max-age=0, must-revalidate" };
 
 function adminClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) throw new Error("Supabase server environment variables are missing");
-  return createClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } });
+  return createClient(url, key, {
+    auth: { autoRefreshToken: false, persistSession: false },
+    global: { fetch: (input, init) => fetch(input, { ...init, cache: "no-store" }) },
+  });
 }
 
 async function requireContainerUnloadingAccess(request: Request) {
@@ -32,7 +39,7 @@ export async function GET(request: Request) {
 
     const packageIds = Array.from(new Set((links || []).map((link) => link.paquete_id).filter(Boolean)));
     const { data: shipments, error: shipmentError } = packageIds.length
-      ? await applyShipmentVisibility(supabase.from("paquetes_registro").select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, creado_en, registro, estado, hora_fecha, descargado, fecha_descargado, hora_descargado, fecha_entregado, hora_entregado, numero_cliente_id, billing_subtotal, billing_tax, billing_total").in("id", packageIds))
+      ? await applyPhysicalShipmentVisibility(supabase.from("paquetes_registro").select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, creado_en, registro, estado, hora_fecha, descargado, fecha_descargado, hora_descargado, fecha_entregado, hora_entregado, numero_cliente_id, billing_subtotal, billing_tax, billing_total").in("id", packageIds))
       : { data: [], error: null };
     if (shipmentError) throw shipmentError;
 
@@ -68,9 +75,9 @@ export async function GET(request: Request) {
         ...container,
         shipments: linksByContainer.get(container.id) || [],
       })),
-    });
+    }, { headers: NO_STORE_HEADERS });
   } catch (error: any) {
     const message = error?.message || "Could not load containers";
-    return NextResponse.json({ error: message }, { status: scannerPermissionErrorStatus(message) });
+    return NextResponse.json({ error: message }, { status: scannerPermissionErrorStatus(message), headers: NO_STORE_HEADERS });
   }
 }

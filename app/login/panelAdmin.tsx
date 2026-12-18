@@ -5,7 +5,7 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabaseClient";
 import { BrowserMultiFormatReader } from "@zxing/browser";
-import { Pencil, Trash2, Unlock, LogOut, Image as ImageIcon, Check, Send, DollarSign, ChevronDown, Package, ScanLine, AlertTriangle, QrCode, BarChart3, UserPlus, Bell, Receipt, Ship, Container, UserCog, Plus, Truck, CheckCircle2, Eye, EyeOff, Smartphone, History, ContactRound, Settings } from "lucide-react";
+import { Pencil, Trash2, Unlock, LogOut, Image as ImageIcon, Check, Send, DollarSign, ChevronDown, Package, ScanLine, AlertTriangle, QrCode, BarChart3, UserPlus, Bell, Receipt, Ship, Container, UserCog, Plus, Truck, Eye, EyeOff, Smartphone, History, ContactRound, Settings } from "lucide-react";
 import FerryManifestAdmin from "./FerryManifestAdmin";
 import DispatchesAdmin from "./DispatchesAdmin";
 import Client360Admin from "./Client360Admin";
@@ -208,7 +208,6 @@ const WEB_TAB_VERSIONS: Record<string, string> = {
   personal: "1.0.4",
   updates: "1.0.2",
   scannerDevices: "1.0.2",
-  operationsOverview: "1.0.1",
   leads: "1.0.3",
   portal: "1.0.3",
 };
@@ -231,7 +230,6 @@ const WEB_TAB_LABELS: Record<string, string> = {
   activityLogs: "Activity Logs",
   updates: "Updates",
   scannerDevices: "Scanner Devices",
-  operationsOverview: "Operations Overview",
   leads: "Leads",
   portal: "Portal Alerts",
   invoiceSettings: "Invoice Settings",
@@ -275,7 +273,7 @@ const App = () => {
     return () => { active = false; };
   }, []);
   const [activeTab, setActiveTab] = useState<
-    'personal' | 'clientes' | 'prepaid' | 'client360' | 'crm' | 'pedidos' | 'track' | 'incidencias' | 'facturas' | 'finanzas' | 'expenses' | 'leads' | 'portal' | 'ferry' | 'dispatches' | 'containers' | 'labels' | 'reports' | 'activityLogs' | 'updates' | 'scannerDevices' | 'operationsOverview' | 'invoiceSettings'
+    'personal' | 'clientes' | 'prepaid' | 'client360' | 'crm' | 'pedidos' | 'track' | 'incidencias' | 'facturas' | 'finanzas' | 'expenses' | 'leads' | 'portal' | 'ferry' | 'dispatches' | 'containers' | 'labels' | 'reports' | 'activityLogs' | 'updates' | 'scannerDevices' | 'invoiceSettings'
   >('pedidos');
   const [reportsSubTab, setReportsSubTab] = useState<"mobile" | "exceptions">("mobile");
   const [incidenciaFiltro, setIncidenciaFiltro] = useState('');
@@ -724,6 +722,7 @@ const App = () => {
   const [operationsOverviewError, setOperationsOverviewError] = useState<string | null>(null);
   const operationsOverviewRequestRef = useRef(0);
   const operationsOverviewInFlightRef = useRef(false);
+  const operationsOverviewRefreshQueuedRef = useRef(false);
 
   const [nuevoCliente, setNuevoCliente] = useState({ ...NUEVO_CLIENTE_INITIAL });
   const [clienteEditandoId, setClienteEditandoId] = useState<string | null>(null);
@@ -806,32 +805,37 @@ const App = () => {
     }
   };
 
-  const cargarOperationsOverview = useCallback(async () => {
-    if (operationsOverviewInFlightRef.current) return;
+  const cargarOperationsOverview = useCallback(async (): Promise<void> => {
+    if (operationsOverviewInFlightRef.current) {
+      operationsOverviewRefreshQueuedRef.current = true;
+      return;
+    }
     operationsOverviewInFlightRef.current = true;
-    const requestId = ++operationsOverviewRequestRef.current;
     setOperationsOverviewLoading(true);
-    setOperationsOverviewError(null);
     try {
-      const token = await getAdminAccessToken();
-      const response = await fetch("/api/admin/operations-overview", { cache: "no-store", headers: { Authorization: `Bearer ${token}`, "Cache-Control": "no-cache", Pragma: "no-cache" } });
-      const payload = await response.json();
-      if (!response.ok) throw new Error(payload?.error || "Unable to load operations overview");
-      if (requestId === operationsOverviewRequestRef.current) setOperationsOverview(payload as OperationsOverview);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Unable to load operations overview";
-      if (requestId === operationsOverviewRequestRef.current) {
-        setOperationsOverviewError(message);
-        setAdminNotice(message);
-      }
+      do {
+        operationsOverviewRefreshQueuedRef.current = false;
+        const requestId = ++operationsOverviewRequestRef.current;
+        setOperationsOverviewError(null);
+        try {
+          const token = await getAdminAccessToken();
+          const response = await fetch("/api/admin/operations-overview", { cache: "no-store", headers: { Authorization: `Bearer ${token}`, "Cache-Control": "no-cache", Pragma: "no-cache" } });
+          const payload = await response.json();
+          if (!response.ok) throw new Error(payload?.error || "Unable to load operations overview");
+          if (requestId === operationsOverviewRequestRef.current) setOperationsOverview(payload as OperationsOverview);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "Unable to load operations overview";
+          if (requestId === operationsOverviewRequestRef.current) setOperationsOverviewError(message);
+        }
+      } while (operationsOverviewRefreshQueuedRef.current);
     } finally {
       operationsOverviewInFlightRef.current = false;
-      if (requestId === operationsOverviewRequestRef.current) setOperationsOverviewLoading(false);
+      setOperationsOverviewLoading(false);
     }
   }, [getAdminAccessToken]);
 
   useEffect(() => {
-    if (activeTab !== "operationsOverview") return;
+    if (activeTab !== "pedidos") return;
     void cargarOperationsOverview();
     const interval = window.setInterval(() => void cargarOperationsOverview(), 10000);
     const refreshWhenVisible = () => {
@@ -847,17 +851,27 @@ const App = () => {
   }, [activeTab, cargarOperationsOverview]);
 
   useEffect(() => {
-    if (activeTab !== "operationsOverview") return;
-    const refreshOverviewFromLiveData = () => void cargarOperationsOverview();
+    if (activeTab !== "pedidos") return;
+    let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+    const refreshOverviewFromLiveData = () => {
+      if (refreshTimer !== null) return;
+      refreshTimer = setTimeout(() => {
+        refreshTimer = null;
+        void cargarOperationsOverview();
+      }, 300);
+    };
     const overviewSubscription = supabase
-      .channel("realtime-operations-overview")
+      .channel("realtime-shipments-overview")
       .on("postgres_changes", { event: "*", schema: "public", table: "paquetes_registro" }, refreshOverviewFromLiveData)
       .on("postgres_changes", { event: "*", schema: "public", table: "paquetes_checkin" }, refreshOverviewFromLiveData)
       .on("postgres_changes", { event: "*", schema: "public", table: "contenedores" }, refreshOverviewFromLiveData)
+      .on("postgres_changes", { event: "*", schema: "public", table: "contenedor_paquetes" }, refreshOverviewFromLiveData)
       .on("postgres_changes", { event: "*", schema: "public", table: "ferry_manifests" }, refreshOverviewFromLiveData)
       .on("postgres_changes", { event: "*", schema: "public", table: "ferry_manifest_entries" }, refreshOverviewFromLiveData)
       .subscribe();
     return () => {
+      if (refreshTimer !== null) clearTimeout(refreshTimer);
+      operationsOverviewRefreshQueuedRef.current = false;
       supabase.removeChannel(overviewSubscription);
     };
   }, [activeTab, cargarOperationsOverview]);
@@ -904,7 +918,7 @@ const App = () => {
 
   useEffect(() => {
     // Notices belong to the action that produced them. Do not carry an error
-    // from Operations Overview or Scanner Devices into another Admin tab.
+    // from one Admin tab into another.
     setAdminNotice(null);
   }, [activeTab]);
 
@@ -1056,36 +1070,6 @@ const App = () => {
     }),
     [pedidos],
   );
-  const dashboardMetrics = useMemo(() => [
-    {
-      label: "Total Shipments",
-      value: pedidos.length,
-      description: "All recorded packages",
-      icon: Package,
-      tone: "blue",
-    },
-    {
-      label: "In Transit",
-      value: pedidos.filter((pedido) => shipmentStage(pedido.estado) === "IN_TRANSIT").length,
-      description: "Currently marked in transit",
-      icon: Truck,
-      tone: "teal",
-    },
-    {
-      label: "Delivered",
-      value: pedidos.filter((pedido) => shipmentStage(pedido.estado) === "PICKED_UP").length,
-      description: "Picked up or marked delivered",
-      icon: CheckCircle2,
-      tone: "green",
-    },
-    {
-      label: "Exceptions",
-      value: pedidosConIncidencia.length,
-      description: "Same packages shown in Issues",
-      icon: AlertTriangle,
-      tone: "amber",
-    },
-  ], [pedidos, pedidosConIncidencia]);
   const incidenciasFiltradas = useMemo(() => {
     const term = incidenciaFiltro.trim().toLowerCase();
     if (!term) return pedidosConIncidencia;
@@ -2323,6 +2307,17 @@ const App = () => {
         .dashboard-root--invoices {
           max-width: 1900px;
         }
+        .shipments-overview-grid {
+          display: grid;
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+          gap: 1rem;
+        }
+        @media (max-width: 640px) {
+          .shipments-overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+        @media (max-width: 420px) {
+          .shipments-overview-grid { grid-template-columns: minmax(0, 1fr); }
+        }
         .dashboard-root--crm {
           max-width: 1900px;
         }
@@ -3026,7 +3021,7 @@ const App = () => {
         </div>
       </header>
 
-      {/* Sidebar navigation: all existing tabs and counters are preserved. */}
+      {/* Overview now belongs to Shipments; other navigation and counters are preserved. */}
       <aside className="admin-sidebar" aria-label="Admin navigation">
         <div className="admin-sidebar-brand">
           <div>
@@ -3037,8 +3032,7 @@ const App = () => {
         <div className="admin-sidebar-group">
           <button type="button" className="admin-sidebar-group-title" onClick={() => toggleNavGroup('operations')}>Operations <ChevronDown size={14} className={expandedNavGroups.operations ? 'nav-chevron is-open' : 'nav-chevron'} /></button>
           {expandedNavGroups.operations && <div className="admin-sidebar-items">
-            <button className={`admin-sidebar-item ${activeTab === 'operationsOverview' ? 'active' : ''}`} onClick={() => { setActiveTab('operationsOverview'); void cargarOperationsOverview(); }}><BarChart3 /> Operations overview</button>
-            <button className={`admin-sidebar-item ${activeTab === 'pedidos' ? 'active' : ''}`} onClick={() => setActiveTab('pedidos')}><Package /> Shipments <span className="count-badge">{pedidos.length}</span></button>
+            <button className={`admin-sidebar-item ${activeTab === 'pedidos' ? 'active' : ''}`} onClick={() => setActiveTab('pedidos')}><Package /> Shipments</button>
             <button className={`admin-sidebar-item ${activeTab === 'track' ? 'active' : ''}`} onClick={() => setActiveTab('track')}><ScanLine /> Track Package <span className="count-badge">{pedidos.length}</span></button>
             <button className={`admin-sidebar-item ${activeTab === 'client360' ? 'active' : ''}`} onClick={() => setActiveTab('client360')}><IconUsers /> Client 360</button>
             <button className={`admin-sidebar-item ${activeTab === 'incidencias' ? 'active' : ''}`} onClick={() => setActiveTab('incidencias')}><AlertTriangle /> Issues <span className="count-badge">{pedidosConIncidencia.length}</span></button>
@@ -3081,13 +3075,34 @@ const App = () => {
 
       {/* Card de Visualización de Datos */}
         <div className={`data-card ${activeTab === 'facturas' ? 'data-card--invoices' : ''} ${activeTab === 'finanzas' ? 'data-card--payments' : ''} ${activeTab === 'expenses' ? 'data-card--expenses' : ''} ${activeTab === 'activityLogs' ? 'data-card--activity' : ''} ${activeTab === 'ferry' ? 'data-card--ferry' : ''} ${activeTab === 'scannerDevices' ? 'data-card--scanner-devices' : ''}`}>
+        {activeTab === 'pedidos' && <section aria-labelledby="shipments-overview-heading" style={{ width: '100%', marginBottom: '2rem', padding: '1.25rem', border: '1px solid #e2e8f0', borderRadius: '1rem', background: '#fff' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
+            <div><h3 id="shipments-overview-heading" style={{ margin: 0, color: '#0f172a' }}>Operations overview</h3><p style={{ margin: '0.35rem 0 0', color: '#64748b', fontSize: '0.82rem' }}>Physical shipment counts only. PURGED and invoice-only records are excluded.</p></div>
+            <button type="button" className="pa-primary-btn" onClick={() => void cargarOperationsOverview()} disabled={operationsOverviewLoading}>{operationsOverviewLoading ? 'Refreshing…' : 'Refresh overview'}</button>
+          </div>
+          {operationsOverviewError && <p role="alert" style={{ margin: '0 0 1rem', padding: '0.75rem 1rem', border: '1px solid #fecaca', borderRadius: '0.6rem', color: '#991b1b', background: '#fef2f2' }}>Could not refresh the overview: {operationsOverviewError}. The last successful snapshot remains displayed.</p>}
+          {!operationsOverview ? <p style={{ padding: '1.5rem', color: '#64748b' }}>{operationsOverviewLoading ? 'Loading operational metrics…' : 'No operations snapshot is available.'}</p> : <>
+            <div className="shipments-overview-grid" aria-live="polite" style={{ marginBottom: '1.25rem' }}>
+              {[
+                ['Received', operationsOverview.workflow.received],
+                ['Check In', operationsOverview.workflow.check_in],
+                ['In Transit', operationsOverview.workflow.in_transit],
+                ['Unloaded', operationsOverview.workflow.unloaded],
+                ['Picked Up', operationsOverview.workflow.picked_up],
+                ['Exceptions', operationsOverview.exceptions],
+                ['Containers', operationsOverview.containers],
+                ['Ferry manifests', operationsOverview.ferry_manifests],
+                ['Dispatch entries', operationsOverview.ferry_dispatch_entries],
+              ].map(([label, value]) => <div key={String(label)} style={{ padding: '1rem', border: '1px solid #e2e8f0', borderRadius: '0.75rem', background: '#f8fafc' }}><div style={{ color: '#64748b', fontSize: '0.78rem', fontWeight: 700 }}>{label}</div><strong style={{ display: 'block', marginTop: '0.3rem', color: '#0f172a', fontSize: '1.65rem' }}>{value}</strong></div>)}
+            </div>
+            <p style={{ margin: 0, color: '#64748b', fontSize: '0.82rem' }}>Server snapshot: {formatStaffDateTime(operationsOverview.generated_at)}. Updates automatically while Shipments is open.</p>
+          </>}
+        </section>}
         <div className="card-header-inner" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem' }}>
           <div>
             <h3>
               {activeTab === 'personal' ? <IconUsers /> : <IconBriefcase />}{' '}
-              {activeTab === 'operationsOverview'
-                ? 'Operations Overview'
-              : activeTab === 'personal'
+              {activeTab === 'personal'
                 ? 'Staff List'
                 : activeTab === 'activityLogs'
                   ? 'Staff Activity Logs'
@@ -3128,9 +3143,7 @@ const App = () => {
                       : 'Ferry manifests'}
             </h3>
             <span>
-              {activeTab === 'operationsOverview'
-                ? (operationsOverview ? `Server snapshot ${formatStaffDateTime(operationsOverview.generated_at)}` : 'Server-side operational metrics')
-              : activeTab === 'personal'
+              {activeTab === 'personal'
                 ? `${personal.length} staff member${personal.length === 1 ? '' : 's'}`
                 : activeTab === 'activityLogs'
                   ? `${staffActionLogs.length} recent staff events`
@@ -3431,29 +3444,7 @@ const App = () => {
           )}
         </div>}
 
-        {activeTab === 'operationsOverview' && <div style={{ width: '100%' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
-            <p style={{ margin: 0, color: '#475569' }}>Read-only server counts. This snapshot does not modify shipments, containers, invoices, or ferry records.</p>
-            <button type="button" className="pa-primary-btn" onClick={() => void cargarOperationsOverview()} disabled={operationsOverviewLoading}>{operationsOverviewLoading ? 'Refreshing…' : 'Refresh overview'}</button>
-          </div>
-          {operationsOverviewError && <p role="alert" style={{ margin: '0 0 1rem', padding: '0.75rem 1rem', border: '1px solid #fecaca', borderRadius: '0.6rem', color: '#991b1b', background: '#fef2f2' }}>Could not refresh the overview: {operationsOverviewError}. The last successful snapshot remains displayed.</p>}
-          {!operationsOverview ? <p style={{ padding: '1.5rem', color: '#64748b' }}>{operationsOverviewLoading ? 'Loading operational metrics…' : 'No operations snapshot is available.'}</p> : <>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.75rem', marginBottom: '1.25rem' }}>
-              {[
-                ['Received', operationsOverview.workflow.received],
-                ['Check In', operationsOverview.workflow.check_in],
-                ['In Transit', operationsOverview.workflow.in_transit],
-                ['Unloaded', operationsOverview.workflow.unloaded],
-                ['Picked Up', operationsOverview.workflow.picked_up],
-                ['Exceptions', operationsOverview.exceptions],
-                ['Containers', operationsOverview.containers],
-                ['Ferry manifests', operationsOverview.ferry_manifests],
-                ['Dispatch entries', operationsOverview.ferry_dispatch_entries],
-              ].map(([label, value]) => <div key={String(label)} style={{ padding: '1rem', border: '1px solid #e2e8f0', borderRadius: '0.75rem', background: '#f8fafc' }}><div style={{ color: '#64748b', fontSize: '0.78rem', fontWeight: 700 }}>{label}</div><strong style={{ display: 'block', marginTop: '0.3rem', color: '#0f172a', fontSize: '1.65rem' }}>{value}</strong></div>)}
-            </div>
-            <p style={{ margin: 0, color: '#64748b', fontSize: '0.82rem' }}>Freshness is based on the server snapshot timestamp. Use the linked tabs for shipment-level details and actions.</p>
-          </>}
-        </div>}
+
 
         {activeTab === 'updates' && <div style={{ width: '100%', display: 'grid', gap: '1.5rem' }}>
           <section aria-labelledby="completed-admin-updates-heading">
@@ -4186,14 +4177,10 @@ const App = () => {
           </div>
         )}
 
+        {activeTab === 'pedidos' && pedidos.length === 0 && <p role={pedidosLoadError ? "alert" : "status"} style={{ padding: '1.5rem', textAlign: 'center', color: '#64748b' }}>{pedidosLoadError ? `Unable to load shipments: ${pedidosLoadError}` : pedidosLoaded ? "No shipments to display" : "Loading shipments…"}</p>}
+
         {activeTab === 'pedidos' && pedidos.length > 0 && (
           <div style={{ width: '100%', overflowX: 'auto' }}>
-            <section className="admin-dashboard-content" aria-label="Shipment metrics" style={{ marginBottom: '1.25rem' }}>
-              {!pedidosLoaded ? <p className="admin-dashboard-status" role={pedidosLoadError ? "alert" : "status"}>{pedidosLoadError ? `Shipment metrics are unavailable: ${pedidosLoadError}` : "Loading shipment metrics…"}</p> : <>
-                {pedidosLoadError && <p className="admin-dashboard-status admin-dashboard-status--warning" role="status">Could not refresh shipments. Showing the last successfully loaded metrics.</p>}
-                <div className="admin-dashboard-metrics" aria-live="polite">{dashboardMetrics.map((metric) => { const MetricIcon = metric.icon; return <article className={`admin-metric-card admin-metric-card--${metric.tone}`} key={`shipments-${metric.label}`} aria-label={`${metric.label}: ${metric.value}`}><div className="admin-metric-icon"><MetricIcon size={22} aria-hidden="true" /></div><div className="admin-metric-copy"><p className="admin-metric-label">{metric.label}</p><strong className="admin-metric-value">{metric.value.toLocaleString("en-US")}</strong><span className="admin-metric-description">{metric.description}</span></div></article>; })}</div>
-              </>}
-            </section>
             {/* Filtro por tracking, número de cuenta o nombre de cliente */}
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}>
               <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
