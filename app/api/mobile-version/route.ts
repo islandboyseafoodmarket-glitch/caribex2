@@ -3,7 +3,7 @@ import releaseHistory from "./release-history.json";
 
 export const dynamic = "force-dynamic";
 
-const releaseNotes = [
+const previousReleaseNotes = [
   "Android v1.2.81 adds the Signature Not Captured Client Pickup flow using the same four partial-pickup reasons; it records the reason in staff audit logs without creating a false signature.",
   "Android v1.2.80 includes the reviewed staff-only CRM notice placement: active notes appear above the customer name without exposing author, email, role, or technical audit metadata.",
   "Mobile Send to Ferry can resolve the exact shipment scanned by staff to its linked container while retaining the existing server-side readiness, port, and permission checks.",
@@ -31,26 +31,37 @@ const releaseNotes = [
   "A compatible 1.2.77 rollback APK is available with Android code 1304 and the original Caribex signing certificate. Because Android requires monotonically increasing version codes, a later forward release after this rollback must use code 1305 or higher.",
 ]
 
+const releaseNotes = [
+  "Android 1.2.82 / code 1309 includes today’s ferry Set Aside notice fix and all earlier 1.2.81 pickup-signature and staff-note changes.",
+  "When another scanner updates the same shipment first, Container Unloading and normal workflow actions clear stale shipment details and show a clear rescan message instead of reporting a false success.",
+  "Connected concurrency conflicts are not queued as offline work; existing scanner authentication, staff permissions, audit behavior, and retry safeguards remain in place.",
+  "Ferry Set Aside feedback stays in one modal rather than appearing again as a duplicate global notice.",
+  "Production APK package, signature, version, and checksum were verified. Android TypeScript checks and 104 regression tests passed, with one existing authentication test skipped.",
+  "Admin Updates records the recent web and Android commits. The signed-build script now generates release notes from mobile commits for each build.",
+  "The compatible rollback preserves the exact 1.2.81 application payload and uses Android code 1310. After installing that rollback, an in-place forward return requires a later APK with code 1311 or higher; code 1309 cannot install over 1310."
+];
+
 export async function GET() {
   return NextResponse.json(
     {
       app: "Caribex Warehouse Management",
-      version: "1.2.81",
-      version_code: 1308,
+      version: "1.2.82",
+      version_code: 1309,
       apk_url: "https://www.caribexlogisticsgroup.com/api/mobile-apk",
-      filename: "Caribex-Warehouse-Management-1.2.81-1308-release.apk",
-      apk_sha256: "2720482cb5155840c6dc6ef71d65ceaef25c9d93689769437cac6c1592ebb0e7",
+      filename: "Caribex-Warehouse-Management-1.2.82-1309-release.apk",
+      apk_sha256: "0894ea990ba9feb8cfa7e8135b3033af5517160c84270d5de7be25cafb603f40",
       release_notes: releaseNotes,
       release_history: [
+        { version: "1.2.81", version_code: 1308, apk_url: "https://private-us-east-1.manuscdn.com/user_upload_by_module/session_file/310519663449196187/xlDStoNpPYURdlmI.apk?Expires=1798066821&Signature=dR8wvx-CdO4A~Nv3iWGjXtZ~56SrGsLGyEtJQEAV6weEM4MkXdiHXgKvJv7DnnSFGPLnIXi4Vm~qs5ZCITFbnAS8Cf34H1SLFbUE1d0hsypWVHcJUXLnbQg7VHXEi0ORatN6aIiSg-WE6ZRhmRuECM0jO2CDA5-lj8GOJsArhu4XJ1HfMrYV4PrSC2Cge~30V3DS81nn1-ECaTiXPHvlUCLs8bwh8FCl~3J-L3hFNXFTaaIJ8VpFHRTVB-RlRnqc2cYhFrg7Kb65sYGWtyPbZKPYSYhDdQZshadB8pIWk9qT~rAA-nqO6Bl3ieGsvgOrS4VXSdIghBQlZ1CHtQ2T~w__&Key-Pair-Id=K10M74EMLURLMC", apk_sha256: "2720482cb5155840c6dc6ef71d65ceaef25c9d93689769437cac6c1592ebb0e7", release_notes: previousReleaseNotes },
         { version: "1.2.79", version_code: 1305, apk_url: "https://www.caribexlogisticsgroup.com/api/mobile-apk", apk_sha256: "281974906602426f466c85b63219d2c95d9be0f9bcb9df6c318f76d9f12f4e1f", release_notes: ["Previous forward release before v1.2.80. Its payload is preserved in the v1.2.79/code 1307 rollback artifact below so it can be installed over code 1306."] },
-        { version: "1.2.78", version_code: 1303, apk_url: "https://www.caribexlogisticsgroup.com/api/mobile-apk", apk_sha256: "2d9f819b9241c660a26220500fe08aedfb4fb972afbb946ad06f874c6210f1d3", release_notes: releaseNotes },
+        { version: "1.2.78", version_code: 1303, apk_url: "https://www.caribexlogisticsgroup.com/api/mobile-apk", apk_sha256: "2d9f819b9241c660a26220500fe08aedfb4fb972afbb946ad06f874c6210f1d3", release_notes: previousReleaseNotes },
         { version: "1.2.77", version_code: 1301, release_notes: ["Previous 1.2.77 production payload before the 1.2.78 navigation release."] },
-        { version: "1.2.76", version_code: 1300, apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/ibsojLuDSSaGHOXH.apk", apk_sha256: "0429c3e035cf6c8aa980f661018bb887f533d355fd1ee44eb48c67289c61e508", release_notes: releaseNotes },
-        { version: "1.2.75", version_code: 1299, apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/RudwIbUgIMypyfaX.apk", apk_sha256: "5bbf0d703922e627fe38925825dc3ab681033e264e8da7332c994216a2717ab0", release_notes: releaseNotes },
-        { version: "1.2.74", version_code: 1298, apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/IWnqkyMkyQrTydfN.apk", apk_sha256: "4f26990f112db6b55978df481d0486d60220f68163151dc054929ff70ce55237", release_notes: releaseNotes },
-        { version: "1.2.73", version_code: 1297, apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/kTcSwgoYjIDeXfER.apk", apk_sha256: "3eb444187b8a53c724098f0af91772d6458e0270f8420f51a7e37c72793481f8", release_notes: releaseNotes },
-        { version: "1.2.72", version_code: 1296, apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/LXyMubVcCfgspQZs.apk", apk_sha256: "44637ca0239829b9adb41b6573129645529a3a24175d0dd3a9d0e0084dfe9095", release_notes: releaseNotes },
-        { version: "1.2.64", version_code: 1287, release_notes: releaseNotes },
+        { version: "1.2.76", version_code: 1300, apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/ibsojLuDSSaGHOXH.apk", apk_sha256: "0429c3e035cf6c8aa980f661018bb887f533d355fd1ee44eb48c67289c61e508", release_notes: previousReleaseNotes },
+        { version: "1.2.75", version_code: 1299, apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/RudwIbUgIMypyfaX.apk", apk_sha256: "5bbf0d703922e627fe38925825dc3ab681033e264e8da7332c994216a2717ab0", release_notes: previousReleaseNotes },
+        { version: "1.2.74", version_code: 1298, apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/IWnqkyMkyQrTydfN.apk", apk_sha256: "4f26990f112db6b55978df481d0486d60220f68163151dc054929ff70ce55237", release_notes: previousReleaseNotes },
+        { version: "1.2.73", version_code: 1297, apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/kTcSwgoYjIDeXfER.apk", apk_sha256: "3eb444187b8a53c724098f0af91772d6458e0270f8420f51a7e37c72793481f8", release_notes: previousReleaseNotes },
+        { version: "1.2.72", version_code: 1296, apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/LXyMubVcCfgspQZs.apk", apk_sha256: "44637ca0239829b9adb41b6573129645529a3a24175d0dd3a9d0e0084dfe9095", release_notes: previousReleaseNotes },
+        { version: "1.2.64", version_code: 1287, release_notes: previousReleaseNotes },
         { version: "1.2.63", version_code: 1286, apk_url: "https://files.manuscdn.com/user_upload_by_module/session_file/310519663449196187/NXDBfEioddagGfZD.apk", apk_sha256: "24c0fb264117f559621d2d4a308c9870ec4ca824de245ee2341079ca53a21727", release_notes: ["Previous Android release with the Receiving-dialog keyboard fix before the unified customer selector change."] },
         { version: "1.2.60", version_code: 1281, release_notes: ["Previous production release before the unified Receiving customer selector and final keyboard handling changes."] },
         { version: "1.2.59", version_code: 1280, release_notes: ["Previous production release before granular staff permissions and the Receiving-dialog keyboard fix."] },
@@ -80,8 +91,8 @@ export async function GET() {
           "Admin Customer Lookup and Ferry tools were added to the mobile Admin menu for controlled staff workflows.",
           "v1.2.45 uses Android code 1254 and the existing compatible signing certificate.",
         ] },
-        { version: "1.2.44", version_code: 1252, release_notes: releaseNotes },
-        { version: "1.2.43", version_code: 1250, release_notes: releaseNotes },
+        { version: "1.2.44", version_code: 1252, release_notes: previousReleaseNotes },
+        { version: "1.2.43", version_code: 1250, release_notes: previousReleaseNotes },
         { version: "1.2.40", version_code: 1243, release_notes: [
           "Customer Pickup uses fresh server data: invoice-only billing records and consolidated children are excluded from physical package counts.",
           "Unloaded port suffixes and English/Spanish status aliases are recognized; a pickup timestamp overrides a stale status label.",
@@ -98,14 +109,14 @@ export async function GET() {
       rollback_releases: [
         {
           app: "Caribex Warehouse Management",
-          version: "1.2.79",
-          version_code: 1307,
+          version: "1.2.81",
+          version_code: 1310,
           apk_url: "https://www.caribexlogisticsgroup.com/api/mobile-apk?rollback=1",
-          filename: "Caribex-Warehouse-Management-1.2.79-1307-rollback.apk",
-          apk_sha256: "26f726f44ef0b0fe1f1931ca0280488b2dd9d466e5b8c4f77f9aed502c807c5e",
+          filename: "Caribex-Warehouse-Management-1.2.81-1310-rollback.apk",
+          apk_sha256: "a3fa177c3e730730a43f9fc4f546dce567f1bea7fe7c14987d254b84117c7171",
           release_notes: [
-          "v1.2.79 is the previous application payload republished with Android code 1307 so it can be installed over forward release v1.2.80/code 1306 as the compatible mobile rollback.",
-          "This rolls back the phone app only, not the server database or web migrations. Reinstall the forward release after a rollback test when authorized.",
+            "Exact previously published 1.2.81 application payload, re-signed with the existing Caribex certificate using code 1310 so Android permits rollback from 1.2.82/code 1309.",
+            "Rollback changes only the phone app, not the server or database. A later in-place forward return requires code 1311 or higher; the 1309 APK cannot install over rollback code 1310.",
           ],
         },
       ],
