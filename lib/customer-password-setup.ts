@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { secureLog } from "./secure-logger.ts";
+import { formatPortName } from "./port-format.ts";
 
 export const CUSTOMER_SETUP_REDIRECT = "https://www.caribexlogisticsgroup.com/?recovery=1";
 export const CUSTOMER_PORTAL_URL = "https://www.caribexlogisticsgroup.com/portal/login";
@@ -84,6 +85,30 @@ export function renderCustomerSetupEmail(customer: SetupCustomer, setupLink: str
   const prepaid = /prepaid|prepago/i.test(customer.accountType);
   const business = /business|negocio|empresa/i.test(customer.accountType);
   const description = business ? "business shipping account" : "customer shipping account";
+  const destinationKey = customer.port.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  if (destinationKey && destinationKey !== "roatan") {
+    const destination = escapeSetupHtml(formatPortName(customer.port));
+    return `<!DOCTYPE html><html><body style="margin:0;background:#eef5fb;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.6;color:#163f60;">
+<div style="max-width:620px;margin:0 auto;padding:24px 16px;"><div style="background:#fff;border-radius:16px;overflow:hidden;">
+<div style="background:#164d83;color:#fff;padding:22px 26px;"><strong style="font-size:22px;">CARIBEX LOGISTICS GROUP</strong><p style="margin:8px 0 0;">Your account is ready / Tu cuenta está lista</p></div>
+<div style="padding:24px 26px;line-height:1.6;">
+<h1 style="font-size:22px;margin:0 0 12px;">Welcome, ${name} / Bienvenido, ${name}</h1>
+<p>Your Caribex account <strong>${account}</strong> has been created for deliveries to <strong>${destination}</strong>.</p>
+<p>Tu cuenta Caribex <strong>${account}</strong> ha sido creada para recibir tus encomiendas en <strong>${destination}</strong>.</p>
+<p><a href="${link}" style="display:inline-block;background:#176db3;color:#fff;text-decoration:none;font-weight:700;padding:12px 18px;border-radius:8px;">Set your password / Crear contraseña</a></p>
+<p>This link is single-use and expires. Do not forward it. Then sign in with <strong>${email}</strong> at the <a href="${CUSTOMER_PORTAL_URL}">Caribex Customer Portal</a>.<br>Este enlace es de un solo uso y caduca. No lo reenvíes. Después, inicia sesión con <strong>${email}</strong> en el <a href="${CUSTOMER_PORTAL_URL}">Portal de Clientes Caribex</a>.</p>
+<h2 style="font-size:17px;">Ship your purchases to Caribex / Envía tus compras a Caribex</h2>
+<div style="background:#eef5fb;border-radius:8px;padding:14px;">${name}<br>1092 NE Industrial Blvd<br>Jensen Beach, FL 34957<br>United States</div>
+<p>Use your exact registered name and this address. Do not add your account number to the address.<br>Usa tu nombre tal como lo registraste y esta dirección. No agregues tu número de cuenta a la dirección.</p>
+<h2 style="font-size:17px;">Your delivery to ${destination} / Tu entrega en ${destination}</h2>
+<p>Caribex receives and sorts your parcel in Roatán, then sends it to the ferry terminal for processing. Once the terminal provides a booking number and we enter it on the ferry manifest, it is automatically emailed to you. This confirms your parcel is checked in at the ferry for the next boat to <strong>${destination}</strong>. Keep the booking number to claim your parcel.</p>
+<p>Caribex recibe y clasifica tu encomienda en Roatán y luego la envía a la terminal del ferry para su procesamiento. Cuando la terminal proporciona el número de reserva y lo ingresamos en el manifiesto del ferry, se te envía automáticamente por correo. Esto confirma que tu encomienda está registrada en el ferry para el próximo barco hacia <strong>${destination}</strong>. Conserva el número de reserva para reclamar tu encomienda.</p>
+<p>Track your parcel in the portal after we receive and scan it. Once it reaches your selected destination, we’ll email your invoice.<br>Rastrea tu encomienda en el portal después de que la recibamos y escaneemos. Cuando llegue al destino que seleccionaste, te enviaremos tu factura por correo.</p>
+${prepaid ? '<p>Caribex confirms your prepaid allowance and rate separately. Signup does not guarantee a discount.<br>Caribex confirma tu límite prepago y tarifa por separado. Registrarte no garantiza un descuento.</p>' : ''}
+<p>Link expired? Use password recovery. Do not register again.<br>¿Caducó el enlace? Usa la recuperación de contraseña. No te registres de nuevo.</p>
+<p style="margin-bottom:0;">Caribex support / Ayuda Caribex: <strong>+50489467476</strong></p>
+</div></div></div></body></html>`;
+  }
   return `<!DOCTYPE html><html><body style="margin:0;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif;color:#0f172a;">
 <div style="max-width:680px;margin:0 auto;padding:28px 16px;"><div style="background:#fff;border-radius:16px;padding:32px;">
 <h1>Welcome, ${name}</h1>
