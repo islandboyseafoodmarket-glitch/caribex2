@@ -374,29 +374,26 @@ export default function App() {
           <h2 id="shopping-inspiration-title">
             {isEn ? "Shop your favorite stores" : "Compra en tus tiendas favoritas"}
           </h2>
-          <nav className="shopping-retailers" aria-label={isEn ? "Popular online stores" : "Tiendas en línea populares"}>
+          <div className="shopping-retailers" role="list" aria-label={isEn ? "Popular online stores" : "Tiendas en línea populares"}>
             {[
-              { name: "Amazon", slug: "amazon", url: "https://www.amazon.com" },
-              { name: "SHEIN", slug: "shein", url: "https://www.shein.com" },
-              { name: "Victoria’s Secret", slug: "victorias-secret", url: "https://www.victoriassecret.com" },
-              { name: "eBay", slug: "ebay", url: "https://www.ebay.com" },
-              { name: "Walmart", slug: "walmart", url: "https://www.walmart.com" },
-              { name: "Target", slug: "target", url: "https://www.target.com" },
-              { name: "Temu", slug: "temu", url: "https://www.temu.com" },
+              { name: "Amazon", slug: "amazon" },
+              { name: "SHEIN", slug: "shein" },
+              { name: "Victoria’s Secret", slug: "victorias-secret" },
+              { name: "eBay", slug: "ebay" },
+              { name: "Walmart", slug: "walmart" },
+              { name: "Target", slug: "target" },
+              { name: "Temu", slug: "temu" },
             ].map((store) => (
-              <a
+              <div
                 key={store.slug}
-                href={store.url}
-                target="_blank"
-                rel="noopener noreferrer"
+                role="listitem"
                 className={`shopping-retailer${store.slug === "victorias-secret" ? " shopping-retailer-wide" : ""}`}
-                aria-label={isEn ? `Shop at ${store.name} (opens in a new tab)` : `Comprar en ${store.name} (abre una pestaña nueva)`}
               >
                 <Image src={`/retailers/${store.slug}.png`} alt="" width={24} height={24} className="shopping-retailer-icon" />
                 <span>{store.name}</span>
-              </a>
+              </div>
             ))}
-          </nav>
+          </div>
           <p>
             {isEn
               ? "Follow these steps to have your parcels delivered and tracked."
@@ -598,9 +595,7 @@ export default function App() {
         .shopping-inspiration-kicker { display: inline-flex; margin-bottom: 9px; padding: 6px 10px; border-radius: 999px; background: #d0f4f4; color: #086b82; font-size: 0.7rem; font-weight: 800; letter-spacing: 0.09em; }
         .shopping-inspiration h2 { margin: 0 0 10px; color: #163f7c; font-size: 1.55rem; line-height: 1.15; }
         .shopping-retailers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 14px 0 18px; }
-        .shopping-retailer { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 42px; padding: 8px 9px; border: 1px solid #d8e4f3; border-radius: 11px; background: #fff; color: #183e69; font-size: 0.82rem; font-weight: 750; text-decoration: none; box-shadow: 0 3px 8px rgba(29,75,137,0.05); transition: border-color 0.15s ease, box-shadow 0.15s ease; }
-        .shopping-retailer:hover { border-color: #1973bd; box-shadow: 0 4px 12px rgba(29,75,137,0.12); }
-        .shopping-retailer:focus-visible { outline: 3px solid #176fb6; outline-offset: 2px; }
+        .shopping-retailer { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 42px; padding: 8px 9px; border: 1px solid #d8e4f3; border-radius: 11px; background: #fff; color: #183e69; font-size: 0.82rem; font-weight: 750; box-shadow: 0 3px 8px rgba(29,75,137,0.05); }
         .shopping-retailer-wide { grid-column: 1 / -1; justify-content: center; }
         .shopping-retailer-icon { flex: 0 0 24px; width: 24px; height: 24px; object-fit: contain; border-radius: 4px; }
         .shopping-inspiration p { margin: 0; color: #435b7e; font-size: 0.96rem; line-height: 1.65; }
