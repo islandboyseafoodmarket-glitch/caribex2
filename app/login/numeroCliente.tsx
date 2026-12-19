@@ -154,7 +154,7 @@ export default function App() {
               : "Ingresa tus datos, selecciona el lugar donde recibirás tus encomiendas y después elige el tipo de cuenta que deseas abrir."}
           </p>
           <div className="registration-guide-list" aria-label={isEn ? "Signup checklist" : "Lista para registrarte"}>
-            <div><span>01</span><strong>{isEn ? "Full name and an active email" : "Nombre completo y correo activo"}</strong></div>
+            <div><span>01</span><strong>{isEn ? "Your full name, phone number, and email address" : "Tu nombre completo, número de teléfono y dirección de correo electrónico"}</strong></div>
             <div><span>02</span><strong>{isEn ? "Choose your delivery location" : "Elige tu lugar de entrega"}</strong></div>
             <div><span>03</span><strong>{isEn ? "Choose the account type you want to open" : "Elige el tipo de cuenta que deseas abrir"}</strong></div>
           </div>
@@ -380,8 +380,13 @@ export default function App() {
               : "Sigue estos pasos para recibir y rastrear tus encomiendas."}
           </p>
           <div className="shopping-inspiration-steps" aria-label={isEn ? "How it works" : "Cómo funciona"}>
-            <div><span>01</span><strong>{isEn ? "Add purchases from your favorite store to your cart" : "Agrega al carrito tus compras de tu tienda favorita"}</strong></div>
-            <div><span>02</span><strong>{isEn ? "Make sure you enter the correct Caribex shipping address" : "Asegúrate de ingresar correctamente nuestra dirección de envío de Caribex"}</strong></div>
+            <div><span>01</span><strong>{isEn ? "Add packages from your favorite store to your cart" : "Agrega al carrito tus paquetes de tu tienda favorita"}</strong></div>
+            <div><span>02</span><strong>
+              {isEn ? "Make sure you enter the correct Caribex shipping address:" : "Asegúrate de ingresar correctamente la dirección de envío de Caribex:"}
+              <br />1092 NE Industrial Blvd
+              <br />Jensen Beach, FL 34957
+              <br />{isEn ? "United States" : "Estados Unidos"}
+            </strong></div>
             <div><span>03</span><strong>{isEn ? "We receive and scan your parcel so you can track it in your portal" : "Recibimos y escaneamos tu encomienda para que puedas rastrearla desde tu portal"}</strong></div>
             <div><span>04</span><strong>{isEn ? "Once your parcel reaches your selected destination, we’ll email your invoice" : "Cuando tu encomienda llegue al destino que seleccionaste, te enviaremos tu factura por correo electrónico"}</strong></div>
             <div><span>05</span><strong>{isEn ? "For destinations other than Roatán, we’ll email your booking number once it is provided so you can claim your parcel" : "Para destinos distintos de Roatán, te enviaremos el número de reserva por correo electrónico una vez que sea proporcionado, para que puedas reclamar tu encomienda"}</strong></div>
