@@ -10,6 +10,14 @@ export type AdminUpdate = {
 export const RECENT_ADMIN_UPDATES: AdminUpdate[] = [
   {
     date: "2026-12-18",
+    version: "Android 1.2.83 / code 1311 · Rollback 1.2.82 / code 1312 · Updates v1.0.4",
+    area: "Android authentication security and compatible rollback",
+    platform: "Android app and web updater",
+    summary: "Built, signed, verified twice, and uploaded Android 1.2.83/code 1311 and the compatible 1.2.82/code 1312 rollback using the existing Caribex certificate. Updated exact updater versions, checksums, generated release notes, and no-store 302 download redirects while preserving previous release notes and immutable APK history. The forward includes mobile authentication logging safeguards and retains scanner permissions, concurrency, local logout, and audited workflows. Forward and rollback mobile suites and typechecks passed twice: 150 and 104 tests respectively, each with one existing skipped test. Rollback restores the previous app workflow and omits the newer mobile logging safeguards; server protections remain active. After installing rollback code 1312, a later forward must use code 1313 or higher. Signed download links expire December 25, 2026. Live deployment is verified separately after this source commit is pushed; physical-device installation was not tested. Admin remains 1.0.6 and Reports remains 1.2.7; the affected Updates tab is 1.0.4.",
+    reference: "a454c3e6dc49f4dbaf5c53dd1050a4ae0c7d0d1b; this commit: Publish Android 1.2.83 and compatible rollback",
+  },
+  {
+    date: "2026-12-18",
     version: "Admin Activity v1.0.6 · Reports v1.2.7 · Updates v1.0.3",
     area: "Shared-workplace account actions and mobile support reports",
     platform: "Scanner APIs, Admin Activity, and Reports support subtab",

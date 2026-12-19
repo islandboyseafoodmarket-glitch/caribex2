@@ -206,7 +206,7 @@ const WEB_TAB_VERSIONS: Record<string, string> = {
   labels: CARIBEX_LABEL_TAB_VERSION,
   containers: "1.0.7",
   personal: "1.0.4",
-  updates: "1.0.3",
+  updates: "1.0.4",
   scannerDevices: "1.0.2",
   leads: "1.0.3",
   portal: "1.0.3",

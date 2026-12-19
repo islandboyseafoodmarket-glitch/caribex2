@@ -31,7 +31,7 @@ const previousReleaseNotes = [
   "A compatible 1.2.77 rollback APK is available with Android code 1304 and the original Caribex signing certificate. Because Android requires monotonically increasing version codes, a later forward release after this rollback must use code 1305 or higher.",
 ]
 
-const releaseNotes = [
+const release1282Notes = [
   "Android 1.2.82 / code 1309 includes today’s ferry Set Aside notice fix and all earlier 1.2.81 pickup-signature and staff-note changes.",
   "When another scanner updates the same shipment first, Container Unloading and normal workflow actions clear stale shipment details and show a clear rescan message instead of reporting a false success.",
   "Connected concurrency conflicts are not queued as offline work; existing scanner authentication, staff permissions, audit behavior, and retry safeguards remain in place.",
@@ -41,17 +41,30 @@ const releaseNotes = [
   "The compatible rollback preserves the exact 1.2.81 application payload and uses Android code 1310. After installing that rollback, an in-place forward return requires a later APK with code 1311 or higher; code 1309 cannot install over 1310."
 ];
 
+const releaseNotes = [
+  "Require commit reporting and refresh Android build notes",
+  "Sanitize mobile authentication and server OAuth telemetry",
+  "Prepare Android 1.2.83 production release",
+  "Android 1.2.83/code 1311 includes allow-listed mobile authentication diagnostics that do not log passwords, session tokens, or raw provider errors.",
+  "Account and support actions use the shared Supabase server limits without staff blocking each other on shared Wi-Fi; authenticated logout remains independent of the limiter.",
+  "Existing scanner permissions, concurrency handling, offline queue safeguards, ferry notices, pickup signatures, and staff-note behavior are preserved.",
+  "The signed package, Caribex certificate, versions, permissions, ABIs, and checksums were verified twice. Mobile tests passed twice: 150 passed and one existing skipped test. Physical-device installation was not tested.",
+  "The 1.2.82/code 1312 rollback restores the previous app workflow and omits the newer mobile logging safeguards; server permissions and rate limits stay active. Returning forward after rollback requires a later APK with code 1313 or higher.",
+  "Current signed APK download links expire December 25, 2026; hosting links must be refreshed before that deadline."
+];
+
 export async function GET() {
   return NextResponse.json(
     {
       app: "Caribex Warehouse Management",
-      version: "1.2.82",
-      version_code: 1309,
+      version: "1.2.83",
+      version_code: 1311,
       apk_url: "https://www.caribexlogisticsgroup.com/api/mobile-apk",
-      filename: "Caribex-Warehouse-Management-1.2.82-1309-release.apk",
-      apk_sha256: "0894ea990ba9feb8cfa7e8135b3033af5517160c84270d5de7be25cafb603f40",
+      filename: "Caribex-Warehouse-Management-1.2.83-1311-release.apk",
+      apk_sha256: "8ae5825164ce462383e7c9ea88f2a1e3fa933656fe99797555211917b30d2e92",
       release_notes: releaseNotes,
       release_history: [
+        { version: "1.2.82", version_code: 1309, apk_url: "https://private-us-east-1.manuscdn.com/user_upload_by_module/session_file/310519663449196187/jVdIkiPefUfiGpuO.apk?Expires=1798156730&Signature=mm4opi~S5gCk7ftkCxzCTPckLNpbCwLkscW4WekokN8ZoaHEyXrz~ttRix7jaYnLV9V~we8s9ddtnwdG2djyM5xGV-ewyEdw2QMtVrMsap47szhhaa2V-CiNXVxeRdTU6sRJfVqrqax2u~XaWad0ZeBdm5UJhbgiWBc8iHyvXOTxIyAG7mVU5DQ9CeXzE7jYyTrqk5QI5BBXEwgvTdzx4BbDQvBvOrgx2cj9PRFS~LUU9RblNIatiIOUEBUouvN6TldLhcpbpYeXkf4~3PPZH-Hk~S3c0nsYKJRRv9iLwAMFxXaxKbYxZiqXLiQygpH7JoCRx1erSxUEgtrikGEhxw__&Key-Pair-Id=K10M74EMLURLMC", apk_sha256: "0894ea990ba9feb8cfa7e8135b3033af5517160c84270d5de7be25cafb603f40", release_notes: release1282Notes },
         { version: "1.2.81", version_code: 1308, apk_url: "https://private-us-east-1.manuscdn.com/user_upload_by_module/session_file/310519663449196187/xlDStoNpPYURdlmI.apk?Expires=1798066821&Signature=dR8wvx-CdO4A~Nv3iWGjXtZ~56SrGsLGyEtJQEAV6weEM4MkXdiHXgKvJv7DnnSFGPLnIXi4Vm~qs5ZCITFbnAS8Cf34H1SLFbUE1d0hsypWVHcJUXLnbQg7VHXEi0ORatN6aIiSg-WE6ZRhmRuECM0jO2CDA5-lj8GOJsArhu4XJ1HfMrYV4PrSC2Cge~30V3DS81nn1-ECaTiXPHvlUCLs8bwh8FCl~3J-L3hFNXFTaaIJ8VpFHRTVB-RlRnqc2cYhFrg7Kb65sYGWtyPbZKPYSYhDdQZshadB8pIWk9qT~rAA-nqO6Bl3ieGsvgOrS4VXSdIghBQlZ1CHtQ2T~w__&Key-Pair-Id=K10M74EMLURLMC", apk_sha256: "2720482cb5155840c6dc6ef71d65ceaef25c9d93689769437cac6c1592ebb0e7", release_notes: previousReleaseNotes },
         { version: "1.2.79", version_code: 1305, apk_url: "https://www.caribexlogisticsgroup.com/api/mobile-apk", apk_sha256: "281974906602426f466c85b63219d2c95d9be0f9bcb9df6c318f76d9f12f4e1f", release_notes: ["Previous forward release before v1.2.80. Its payload is preserved in the v1.2.79/code 1307 rollback artifact below so it can be installed over code 1306."] },
         { version: "1.2.78", version_code: 1303, apk_url: "https://www.caribexlogisticsgroup.com/api/mobile-apk", apk_sha256: "2d9f819b9241c660a26220500fe08aedfb4fb972afbb946ad06f874c6210f1d3", release_notes: previousReleaseNotes },
@@ -108,10 +121,24 @@ export async function GET() {
       ],
       rollback_releases: [
         {
+  "app": "Caribex Warehouse Management",
+  "version": "1.2.82",
+  "version_code": 1312,
+  "apk_url": "https://www.caribexlogisticsgroup.com/api/mobile-apk?rollback=1",
+  "filename": "Caribex-Warehouse-Management-1.2.82-1312-rollback.apk",
+  "apk_sha256": "9e17b700fb1ee7748f1f32c81dcc00f7c99ba47692c000c551256aa35d4aece6",
+  "release_notes": [
+    "Previous 1.2.82 workflow rebuilt with the same Caribex certificate and Android code 1312 so it can replace 1.2.83/code 1311. In-app and native version codes are synchronized.",
+    "Rollback affects only the phone app, not the server or database. It omits the newer mobile authentication logging safeguards; server permissions and shared rate limits remain active.",
+    "After installing rollback code 1312, returning forward requires a later APK with code 1313 or higher; the 1311 APK cannot replace 1312 in place.",
+    "Rollback tests and typechecks passed twice: 104 passed and one existing skipped test. Package, certificate, versions, permissions, ABIs, and checksum were verified twice. Physical-device installation was not tested."
+  ]
+},
+        {
           app: "Caribex Warehouse Management",
           version: "1.2.81",
           version_code: 1310,
-          apk_url: "https://www.caribexlogisticsgroup.com/api/mobile-apk?rollback=1",
+          apk_url: "https://private-us-east-1.manuscdn.com/user_upload_by_module/session_file/310519663449196187/ovDmeqRpijSFSDGC.apk?Expires=1798156705&Signature=PgBchxwk9T1ih4dMObOgP8Vj6XqoO8mEvVIsKobtu84SfF0--CI56MipME9qLkoE59rv-57mkpvSBpnxI5dJL1u57qkoEavD4c096y8~pBfBV-o0OiRzje334T9pLdZGspl26vCYt0nqLl~HFgLwDSc9Opw~4CnydAHNKxmxGGjP48y277fZUiV6jUe92ZBuJTLOcxKAo6zeXs9y2YHvW9wsOUitak6Yoci0kx4Q-o38G0hwMAfIIyCOIYzTHpP-FwxBlWXYnOpH-kQlsYmfs9oIKShlay5E-CykyTp3Tz5gAqjDOJe2gxi58YI4DGcp3nRCXJfvlZhEibHhzNrc9Q__&Key-Pair-Id=K10M74EMLURLMC",
           filename: "Caribex-Warehouse-Management-1.2.81-1310-rollback.apk",
           apk_sha256: "a3fa177c3e730730a43f9fc4f546dce567f1bea7fe7c14987d254b84117c7171",
           release_notes: [
