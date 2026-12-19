@@ -3,3 +3,14 @@ node_modules/
 *.tsbuildinfo
 .env*
 !.env.example
+
+# Keep ad hoc application tests and browser artifacts out of Git.
+*.test.*
+*.spec.*
+!lib/workplace-rate-limit-migration.test.ts
+playwright-report/
+test-results/
+blob-report/
+trace.zip
+trace.json
+traces/
