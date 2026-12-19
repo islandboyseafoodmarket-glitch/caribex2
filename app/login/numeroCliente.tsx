@@ -1,5 +1,6 @@
 "use client";
 import React, { useState, useRef } from 'react';
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 
 import { useTranslation } from "react-i18next";
@@ -139,7 +140,32 @@ export default function App() {
 
   return (
     <div className="container">
-      <div className="registration-card">
+      <div className="registration-layout">
+        <aside className="registration-guide" aria-labelledby="registration-guide-title">
+          <span className="registration-guide-kicker">
+            {isEn ? "GETTING STARTED" : "PARA COMENZAR"}
+          </span>
+          <h2 id="registration-guide-title">
+            {isEn ? "Complete your registration" : "Completa tu registro"}
+          </h2>
+          <p>
+            {isEn
+              ? "Enter your details, choose where you want to receive your packages, then select the type of account you’d like to open."
+              : "Ingresa tus datos, selecciona el lugar donde recibirás tus encomiendas y después elige el tipo de cuenta que deseas abrir."}
+          </p>
+          <div className="registration-guide-list" aria-label={isEn ? "Signup checklist" : "Lista para registrarte"}>
+            <div><span>01</span><strong>{isEn ? "Full name and an active email" : "Nombre completo y correo activo"}</strong></div>
+            <div><span>02</span><strong>{isEn ? "Choose your delivery location" : "Elige tu lugar de entrega"}</strong></div>
+            <div><span>03</span><strong>{isEn ? "Choose the account type you want to open" : "Elige el tipo de cuenta que deseas abrir"}</strong></div>
+          </div>
+          <p style={{ marginTop: 18 }}>
+            {isEn
+              ? "Once your account is created, you’ll receive an email confirming your account number, with a single-use link to set your password and access the customer portal. After setting your password, sign in with your registered email."
+              : "Una vez creada tu cuenta, recibirás un correo que confirma tu número de cuenta e incluye un enlace de un solo uso para crear tu contraseña y acceder al portal de clientes. Después de crear tu contraseña, inicia sesión con tu correo registrado."}
+          </p>
+        </aside>
+
+        <div className="registration-card">
 
         <header className="header">
           <h1 className="main-title">
@@ -327,6 +353,43 @@ export default function App() {
         </main>
       </div>
 
+      <aside className="shopping-inspiration" aria-labelledby="shopping-inspiration-title">
+        <div className="shopping-inspiration-art">
+          <Image
+            src="/caribex-online-shopping.webp"
+            alt={isEn
+              ? "Online shopping bags and parcels ready to ship with Caribex"
+              : "Bolsas de compras en línea y paquetes listos para enviar con Caribex"}
+            width={640}
+            height={480}
+            className="shopping-inspiration-image"
+            priority
+            sizes="(max-width: 980px) 90vw, 340px"
+          />
+        </div>
+        <div className="shopping-inspiration-copy">
+          <span className="shopping-inspiration-kicker">
+            {isEn ? "HOW IT WORKS" : "CÓMO FUNCIONA"}
+          </span>
+          <h2 id="shopping-inspiration-title">
+            {isEn ? "Shop your favorite stores" : "Compra en tus tiendas favoritas"}
+          </h2>
+          <p>
+            {isEn
+              ? "Follow these steps to have your parcels delivered and tracked."
+              : "Sigue estos pasos para recibir y rastrear tus encomiendas."}
+          </p>
+          <div className="shopping-inspiration-steps" aria-label={isEn ? "How it works" : "Cómo funciona"}>
+            <div><span>01</span><strong>{isEn ? "Add purchases from your favorite store to your cart" : "Agrega al carrito tus compras de tu tienda favorita"}</strong></div>
+            <div><span>02</span><strong>{isEn ? "Make sure you enter the correct Caribex shipping address" : "Asegúrate de ingresar correctamente nuestra dirección de envío de Caribex"}</strong></div>
+            <div><span>03</span><strong>{isEn ? "We receive and scan your parcel so you can track it in your portal" : "Recibimos y escaneamos tu encomienda para que puedas rastrearla desde tu portal"}</strong></div>
+            <div><span>04</span><strong>{isEn ? "Once your parcel reaches your selected destination, we’ll email your invoice" : "Cuando tu encomienda llegue al destino que seleccionaste, te enviaremos tu factura por correo electrónico"}</strong></div>
+            <div><span>05</span><strong>{isEn ? "For destinations other than Roatán, we’ll email your booking number once it is provided so you can claim your parcel" : "Para destinos distintos de Roatán, te enviaremos el número de reserva por correo electrónico una vez que sea proporcionado, para que puedas reclamar tu encomienda"}</strong></div>
+          </div>
+        </div>
+      </aside>
+      </div>
+
       {showModal && (
         <div className="modal-overlay" role="dialog" aria-modal="true">
           <div className="modal-content">
@@ -394,30 +457,38 @@ export default function App() {
       )}
       <style suppressHydrationWarning>{`
         :root {
-          --primary-blue: #2563eb;
-          --bg-light: #f3f6f9;
-          --border-color: #e2e8f0;
-          --text-dark: #1e293b;
-          --text-muted: #64748b;
-          --accent-yellow: #fffdf0;
-          --accent-yellow-border: #fef3c7;
-          --indigo-btn: #7c83fd;
+          --primary-blue: #155eef;
+          --bg-light: #eff7ff;
+          --border-color: #cbdcf2;
+          --text-dark: #172b4d;
+          --text-muted: #5c6f91;
+          --accent-yellow: #fff7df;
+          --accent-yellow-border: #f5d978;
+          --indigo-btn: #315ee8;
         }
 
-        body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background-color: var(--bg-light); color: var(--text-dark); }
-        .container { display: flex; justify-content: center; align-items: flex-start; min-height: 100vh; padding: 24px 24px 32px; }
-        .registration-card { background: white; width: 100%; max-width: 760px; border-radius: 12px; border: 2px solid #003366; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); font-size: 1rem; }
-        .header { padding: 40px 20px 20px; text-align: center; border-bottom: 1px solid #f1f5f9; }
-        .main-title { margin: 0; font-size: 28px; font-weight: 800; }
+        body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: radial-gradient(ellipse at 8% 8%, #d9f3ff 0, transparent 38%), radial-gradient(ellipse at 95% 92%, #ffe8df 0, transparent 34%), var(--bg-light); color: var(--text-dark); }
+        .container { display: flex; justify-content: center; align-items: flex-start; min-height: 100vh; padding: 28px 24px 36px; box-sizing: border-box; }
+        .registration-layout { display: grid; grid-template-columns: minmax(195px, 250px) 760px minmax(220px, 300px); align-items: start; justify-content: center; gap: 18px; width: 100%; max-width: 1440px; }
+        .registration-card { background: white; width: 100%; max-width: none; border-radius: 20px; border: 1px solid #bfd7f7; overflow: hidden; box-shadow: 0 18px 50px rgba(31, 78, 145, 0.16); font-size: 1rem; }
+        .header { padding: 27px 20px 23px; text-align: center; background: linear-gradient(115deg, #123d81 0%, #1669c7 58%, #23a9cf 100%); border-bottom: 4px solid #f3c548; }
+        .main-title { margin: 0; color: white; font-size: 30px; font-weight: 800; letter-spacing: 0.01em; }
         .sub-title { color: var(--text-muted); font-size: 16px; margin: 5px 0 0; }
 
-        .content { padding: 24px 32px 8px; }
-        .section-intro h2, .section-intro p { font-size: 1rem; }
+        .content { padding: 24px 28px 20px; background: linear-gradient(145deg, #f4fbff 0%, #f7f5ff 56%, #fff9ec 100%); }
+        .section-intro { margin-bottom: 18px; padding: 16px 18px; border: 1px solid #b6e5f4; border-left: 5px solid #17a6c8; border-radius: 14px; background: linear-gradient(105deg, #e1f7ff 0%, #edf1ff 56%, #fff3d3 100%); }
+        .section-intro h2 { margin: 0 0 4px; color: #174a94; font-size: 1.2rem; }
+        .section-intro p { margin: 0; color: #536a8b; font-size: 0.98rem; }
 
         .registration-form {
           display: grid;
           grid-template-columns: 1fr;
           gap: 16px 20px;
+          padding: 18px;
+          border: 1px solid #d2e2fa;
+          border-radius: 16px;
+          background: rgba(255, 255, 255, 0.9);
+          box-shadow: 0 8px 24px rgba(33, 84, 154, 0.07);
         }
 
         .registration-form .full-width {
@@ -425,16 +496,18 @@ export default function App() {
         }
 
         .form-group { margin-bottom: 0; }
-        .form-group label { display: block; font-size: 1rem; font-weight: 800; color: #475569; margin-bottom: 8px; letter-spacing: 0.05em; }
+        .form-group label { display: block; font-size: 0.94rem; font-weight: 800; color: #294c7c; margin-bottom: 8px; letter-spacing: 0.04em; }
         
-        .registration-card input, .registration-card select, .registration-card select option { width: 100%; padding: 12px; border: 1px solid var(--border-color); border-radius: 8px; font-size: 1rem; box-sizing: border-box; }
+        .registration-card input, .registration-card select, .registration-card select option { width: 100%; padding: 12px; border: 1px solid var(--border-color); border-radius: 9px; background-color: #fff; color: #172b4d; font-size: 1rem; box-sizing: border-box; transition: border-color 150ms ease, box-shadow 150ms ease; }
+        .registration-card input:focus, .registration-card select:focus { outline: none; border-color: #2588d6; box-shadow: 0 0 0 3px rgba(37, 136, 214, 0.17); }
+        .registration-card input[type="checkbox"], .registration-card input[type="radio"] { accent-color: #1676cf; }
         .referral-group { min-width: 0; margin: 0; padding: 0; border: 0; }
-        .referral-legend { display: block; width: 100%; margin: 0 0 5px; padding: 0; color: #475569; font-size: 1rem; font-weight: 800; letter-spacing: 0.02em; }
+        .referral-legend { display: block; width: 100%; margin: 0 0 5px; padding: 0; color: #294c7c; font-size: 1rem; font-weight: 800; letter-spacing: 0.02em; }
         .referral-help { margin: 0 0 10px; color: #64748b; font-size: 0.9rem; }
         .referral-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
         .referral-option { display: flex !important; min-height: 44px; align-items: center; gap: 10px; margin: 0 !important; padding: 9px 12px; border: 1px solid #d5e0eb; border-radius: 8px; background: #ffffff; color: #334155 !important; font-size: 0.95rem !important; font-weight: 600 !important; letter-spacing: normal !important; line-height: 1.3; cursor: pointer; transition: background 150ms ease, border-color 150ms ease, box-shadow 150ms ease; }
-        .referral-option:hover { border-color: #93c5fd; background: #f8fbff; }
-        .referral-option.is-selected { border-color: #2563eb; background: #eff6ff; box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.16); }
+        .referral-option:hover { border-color: #6bb8ed; background: #f1faff; }
+        .referral-option.is-selected { border-color: #2588d6; background: linear-gradient(110deg, #e2f6ff, #eef0ff); box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.16); }
         .registration-card .referral-option input[type="radio"] { width: 18px; height: 18px; flex: 0 0 18px; margin: 0; padding: 0; accent-color: #2563eb; }
         .referral-option:focus-within { outline: 2px solid #93c5fd; outline-offset: 2px; }
         .input-with-button { display: flex; gap: 10px; }
@@ -444,6 +517,10 @@ export default function App() {
           display: flex;
           align-items: flex-start;
           gap: 10px;
+          padding: 14px;
+          border: 1px solid #f4d995;
+          border-radius: 12px;
+          background: linear-gradient(110deg, #fff9e8, #fff4ee);
         }
 
         .checkbox-wrapper {
@@ -456,7 +533,8 @@ export default function App() {
         .link-btn { background: none; border: none; color: var(--primary-blue); font-weight: bold; cursor: pointer; padding: 0; text-decoration: underline; font-size: 1rem; display: inline-block; margin-top: 4px; }
         
         .form-actions { margin-top: 0; margin-bottom: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
-        .submit-btn { width: 100%; background: var(--indigo-btn); color: white; border: none; padding: 12px; border-radius: 8px; font-size: 1rem; font-weight: 600; cursor: pointer; }
+        .submit-btn { width: 100%; background: linear-gradient(100deg, #155eef 0%, #375fe7 54%, #7450dd 100%); color: white; border: none; padding: 13px; border-radius: 10px; font-size: 1rem; font-weight: 700; cursor: pointer; box-shadow: 0 8px 18px rgba(47, 91, 213, 0.24); transition: transform 150ms ease, box-shadow 150ms ease; }
+        .submit-btn:hover { transform: translateY(-1px); box-shadow: 0 11px 22px rgba(47, 91, 213, 0.3); }
 
         .back-button {
           background: #eef2ff;
@@ -475,6 +553,27 @@ export default function App() {
         .back-button:hover {
           background: #e0e7ff;
         }
+
+        .registration-guide { position: sticky; top: 22px; overflow: hidden; padding: 20px 18px; border: 1px solid #f3d68d; border-radius: 22px; background: linear-gradient(150deg, #fff7df 0%, #fff2e7 56%, #edf6ff 100%); box-shadow: 0 16px 38px rgba(44, 78, 121, 0.12); }
+        .registration-guide-kicker { display: inline-flex; margin-bottom: 11px; padding: 6px 10px; border-radius: 999px; background: #ffe7a6; color: #82520b; font-size: 0.68rem; font-weight: 900; letter-spacing: 0.08em; }
+        .registration-guide h2 { margin: 0 0 10px; color: #174a82; font-size: 1.4rem; line-height: 1.18; }
+        .registration-guide p { margin: 0; color: #536783; font-size: 0.9rem; line-height: 1.55; }
+        .registration-guide-list { display: grid; gap: 12px; margin-top: 19px; }
+        .registration-guide-list div { display: flex; align-items: flex-start; gap: 9px; color: #294c7c; font-size: 0.82rem; line-height: 1.35; }
+        .registration-guide-list span { display: grid; flex: 0 0 27px; place-items: center; width: 27px; height: 27px; border-radius: 50%; background: #fff; color: #c27913; font-size: 0.68rem; font-weight: 900; box-shadow: 0 2px 6px rgba(112, 81, 21, 0.12); }
+        .registration-guide-list strong { padding-top: 4px; font-weight: 700; }
+
+        .shopping-inspiration { position: sticky; top: 22px; overflow: hidden; border: 1px solid rgba(255,255,255,0.8); border-radius: 24px; padding: 18px; background: linear-gradient(145deg, #dff7ff 0%, #e6edff 50%, #fff0d4 100%); box-shadow: 0 18px 45px rgba(29, 75, 137, 0.15); }
+        .shopping-inspiration-art { display: grid; place-items: center; margin: -2px -2px 14px; padding: 8px; border-radius: 18px; background: rgba(255,255,255,0.7); }
+        .shopping-inspiration-image { display: block; width: 100%; height: auto; object-fit: contain; border-radius: 12px; }
+        .shopping-inspiration-copy { padding: 2px 4px 5px; }
+        .shopping-inspiration-kicker { display: inline-flex; margin-bottom: 9px; padding: 6px 10px; border-radius: 999px; background: #d0f4f4; color: #086b82; font-size: 0.7rem; font-weight: 800; letter-spacing: 0.09em; }
+        .shopping-inspiration h2 { margin: 0 0 10px; color: #163f7c; font-size: 1.55rem; line-height: 1.15; }
+        .shopping-inspiration p { margin: 0; color: #435b7e; font-size: 0.96rem; line-height: 1.65; }
+        .shopping-inspiration-steps { display: grid; gap: 9px; margin-top: 18px; }
+        .shopping-inspiration-steps div { display: flex; align-items: center; gap: 10px; min-height: 36px; color: #294c7c; font-size: 0.88rem; line-height: 1.35; }
+        .shopping-inspiration-steps span { display: grid; flex: 0 0 30px; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: #fff; color: #176fb6; font-size: 0.72rem; font-weight: 900; box-shadow: 0 2px 6px rgba(32,82,143,0.12); }
+        .shopping-inspiration-steps strong { font-weight: 700; }
 
         .footer-links { text-align: center; margin-top: 25px; font-size: 14px; color: var(--text-muted); }
         .link { color: var(--primary-blue); text-decoration: none; font-weight: 500; }
@@ -707,7 +806,26 @@ export default function App() {
           }
         }
 
+        @media (max-width: 1260px) {
+          .registration-layout { grid-template-columns: minmax(0, 760px); justify-content: center; }
+          .registration-guide, .shopping-inspiration { position: static; }
+          .shopping-inspiration { display: grid; grid-template-columns: minmax(180px, 0.85fr) minmax(0, 1.15fr); align-items: center; gap: 18px; }
+          .shopping-inspiration-art { margin: 0; }
+        }
+
         @media (max-width: 600px) {
+          .container { padding: 12px 10px 24px; }
+          .registration-layout { gap: 14px; }
+          .registration-card { border-radius: 16px; }
+          .header { padding: 23px 16px 19px; }
+          .main-title { font-size: 26px; }
+          .content { padding: 16px 12px 14px; }
+          .registration-form { padding: 13px; gap: 14px; }
+          .shopping-inspiration { grid-template-columns: 1fr; gap: 10px; padding: 14px; border-radius: 18px; }
+          .shopping-inspiration-art { max-width: 340px; justify-self: center; }
+          .shopping-inspiration-copy { padding: 0 3px 3px; }
+          .shopping-inspiration h2 { font-size: 1.35rem; }
+          .shopping-inspiration-steps { gap: 6px; margin-top: 12px; }
           .modal-content { width: 100%; height: 100%; border-radius: 0; }
           .agreement-text { padding: 20px; margin: 10px; }
           .numero-card { padding: 28px 24px 26px; }
