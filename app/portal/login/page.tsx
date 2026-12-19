@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../../lib/supabaseClient";
+import { sendCustomerLoginTelemetry } from "../../../lib/customer-login-telemetry";
 import { PORTAL_COPY, readPortalLanguage, savePortalLanguage, type PortalLanguage } from "../portal-copy";
 
 export default function CustomerPortalLoginPage() {
@@ -37,7 +38,8 @@ export default function CustomerPortalLoginPage() {
     const normalizedEmail = email.trim().toLowerCase();
     const { data, error: signInError } = await supabase.auth.signInWithPassword({ email: normalizedEmail, password });
     if (signInError || !data.user) {
-      await fetch("/api/customer-login-events", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: normalizedEmail, success: false, reason: signInError?.message || "No authenticated user" }) });
+      // Telemetry accepts only fixed reason labels; never forward provider error text.
+      void sendCustomerLoginTelemetry({ email: normalizedEmail, eventType: "login_failure", reason: "provider_failure" });
       setError(t.loginProvisioningError);
       setLoading(false);
       return;
@@ -45,12 +47,16 @@ export default function CustomerPortalLoginPage() {
     const { data: customer, error: customerError } = await supabase.from("numero_cliente").select("id").eq("email", normalizedEmail).maybeSingle();
     if (customerError || !customer) {
       await supabase.auth.signOut();
-      await fetch("/api/customer-login-events", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: normalizedEmail, success: false, reason: "Authenticated user is not linked to a customer account" }) });
+      void sendCustomerLoginTelemetry({
+        email: normalizedEmail,
+        eventType: "login_failure",
+        reason: customerError ? "database_failure" : "invalid_provider_link",
+      }, { accessToken: data.session?.access_token });
       setError(t.loginLinkError);
       setLoading(false);
       return;
     }
-    await fetch("/api/customer-login-events", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: normalizedEmail, success: true, reason: "Portal login successful" }) });
+    void sendCustomerLoginTelemetry({ email: normalizedEmail, eventType: "login_success" }, { accessToken: data.session?.access_token });
     router.push("/portal");
   }
 

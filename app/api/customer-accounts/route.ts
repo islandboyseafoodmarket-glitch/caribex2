@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { createUnsharedBootstrapPassword, sendCustomerPasswordSetup } from "../../../lib/customer-password-setup";
+import { formatCustomerName, formatPortName } from "../../../lib/customer-format";
+import { secureLog } from "../../../lib/secure-logger";
 import {
   isReferralSource,
   referralSourceNeedsDetails,
@@ -51,9 +54,14 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const supabase = adminClient();
-
   try {
+    // Fail before creating an account when its setup email cannot be delivered.
+    const resendApiKey = process.env.RESEND_API_KEY;
+    if (!resendApiKey) {
+      secureLog("customer_signup_failed", { reason: "configuration_missing" });
+      return NextResponse.json({ error: "Account setup email is not configured" }, { status: 503 });
+    }
+    const supabase = adminClient();
     const body = await request.json();
     const name = String(body?.nombre || "").trim();
     const email = String(body?.email || "").trim().toLowerCase();
@@ -116,6 +124,10 @@ export async function POST(request: Request) {
       );
     }
 
+    if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return NextResponse.json({ error: "A valid customer email is required" }, { status: 400 });
+    }
+
     const normalizedPhone = phone.replace(/\D/g, "");
     const [{ data: emailMatch }, { data: nameMatch }, { data: phoneRows }] =
       await Promise.all([
@@ -144,10 +156,10 @@ export async function POST(request: Request) {
       .limit(1)
       .maybeSingle();
     const accountNumber = Math.max(Number(maxRow?.numero_cliente || 299) + 1, 300);
-    const initialPassword = `Caribex${accountNumber}`;
     const { data: authData, error: authError } = await supabase.auth.admin.createUser({
       email,
-      password: initialPassword,
+      // Never return, email, persist separately, or log this bootstrap credential.
+      password: createUnsharedBootstrapPassword(),
       email_confirm: true,
       user_metadata: {
         customer_account_number: accountNumber,
@@ -186,7 +198,20 @@ export async function POST(request: Request) {
       .from("numero_cliente")
       .insert(customerInsert);
     if (insertError) {
-      await supabase.auth.admin.deleteUser(authData.user.id);
+      let cleanupFailed = false;
+      try {
+        const { error: cleanupError } = await supabase.auth.admin.deleteUser(authData.user.id);
+        cleanupFailed = Boolean(cleanupError);
+      } catch {
+        cleanupFailed = true;
+      }
+      if (cleanupFailed) {
+        secureLog("customer_signup_failed", { reason: "database_failure" });
+        return NextResponse.json({
+          code: "ACCOUNT_CLEANUP_REQUIRED",
+          error: "Account setup could not be completed. Contact an administrator before trying again.",
+        }, { status: 503 });
+      }
       if (heardAboutUs && isMissingReferralColumns(insertError)) {
         return NextResponse.json(
           {
@@ -199,17 +224,44 @@ export async function POST(request: Request) {
       throw insertError;
     }
 
-    await supabase.from("customer_portal_login_events").insert({
-      email,
-      customer_name: name,
-      account_number: accountNumber,
-      event_type: "account_created",
-      success: true,
-      reason: `Customer account #${accountNumber} created with portal access`,
+    try {
+      const { error: auditError } = await supabase.from("customer_portal_login_events").insert({
+        email,
+        customer_name: name,
+        account_number: accountNumber,
+        event_type: "account_created",
+        success: true,
+        reason: `Customer account #${accountNumber} created with portal access`,
+      });
+      if (auditError) secureLog("customer_signup_failed", { reason: "database_failure" });
+    } catch {
+      // The linked account already exists; a telemetry failure must not invite a retry signup.
+      secureLog("customer_signup_failed", { reason: "database_failure" });
+    }
+    const setupEmail = await sendCustomerPasswordSetup({
+      issuer: supabase.auth.admin,
+      customer: {
+        authUserId: authData.user.id,
+        email: authData.user.email || email,
+        name: formatCustomerName(name),
+        accountNumber,
+        phone,
+        port: formatPortName(port, "Not provided"),
+        accountType,
+      },
+      supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL || "",
+      resendApiKey,
     });
-    return NextResponse.json({ accountNumber, initialPassword });
-  } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Could not create customer account";
-    return NextResponse.json({ error: message }, { status: 500 });
+    // Email failure must not invite a duplicate signup or undo a linked customer.
+    return NextResponse.json({
+      accountNumber,
+      setupEmailStatus: setupEmail.status,
+      ...(setupEmail.status === "failed" ? {
+        warning: "Your account was created, but its setup email could not be sent. Use password recovery or contact an administrator; do not register again.",
+      } : {}),
+    }, { headers: { "Cache-Control": "private, no-store" } });
+  } catch {
+    secureLog("customer_signup_failed", { reason: "unexpected_failure" });
+    return NextResponse.json({ error: "Could not create customer account" }, { status: 500 });
   }
 }

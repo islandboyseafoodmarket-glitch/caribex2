@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { formatCustomerName, formatPortName } from "@/lib/customer-format";
+import { secureLog } from "../../../lib/secure-logger";
 
 const RESEND_API_KEY = process.env.RESEND_API_KEY;
 
@@ -14,7 +15,7 @@ function escapeHtml(value: string) {
 }
 
 if (!RESEND_API_KEY) {
-  console.warn("RESEND_API_KEY is not set. Email sending will fail.");
+  secureLog("customer_setup_email_failed", { reason: "configuration_missing" });
 }
 
 export async function POST(request: Request) {
@@ -110,8 +111,7 @@ export async function POST(request: Request) {
     });
 
     if (!resendResponse.ok) {
-      const errText = await resendResponse.text();
-      console.error("Resend API error (send-client-number):", errText);
+      secureLog("customer_setup_email_failed", { reason: "provider_failure", status: 502 });
       return NextResponse.json(
         { error: "Failed to send email" },
         { status: 502 },
@@ -119,8 +119,8 @@ export async function POST(request: Request) {
     }
 
     return NextResponse.json({ ok: true });
-  } catch (e: any) {
-    console.error("Error in /api/send-client-number:", e);
+  } catch {
+    secureLog("customer_setup_email_failed", { reason: "unexpected_failure" });
     return NextResponse.json(
       { error: "Unexpected error" },
       { status: 500 },

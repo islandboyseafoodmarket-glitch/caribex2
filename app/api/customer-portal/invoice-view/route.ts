@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { secureLog } from "../../../../lib/secure-logger";
 
 export const dynamic = "force-dynamic";
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -85,9 +86,8 @@ export async function POST(request: Request) {
       .maybeSingle();
     if (savedError) throw savedError;
     return NextResponse.json({ ok: true, tracking_enabled: true, viewed_at: savedView?.invoice_viewed_at || viewedAt });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Could not record invoice view";
-    console.error("Customer invoice view tracking failed:", message);
-    return NextResponse.json({ error: message.includes("Supabase") ? "Invoice view tracking is temporarily unavailable" : message }, { status: 500 });
+  } catch {
+    secureLog("auth_request_completed", { status: 500, reason: "unexpected_failure" });
+    return NextResponse.json({ error: "Invoice view tracking is temporarily unavailable" }, { status: 500 });
   }
 }

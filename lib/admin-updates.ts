@@ -10,6 +10,22 @@ export type AdminUpdate = {
 export const RECENT_ADMIN_UPDATES: AdminUpdate[] = [
   {
     date: "2026-12-18",
+    version: "Web authentication security — source only",
+    area: "Customer signup, portal login telemetry, and email diagnostics",
+    platform: "Customer portal and Admin audit history",
+    summary: "Replaced disclosed bootstrap passwords with secure password-setup email links. Public login telemetry now accepts fixed codes, verifies successful sessions and customer auth-user linkage, and marks unverified attempts without customer enrichment. Added bounded requests, best-effort rate limits, nonblocking telemetry delivery, and sanitized invoice and welcome-email errors. Preserved permissions, operational workflows, and database integrity. All 150 web tests passed twice; type checking and scoped security scans passed. This records committed source, not a deployment or production database change.",
+    reference: "this commit: Secure customer signup and portal authentication telemetry",
+  },
+  {
+    date: "2026-12-18",
+    version: "Mobile authentication security — source only",
+    area: "Mobile authentication, server OAuth, and user synchronization",
+    platform: "Android client source and OAuth server source",
+    summary: "Applied allow-listed diagnostics to client authentication, storage, OAuth handlers, session verification, and user synchronization without logging tokens, cookies, URLs, provider errors, or credential-bearing database exceptions. Preserved authentication side effects, cookie behavior, permissions, owner-role assignment, and original database error propagation. All 150 mobile tests passed twice with one existing skipped test; type checking and redaction checks passed. No new APK, app version, or publication was created.",
+    reference: "22f99df73421fe81e85de7e94b0bedf431d519ad",
+  },
+  {
+    date: "2026-12-18",
     version: "Shipments v1.0.12",
     area: "Shipments overview, Admin navigation, and container unloading",
     platform: "Admin web and authorized unloading web",

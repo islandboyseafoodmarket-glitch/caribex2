@@ -82,8 +82,9 @@ export default function App() {
 
     if (existingError) {
       alert(
-        (isEn ? "Error validating email: " : "Error validando el email: ") +
-          existingError.message
+        isEn
+          ? "We could not verify your registration details. Please try again later."
+          : "No pudimos verificar tus datos de registro. Inténtalo más tarde."
       );
       return;
     }
@@ -104,36 +105,15 @@ export default function App() {
       alert((isEn ? "Error while registering client: " : "Error al registrar cliente: ") + (accountResult.error || "Unknown error"));
       return;
     }
-    const numeroDisplay = `${(formData.puerto?.[0] || "X").toUpperCase()}-${accountResult.accountNumber}`;
-
-    // Enviar correo al cliente con su n\u00famero de cliente
-    try {
-      const resp = await fetch("/api/send-client-number", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          to: formData.email,
-          name: formData.nombre,
-          phone: formData.telefono,
-          port: formData.puerto,
-          accountType: formData.tipoCuenta,
-          clientNumberDisplay: numeroDisplay,
-          initialPassword: accountResult.initialPassword,
-          portalUrl: `${window.location.origin}/portal/login`,
-        }),
-      });
-
-      if (!resp.ok) {
-        console.error("Failed to send client number email", await resp.text());
-      }
-    } catch (err) {
-      console.error("Error calling /api/send-client-number", err);
-    }
-
+    // El servidor envía el enlace de un solo uso; el navegador nunca recibe credenciales.
     alert(
-      isEn
-        ? `Your client number has been sent to your email. Your initial password is Caribex${accountResult.accountNumber}. Change it after your first login.`
-        : `Tu número de cliente ha sido enviado a tu correo. Tu contraseña inicial es Caribex${accountResult.accountNumber}. Cámbiala después de iniciar sesión.`,
+      accountResult.setupEmailStatus === "sent"
+        ? (isEn
+          ? `Your account #${accountResult.accountNumber} was created. Check your email for the single-use link to set your password.`
+          : `Tu cuenta #${accountResult.accountNumber} fue creada. Revisa tu correo para crear tu contraseña con el enlace de un solo uso.`)
+        : (isEn
+          ? `Your account #${accountResult.accountNumber} was created, but the setup email could not be sent. Use password recovery or contact an administrator. Do not register again.`
+          : `Tu cuenta #${accountResult.accountNumber} fue creada, pero no se pudo enviar el correo. Usa la recuperación de contraseña o contacta a un administrador. No te registres de nuevo.`),
     );
 
     setFormData({
