@@ -10,6 +10,14 @@ export type AdminUpdate = {
 export const RECENT_ADMIN_UPDATES: AdminUpdate[] = [
   {
     date: "2026-12-18",
+    version: "Admin Activity v1.0.6 · Reports v1.2.7 · Updates v1.0.3",
+    area: "Shared-workplace account actions and mobile support reports",
+    platform: "Scanner APIs, Admin Activity, and Reports support subtab",
+    summary: "Replaced the combined per-IP account/support limits with atomic Supabase counters shared across servers. Password changes and authenticated support each allow five attempts per verified user in 15 minutes; anonymous support allows ten per trusted IP. Password resets allow three per normalized email and fifty per trusted IP. Logout bypasses the limiter while retaining staff and active-session checks. Invalid requests consume no counters, keys are HMAC-only, gateway IPs are validated, and store failures return generic 503 responses without a local fallback. Applied the authorized additive service-role-only production migration and verified its permissions and shared counters. All seven reproduced failures are covered by passing regressions; full web/mobile suites and typechecks passed twice. Existing customer, shipment, payment, and audit records were not migrated or altered. This records source and the database migration, not a verified web deployment or new Android APK.",
+    reference: "this commit: Fix shared-workplace rate limits with atomic Supabase counters",
+  },
+  {
+    date: "2026-12-18",
     version: "Web authentication security — source only",
     area: "Customer signup, portal login telemetry, and email diagnostics",
     platform: "Customer portal and Admin audit history",

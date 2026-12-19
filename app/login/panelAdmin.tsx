@@ -187,7 +187,7 @@ const shipmentStage = (status: string | null | undefined) => {
   return "RECEIVED";
 };
 
-const WEB_ADMIN_VERSION = "1.0.5";
+const WEB_ADMIN_VERSION = "1.0.6";
 const WEB_TAB_VERSIONS: Record<string, string> = {
   pedidos: SHIPMENTS_TAB_VERSION,
   activityLogs: WEB_ADMIN_VERSION,
@@ -202,11 +202,11 @@ const WEB_TAB_VERSIONS: Record<string, string> = {
 	  incidencias: "1.0.3",
 	  clientes: "1.0.4",
 	  prepaid: "1.0.4",
-  reports: "1.2.6",
+  reports: "1.2.7",
   labels: CARIBEX_LABEL_TAB_VERSION,
   containers: "1.0.7",
   personal: "1.0.4",
-  updates: "1.0.2",
+  updates: "1.0.3",
   scannerDevices: "1.0.2",
   leads: "1.0.3",
   portal: "1.0.3",
