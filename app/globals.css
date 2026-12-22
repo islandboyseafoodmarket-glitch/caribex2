@@ -3946,15 +3946,31 @@ main {
 .caribex-crm-tabs { display: flex; flex-wrap: wrap; gap: .2rem; margin-bottom: 1rem; border-bottom: 1px solid #cbd5e1; }
 .caribex-crm-tabs button { display: inline-flex; align-items: center; gap: .35rem; padding: .65rem .72rem; border: 0; border-bottom: 3px solid transparent; background: transparent; color: #64748b; font-weight: 700; cursor: pointer; }
 .caribex-crm-tabs button:hover, .caribex-crm-tabs button.is-active { border-bottom-color: #2563eb; color: #1d4ed8; background: #eff6ff; }
-.caribex-crm-panel { padding: 1rem; border: 1px solid #dbe3ec; border-radius: .8rem; background: #fff; }
+.caribex-crm-panel { min-width: 0; max-width: 100%; padding: 1rem; border: 1px solid #dbe3ec; border-radius: .8rem; background: #fff; }
 .caribex-crm-panel-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; margin-bottom: .7rem; }
+.caribex-crm-panel-heading > div { min-width: 0; overflow-wrap: anywhere; }
 .caribex-crm-panel-heading h4 { margin: 0; color: #0f172a; }
 .caribex-crm-panel-heading p { margin: .25rem 0 0; color: #64748b; font-size: .78rem; }
 .caribex-crm-panel-heading > span { color: #64748b; font-size: .78rem; font-weight: 700; white-space: nowrap; }
-.caribex-crm-table-wrap { overflow-x: auto; }
+.caribex-crm-table-wrap { min-width: 0; max-width: 100%; overflow-x: auto; }
 .caribex-crm-table { width: 100%; min-width: 760px; border-collapse: collapse; font-size: .78rem; }
 .caribex-crm-table th, .caribex-crm-table td { padding: .65rem .5rem; border-bottom: 1px solid #f1f5f9; text-align: left; white-space: nowrap; }
 .caribex-crm-table th { color: #64748b; font-weight: 800; }
+.caribex-crm-invoices-panel { width: 100%; padding: .75rem; container: crm-invoices / inline-size; }
+.caribex-crm-invoice-table { min-width: 0; table-layout: fixed; }
+.caribex-crm-invoice-table th, .caribex-crm-invoice-table td { white-space: normal; overflow-wrap: anywhere; vertical-align: top; line-height: 1.45; }
+.caribex-crm-invoice-table th:nth-child(1), .caribex-crm-invoice-table th:nth-child(2) { width: 14%; }
+.caribex-crm-invoice-table th:nth-child(3), .caribex-crm-invoice-table th:nth-child(4), .caribex-crm-invoice-table th:nth-child(5) { width: 8%; }
+.caribex-crm-invoice-table .caribex-crm-link { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.caribex-crm-invoice-table .caribex-crm-status { max-width: 100%; }
+@container crm-invoices (max-width: 900px) {
+  .caribex-crm-invoice-table, .caribex-crm-invoice-table tbody { display: block; width: 100%; }
+  .caribex-crm-invoice-table thead { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .caribex-crm-invoice-table tr { display: block; margin-bottom: .75rem; border: 1px solid #dbe3ec; border-radius: .65rem; }
+  .caribex-crm-invoice-table td { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); gap: .5rem; }
+  .caribex-crm-invoice-table td::before { content: attr(data-label); color: #64748b; font-weight: 800; }
+  .caribex-crm-invoice-table td:last-child { border-bottom: 0; }
+}
 .caribex-crm-link { border: 0; padding: 0; background: transparent; color: #2563eb; font-weight: 800; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .caribex-crm-status { display: inline-block; padding: .2rem .45rem; border-radius: 999px; background: #f1f5f9; color: #475569; font-size: .7rem; font-weight: 700; }
 .caribex-crm-status.is-approved { background: #dcfce7; color: #166534; }
@@ -4102,7 +4118,7 @@ main {
 .caribex-crm-invoice-staff-notes-list p.is-account-note span { color: #6d5700; }
 .caribex-crm-invoice-staff-notes-list p span { margin-right: .45rem; color: #8a805f; font-size: .68rem; font-weight: 800; }
 .caribex-crm-invoice-staff-notes-empty { margin: .5rem 0 0; color: #8a805f; font-size: .76rem; font-style: italic; }
-.caribex-crm-invoice-dialog > .caribex-crm-invoice-preview { min-height: 0; flex: 1 1 auto; overflow-x: hidden; overflow-y: auto; padding: 1rem 1.25rem 1.4rem; border: 0; border-radius: 0; background: #fff; }
+.caribex-crm-invoice-dialog > .caribex-crm-invoice-preview { min-height: 0; flex: 1 1 auto; overflow-x: auto; overflow-y: auto; padding: 1rem 1.25rem 1.4rem; border: 0; border-radius: 0; background: #fff; }
 .caribex-crm-invoice-dialog > .caribex-crm-invoice-preview img { max-width: 100%; }
 .caribex-crm-invoice-preview img { max-width: 100%; }
 .caribex-crm-delete-invoice-form { display: grid; gap: .65rem; margin: .8rem 0; padding: .85rem; border: 1px solid #fecaca; border-radius: .7rem; background: #fff7f7; }

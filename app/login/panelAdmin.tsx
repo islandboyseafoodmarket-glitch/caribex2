@@ -2319,12 +2319,14 @@ const App = () => {
           .shipments-overview-grid { grid-template-columns: minmax(0, 1fr); }
         }
         .dashboard-root--crm {
-          max-width: 1900px;
+          max-width: none;
         }
         .dashboard-root--crm .data-card {
+          box-sizing: border-box;
+          width: 100%;
           min-width: 0;
           max-width: none;
-          padding: 24px;
+          padding: 14px;
         }
         .dashboard-root--leads {
           max-width: 1900px;
