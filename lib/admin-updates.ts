@@ -9,6 +9,14 @@ export type AdminUpdate = {
 
 export const RECENT_ADMIN_UPDATES: AdminUpdate[] = [
   {
+    date: "2026-12-21",
+    version: "Customer TV v1.0.5",
+    area: "Restore the screenshot's three-beep buzzer alert",
+    platform: "Customer TV screen",
+    summary: "Restored three identical B5 bright-buzzer beeps at 987.77 Hz, each 400 ms with 250 ms silent gaps. Kept the existing audio level, sound controls, autoplay handling, serialized announcement queue, card flashes, polling, shipment visibility and counts unchanged. Twelve local sound/UI regression checks, seven retained repository tests, TypeScript checks, and actual Chromium offline audio rendering passed twice. Rendered audio measured 987.77005 Hz per beep with exact 400 ms lengths and 250 ms gaps. This records committed source, not a verified deployment or physical-TV speaker test; no database or Android changes.",
+    reference: "this commit: Restore verified three-beep Customer TV buzzer",
+  },
+  {
     date: "2026-12-18",
     version: "Android 1.2.83 / code 1311 · Rollback 1.2.82 / code 1312 · Updates v1.0.4",
     area: "Android authentication security and compatible rollback",

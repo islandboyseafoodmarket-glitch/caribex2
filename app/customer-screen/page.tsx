@@ -82,7 +82,7 @@ export default function CustomerScreenPage() {
   const soundEnabledRef = useRef(true);
   const requestInFlightRef = useRef(false);
 
-  const playReceptionBell = useCallback(async () => {
+  const playThreeBeeps = useCallback(async () => {
     try {
       const AudioContextConstructor = window.AudioContext;
       if (!AudioContextConstructor) return false;
@@ -94,31 +94,33 @@ export default function CustomerScreenPage() {
       if (context.state === "suspended") await context.resume();
       if (context.state !== "running") return false;
 
-      const at = context.currentTime + 0.03;
-      const oscillator = context.createOscillator();
-      const overtone = context.createOscillator();
-      const gain = context.createGain();
-      const overtoneGain = context.createGain();
-      oscillator.type = "sine";
-      overtone.type = "sine";
-      oscillator.frequency.setValueAtTime(1046.5, at);
-      overtone.frequency.setValueAtTime(2093, at);
-      gain.gain.setValueAtTime(0.0001, at);
-      gain.gain.exponentialRampToValueAtTime(0.28, at + 0.012);
-      gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.46);
-      overtoneGain.gain.setValueAtTime(0.0001, at);
-      overtoneGain.gain.exponentialRampToValueAtTime(0.1, at + 0.012);
-      overtoneGain.gain.exponentialRampToValueAtTime(0.0001, at + 0.3);
-      oscillator.connect(gain);
-      overtone.connect(overtoneGain);
-      gain.connect(context.destination);
-      overtoneGain.connect(context.destination);
-      oscillator.start(at);
-      overtone.start(at);
-      oscillator.stop(at + 0.48);
-      overtone.stop(at + 0.32);
-      // Wait through the bell decay so queued customer alerts never overlap.
-      await new Promise((resolve) => window.setTimeout(resolve, 650));
+      const beepCount = 3;
+      const frequencyHz = 987.77;
+      const beepLengthMs = 400;
+      const gapMs = 250;
+      const leadInMs = 30;
+      const startAt = context.currentTime + leadInMs / 1000;
+      for (let index = 0; index < beepCount; index += 1) {
+        const at = startAt + index * (beepLengthMs + gapMs) / 1000;
+        const endAt = at + beepLengthMs / 1000;
+        const oscillator = context.createOscillator();
+        const gain = context.createGain();
+        oscillator.type = "square";
+        oscillator.frequency.setValueAtTime(frequencyHz, at);
+        // Short edge fades prevent clicks without shortening the 400 ms beep.
+        gain.gain.setValueAtTime(0, at);
+        gain.gain.linearRampToValueAtTime(0.28, at + 0.005);
+        gain.gain.setValueAtTime(0.28, endAt - 0.005);
+        gain.gain.linearRampToValueAtTime(0, endAt);
+        oscillator.connect(gain);
+        gain.connect(context.destination);
+        oscillator.onended = () => { oscillator.disconnect(); gain.disconnect(); };
+        oscillator.start(at);
+        oscillator.stop(endAt);
+      }
+      // Wait for all three beeps and both gaps before the next queued alert.
+      const sequenceLengthMs = leadInMs + beepCount * beepLengthMs + (beepCount - 1) * gapMs;
+      await new Promise((resolve) => window.setTimeout(resolve, sequenceLengthMs));
       return true;
     } catch {
       return false;
@@ -145,7 +147,7 @@ export default function CustomerScreenPage() {
     drainingAlertsRef.current = true;
     try {
       while (pendingAnnouncementCustomerIdsRef.current.length && soundEnabledRef.current) {
-        const played = await playReceptionBell();
+        const played = await playThreeBeeps();
         if (!played) {
           soundEnabledRef.current = false;
           setSoundEnabled(false);
@@ -157,7 +159,7 @@ export default function CustomerScreenPage() {
     } finally {
       drainingAlertsRef.current = false;
     }
-  }, [playReceptionBell]);
+  }, [playThreeBeeps]);
 
   const refresh = useCallback(async () => {
     if (requestInFlightRef.current) return;

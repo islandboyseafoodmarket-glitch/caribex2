@@ -1,1 +1,1 @@
-export const CUSTOMER_SCREEN_VERSION = "1.0.4";
+export const CUSTOMER_SCREEN_VERSION = "1.0.5";
