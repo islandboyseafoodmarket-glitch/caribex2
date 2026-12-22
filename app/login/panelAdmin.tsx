@@ -3198,7 +3198,7 @@ const App = () => {
           )}
 
           {activeTab === 'labels' && (
-            <div style={{ width: '100%', maxWidth: 760, margin: '0 auto', padding: '1.5rem', border: '1px solid #e2e8f0', borderRadius: '1rem', background: '#f8fafc' }}>
+            <div style={{ width: '100%', maxWidth: 1100, boxSizing: 'border-box', margin: '0 auto', padding: '1.5rem', border: '1px solid #e2e8f0', borderRadius: '1rem', background: '#f8fafc' }}>
               <div style={{ display: 'inline-flex', alignItems: 'center', border: '1px solid #bfdbfe', borderRadius: '999px', background: '#eff6ff', color: '#1d4ed8', padding: '0.3rem 0.65rem', fontSize: '0.74rem', fontWeight: 800, marginBottom: '0.75rem' }}>Caribex Labels v{CARIBEX_LABEL_TAB_VERSION}</div>
               <h4 style={{ margin: 0, color: '#0f172a' }}>Generate labels for new boxes</h4>
               <p style={{ color: '#64748b', margin: '0.5rem 0 1.25rem' }}>Manual labels are shared with Staff. Once a label is registered to a shipment, it is permanently used and disappears from both available-label lists.</p>

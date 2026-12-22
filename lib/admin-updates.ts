@@ -10,6 +10,14 @@ export type AdminUpdate = {
 export const RECENT_ADMIN_UPDATES: AdminUpdate[] = [
   {
     date: "2026-12-21",
+    version: "CRM v1.0.10",
+    area: "Wider Caribex label-generator area",
+    platform: "Admin label-generator layout",
+    summary: "Widened the centered label-generator area from a 760px maximum to 1100px, with border-box sizing to keep padding within the available screen width. Preserved all generation controls, account/destination validation, shared-label handling, permissions, and physical printed-label sizes. Local source-scope and responsive Chromium checks passed, with seven repository tests and TypeScript checks passing twice. Included in CRM v1.0.10 as requested. This records committed source only; no push, deployment check, database, payment, Android, or TV audio changes.",
+    reference: "this commit: Widen label generator to 1100px in CRM v1.0.10",
+  },
+  {
+    date: "2026-12-21",
     version: "CRM v1.0.9",
     area: "CRM contact alignment and payment report client identification",
     platform: "CRM client header and all-active-payments PDF, CSV, and Excel",
