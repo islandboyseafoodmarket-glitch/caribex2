@@ -140,7 +140,7 @@ export async function POST(request: Request) {
         String(row.telefono || "").replace(/\D/g, "") === normalizedPhone,
     );
     if (emailMatch) {
-      return NextResponse.json({ error: "A customer with this email already exists" }, { status: 409 });
+      return NextResponse.json({ code: "CUSTOMER_EMAIL_ALREADY_EXISTS", error: "A customer with this email already exists" }, { status: 409 });
     }
     if (nameMatch) {
       return NextResponse.json({ error: "A customer with this name already exists" }, { status: 409 });

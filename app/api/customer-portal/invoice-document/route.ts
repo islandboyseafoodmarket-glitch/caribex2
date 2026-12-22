@@ -20,10 +20,10 @@ export async function GET(request: Request) {
     if (!url || !key) throw new Error("Server configuration unavailable");
     const supabase = createClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } });
     const { data: auth, error: authError } = await supabase.auth.getUser(token);
-    const email = auth.user?.email?.trim().toLowerCase();
-    if (authError || !email) return NextResponse.json({ error: "Invalid customer session" }, { status: 401 });
+    const userId = auth.user?.id;
+    if (authError || !userId) return NextResponse.json({ error: "Invalid customer session" }, { status: 401 });
     const { data: customer, error: customerError } = await supabase.from("numero_cliente")
-      .select("id, nombre, numero_cliente").eq("email", email).maybeSingle();
+      .select("id, nombre, numero_cliente").eq("auth_user_id", userId).maybeSingle();
     if (customerError) throw customerError;
     if (!customer) return NextResponse.json({ error: "Customer profile not found" }, { status: 404 });
     const { data: invoice, error: invoiceError } = await applyShipmentVisibility(supabase.from("paquetes_registro")

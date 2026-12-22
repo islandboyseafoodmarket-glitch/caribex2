@@ -1,12 +1,10 @@
 "use client";
 
 import React, { useState } from 'react';
-import { supabase } from "../lib/supabaseClient";
-import { applyShipmentVisibility, visibleShipments } from "../lib/shipment-visibility";
 import { useTranslation } from "react-i18next";
 
 type ShipmentResult = {
-  id: number;
+  id: string;
   tracking: string;
   nombre_paqueteria: string | null;
   tipo_paquete: string | null;
@@ -43,22 +41,16 @@ export function SeguimientoSection() {
     setError(null);
 
     try {
-      // 1) Buscar el cliente por número de cuenta y correo
-      const {
-        data: client,
-        error: clientError,
-      } = await supabase
-        .from("numero_cliente")
-        .select("id")
-        .eq("numero_cliente", trimmedClient)
-        .eq("email", trimmedEmail)
-        .maybeSingle();
+      const response = await fetch("/api/public-tracking", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ clientNumber: trimmedClient, email: trimmedEmail }),
+        cache: "no-store",
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error("Tracking lookup failed");
 
-      if (clientError) {
-        throw clientError;
-      }
-
-      if (!client) {
+      if (!result.found) {
         setShipments([]);
         setError(
           isEn
@@ -67,25 +59,7 @@ export function SeguimientoSection() {
         );
         return;
       }
-
-      // 2) Cargar todos los envíos asociados a ese cliente
-      const {
-        data: shipmentsData,
-        error: shipmentsError,
-      } = await applyShipmentVisibility(
-        supabase
-          .from("paquetes_registro")
-          .select(
-            "id, tracking, nombre_paqueteria, tipo_paquete, contenido, registro, estado, hora_fecha"
-          )
-          .eq("numero_cliente_id", client.id),
-      ).order("hora_fecha", { ascending: false });
-
-      if (shipmentsError) {
-        throw shipmentsError;
-      }
-
-      setShipments(visibleShipments(shipmentsData) as ShipmentResult[]);
+      setShipments(Array.isArray(result.shipments) ? result.shipments as ShipmentResult[] : []);
     } catch (err: any) {
       // eslint-disable-next-line no-console
       console.error("Error al buscar envíos", err);

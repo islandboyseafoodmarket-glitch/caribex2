@@ -23,8 +23,8 @@ export async function POST(request: Request) {
 
     const supabase = adminClient();
     const { data: authData, error: authError } = await supabase.auth.getUser(token);
-    const email = authData.user?.email?.trim().toLowerCase();
-    if (authError || !authData.user || !email) return NextResponse.json({ error: "Invalid customer session" }, { status: 401 });
+    const userId = authData.user?.id;
+    if (authError || !userId) return NextResponse.json({ error: "Invalid customer session" }, { status: 401 });
 
     let body: Record<string, unknown>;
     try {
@@ -40,7 +40,7 @@ export async function POST(request: Request) {
     const { data: customer, error: customerError } = await supabase
       .from("numero_cliente")
       .select("id")
-      .eq("email", email)
+      .eq("auth_user_id", userId)
       .maybeSingle();
     if (customerError) throw customerError;
     if (!customer) return NextResponse.json({ error: "Customer profile not found" }, { status: 404 });

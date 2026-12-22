@@ -44,19 +44,30 @@ export default function CustomerPortalLoginPage() {
       setLoading(false);
       return;
     }
-    const { data: customer, error: customerError } = await supabase.from("numero_cliente").select("id").eq("email", normalizedEmail).maybeSingle();
-    if (customerError || !customer) {
+    const accessToken = data.session?.access_token;
+    let sessionResponse: Response | null = null;
+    try {
+      if (accessToken) {
+        sessionResponse = await fetch("/api/customer-portal/session", {
+          headers: { Authorization: `Bearer ${accessToken}` },
+          cache: "no-store",
+        });
+      }
+    } catch {
+      // Keep the same generic customer-link message for network and database failures.
+    }
+    if (!sessionResponse?.ok) {
       await supabase.auth.signOut();
       void sendCustomerLoginTelemetry({
         email: normalizedEmail,
         eventType: "login_failure",
-        reason: customerError ? "database_failure" : "invalid_provider_link",
-      }, { accessToken: data.session?.access_token });
+        reason: sessionResponse?.status === 404 ? "invalid_provider_link" : "database_failure",
+      }, { accessToken });
       setError(t.loginLinkError);
       setLoading(false);
       return;
     }
-    void sendCustomerLoginTelemetry({ email: normalizedEmail, eventType: "login_success" }, { accessToken: data.session?.access_token });
+    void sendCustomerLoginTelemetry({ email: normalizedEmail, eventType: "login_success" }, { accessToken });
     router.push("/portal");
   }
 

@@ -4,7 +4,6 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 
 import { useTranslation } from "react-i18next";
-import { supabase } from "../../lib/supabaseClient";
 import {
   REFERRAL_SOURCE_LABELS,
   REFERRAL_SOURCE_VALUES,
@@ -74,28 +73,6 @@ export default function App() {
       return;
     }
 
-    // 0) Verificar que no exista un cliente con ese email
-    const { data: existingClient, error: existingError } = await supabase
-      .from("numero_cliente")
-      .select("id")
-      .eq("email", formData.email)
-      .maybeSingle();
-
-    if (existingError) {
-      alert(
-        isEn
-          ? "We could not verify your registration details. Please try again later."
-          : "No pudimos verificar tus datos de registro. Inténtalo más tarde."
-      );
-      return;
-    }
-
-    if (existingClient) {
-      setDuplicateEmail(formData.email);
-      setShowDuplicateModal(true);
-      return;
-    }
-
     const accountResponse = await fetch("/api/customer-accounts", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -103,6 +80,11 @@ export default function App() {
     });
     const accountResult = await accountResponse.json();
     if (!accountResponse.ok) {
+      if (accountResult.code === "CUSTOMER_EMAIL_ALREADY_EXISTS") {
+        setDuplicateEmail(formData.email);
+        setShowDuplicateModal(true);
+        return;
+      }
       alert((isEn ? "Error while registering client: " : "Error al registrar cliente: ") + (accountResult.error || "Unknown error"));
       return;
     }

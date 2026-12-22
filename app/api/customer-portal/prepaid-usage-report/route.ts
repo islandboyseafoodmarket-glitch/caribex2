@@ -92,12 +92,12 @@ export async function GET(request: Request) {
 
     const supabase = adminClient();
     const { data: authData, error: authError } = await supabase.auth.getUser(token);
-    if (authError || !authData.user?.email) return NextResponse.json({ error: "Invalid session" }, { status: 401 });
+    if (authError || !authData.user?.id) return NextResponse.json({ error: "Invalid session" }, { status: 401 });
 
     const { data: customer, error: customerError } = await supabase
       .from("numero_cliente")
       .select("id, nombre, email, numero_cliente, puerto, tipo_cuenta, prepaid_allowance_cubic_feet, prepaid_used_cubic_feet, prepaid_rate_per_cubic_foot")
-      .eq("email", authData.user.email.toLowerCase())
+      .eq("auth_user_id", authData.user.id)
       .maybeSingle();
     if (customerError) throw customerError;
     if (!customer) return NextResponse.json({ error: "Customer profile not found" }, { status: 404 });
