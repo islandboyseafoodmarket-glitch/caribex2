@@ -25,11 +25,14 @@ function hasRecentPasswordAuthentication(token: string) {
     const encodedPayload = token.split(".")[1];
     if (!encodedPayload) return false;
     const claims = JSON.parse(Buffer.from(encodedPayload, "base64url").toString("utf8"));
-    const authTime = Number(claims.auth_time);
-    const ageSeconds = Date.now() / 1000 - authTime;
-    const includesPasswordFactor = Array.isArray(claims.amr)
-      && claims.amr.some((factor: { method?: unknown }) => factor?.method === "password");
-    return includesPasswordFactor && Number.isFinite(authTime) && ageSeconds >= -60 && ageSeconds <= 600;
+    // Supabase records authentication time on each AMR factor, not auth_time.
+    // A newly issued/refreshed JWT alone must not extend an old password check.
+    return Array.isArray(claims.amr) && claims.amr.some((factor: { method?: unknown; timestamp?: unknown } | null) => {
+      if (factor?.method !== "password" || typeof factor.timestamp !== "number"
+        || !Number.isFinite(factor.timestamp) || factor.timestamp <= 0) return false;
+      const ageSeconds = Date.now() / 1000 - factor.timestamp;
+      return ageSeconds >= -60 && ageSeconds <= 600;
+    });
   } catch {
     return false;
   }

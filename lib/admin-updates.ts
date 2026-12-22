@@ -10,6 +10,22 @@ export type AdminUpdate = {
 export const RECENT_ADMIN_UPDATES: AdminUpdate[] = [
   {
     date: "2026-12-22",
+    version: "Ferry v1.0.12 · Updates v1.0.7",
+    area: "Booking-number password confirmation loop",
+    platform: "Admin and authorized Staff ferry booking edits",
+    summary: "Fixed the manifest booking server's recent-password check to use the timestamp on Supabase's password authentication-method factor instead of the absent auth_time claim. Freshly password-confirmed tokens are accepted repeatedly within the existing ten-minute window; refreshing or issuing a token alone cannot extend an old password confirmation. Missing, malformed, nonnumeric, stale, or excessively future factor timestamps still fail closed. The authenticated-user lookup, Admin access, explicit Staff ferry_manifests permission, public ferry submission behavior, booking updates, notification paths, and audit behavior remain unchanged. Sixteen mocked helper and real-PATCH authorization regressions passed, including repeated fresh confirmation, expired confirmation, invalid authentication, and denied Staff permissions. TypeScript and diff checks passed. Tests used read sentinels and performed no database writes, live password verification, email sends, deployment checks, or manifest creation. This records committed source only, not a verified deployment or physical-device test. Earlier automatic manifest creation and its location mismatch are not changed by this fix.",
+    reference: "this commit: Fix ferry booking password confirmation timestamp",
+  },
+  {
+    date: "2026-12-22",
+    version: "Customer Portal · Invoices v1.0.10 · Updates v1.0.7",
+    area: "Shared customer invoice template and capitalized port names",
+    platform: "Customer Portal and invoice email rendering",
+    summary: "Customer Portal invoice dialogs now use the same shared HTML template as invoice emails, inside an isolated scrollable document. A new read-only authenticated endpoint resolves the signed-in customer's stored invoice rows, groups only matching invoice numbers for that customer, preserves saved zero amounts, excludes PURGED records, and uses latest consolidation links for child labels and box measurements. Portal presentation does not recalculate billing, send emails, or load email-open pixels; existing explicit portal view tracking remains separate. Port names throughout account details, ferry bookings, and the shipment-history print report use canonical display formatting, including Roatán, La Ceiba, and Puerto Cortés, without changing stored values or routing logic. Sixteen mocked customer-invoice authorization/data regressions, fifteen exact original-email HTML parity fixtures, eight port formatting cases, Chromium portal checks at 1000px/768px/390px, thirty-seven retained consolidation regressions, seven repository tests, and TypeScript checks passed. This records committed source only, not a verified deployment or physical-device test. No live database changes, email sends, manifest changes, or Android build were performed.",
+    reference: "this commit: Share customer invoice template and capitalize portal port names",
+  },
+  {
+    date: "2026-12-22",
     version: "Shipments v1.0.14 · Client 360 v1.0.10 · Invoices v1.0.9 · Containers v1.0.9 · Updates v1.0.6",
     area: "Configurable consolidation fees and child invoice details",
     platform: "Admin, authorized Staff, and scanner server workflows",

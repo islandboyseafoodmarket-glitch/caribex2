@@ -2,11 +2,11 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { Archive, Box, CheckCircle2, ChevronRight, CircleHelp, Download, FileText, KeyRound, LogOut, MapPin, PackageCheck, Search, Ship, UserRound, Warehouse } from "lucide-react";
 import { supabase } from "../../lib/supabaseClient";
-import { FERRY_PORT_LABELS, type FerryPort } from "../../lib/shipping-rules";
+import { formatPortName } from "../../lib/port-format";
 import { PORTAL_COPY, readPortalLanguage, savePortalLanguage, type PortalLanguage } from "./portal-copy";
 
 type PortalShipment = {
@@ -126,6 +126,10 @@ export default function CustomerPortalPage() {
   const [lookupResult, setLookupResult] = useState<LookupResult | null>(null);
   const [selectedReceipt, setSelectedReceipt] = useState<PortalInvoice | null>(null);
   const [selectedPortalInvoice, setSelectedPortalInvoice] = useState<PortalInvoice | null>(null);
+  const invoiceRequest = useRef(0);
+  const [invoiceDocument, setInvoiceDocument] = useState<string | null>(null);
+  const [invoiceDocumentLoading, setInvoiceDocumentLoading] = useState(false);
+  const [invoiceDocumentError, setInvoiceDocumentError] = useState<string | null>(null);
   const [invoiceViewLoading, setInvoiceViewLoading] = useState(false);
   const [invoiceViewNotice, setInvoiceViewNotice] = useState<string | null>(null);
   const [receiptDownloadId, setReceiptDownloadId] = useState<string | null>(null);
@@ -259,13 +263,36 @@ export default function CustomerPortalPage() {
   };
 
   const openCustomerInvoice = async (invoice: PortalInvoice) => {
+    const requestId = ++invoiceRequest.current;
     setSelectedPortalInvoice(invoice);
+    setInvoiceDocument(null);
+    setInvoiceDocumentError(null);
+    setInvoiceDocumentLoading(true);
     setInvoiceViewLoading(true);
     setInvoiceViewNotice(null);
+    let tokenStarted = false;
     try {
       const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
       const token = sessionData.session?.access_token;
       if (sessionError || !token) throw new Error("Your customer portal session has expired. Sign in again.");
+      tokenStarted = true;
+      // Presentation is read-only; view tracking remains a separate existing action.
+      void (async () => {
+        try {
+          const documentResponse = await fetch(`/api/customer-portal/invoice-document?invoice_id=${encodeURIComponent(invoice.id)}`, {
+            headers: { Authorization: `Bearer ${token}` }, cache: "no-store",
+          });
+          const documentPayload = await documentResponse.json();
+          if (!documentResponse.ok || typeof documentPayload.html !== "string") throw new Error("Invoice document unavailable");
+          if (requestId === invoiceRequest.current) setInvoiceDocument(documentPayload.html);
+        } catch {
+          if (requestId === invoiceRequest.current) setInvoiceDocumentError(language === "es"
+            ? "No se pudo cargar la factura. Cierra y vuelve a abrirla para intentar de nuevo."
+            : "The invoice could not be loaded. Close and reopen it to try again.");
+        } finally {
+          if (requestId === invoiceRequest.current) setInvoiceDocumentLoading(false);
+        }
+      })();
       const response = await fetch("/api/customer-portal/invoice-view", {
         method: "POST",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
@@ -274,15 +301,21 @@ export default function CustomerPortalPage() {
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.error || "The invoice view could not be recorded.");
+      if (requestId !== invoiceRequest.current) return;
       setInvoiceViewNotice(payload.tracking_enabled
         ? (language === "es" ? "Esta factura se abrió desde su portal de cliente." : "This invoice was opened from your customer portal.")
         : (language === "es" ? "La factura está abierta; el registro de visualización no está disponible todavía." : "The invoice is open; view tracking is not available yet."));
     } catch (cause) {
+      if (requestId !== invoiceRequest.current) return;
+      if (!tokenStarted) setInvoiceDocumentError(language === "es" ? "Confirma tu sesión y vuelve a abrir la factura si no aparece." : "Check your session and reopen the invoice if it does not appear.");
       setInvoiceViewNotice(cause instanceof Error
         ? (language === "es" ? `La factura está abierta, pero no se pudo confirmar la visualización: ${cause.message}` : `The invoice is open, but its view could not be confirmed: ${cause.message}`)
         : (language === "es" ? "La factura está abierta, pero no se pudo confirmar la visualización." : "The invoice is open, but its view could not be confirmed."));
     } finally {
-      setInvoiceViewLoading(false);
+      if (requestId === invoiceRequest.current) {
+        setInvoiceViewLoading(false);
+        if (!tokenStarted) setInvoiceDocumentLoading(false);
+      }
     }
   };
 
@@ -646,10 +679,10 @@ export default function CustomerPortalPage() {
                   </aside></div> : <section className="portal-card"><p className="portal-empty">{t.noReceipts}</p></section>}
               </section>}
               {activeSection === "account" && <section className="portal-account-grid">
-                <section className="portal-card" id="portal-contact-details"><h2><UserRound size={19} />{t.yourAccountTitle}</h2><dl className="portal-account-details"><div><dt>{t.accountNumber}</dt><dd>#{data.client.numero_cliente}</dd></div><div><dt>{t.accountName}</dt><dd>{data.client.nombre}</dd></div><div><dt>{t.email}</dt><dd>{data.client.email}</dd></div><div><dt>{t.phone}</dt><dd>{data.client.telefono || t.noAccountData}</dd></div><div><dt>{t.port}</dt><dd>{data.client.puerto || t.noAccountData}</dd></div></dl></section>
+                <section className="portal-card" id="portal-contact-details"><h2><UserRound size={19} />{t.yourAccountTitle}</h2><dl className="portal-account-details"><div><dt>{t.accountNumber}</dt><dd>#{data.client.numero_cliente}</dd></div><div><dt>{t.accountName}</dt><dd>{data.client.nombre}</dd></div><div><dt>{t.email}</dt><dd>{data.client.email}</dd></div><div><dt>{t.phone}</dt><dd>{data.client.telefono || t.noAccountData}</dd></div><div><dt>{t.port}</dt><dd>{formatPortName(data.client.puerto, t.noAccountData)}</dd></div></dl></section>
                 <section className="portal-card portal-security"><h2><KeyRound size={19} />{t.changePassword}</h2><p>{t.changePasswordHelp}</p><div className="portal-password-row"><input type="password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} placeholder={t.newPassword} autoComplete="new-password" /><button type="button" className="portal-button" disabled={changing} onClick={() => void changePassword()}>{changing ? t.saving : t.updatePassword}</button></div>{message && <small className="portal-success">{message}</small>}{error && <small className="portal-error">{error}</small>}</section>
               </section>}
-              {activeSection === "ferry" && !isRoatan && <section className="portal-card portal-page-card"><h2><Ship size={19} />{t.ferryTitle}</h2>{data.ferry.length ? <div className="portal-list">{data.ferry.map((item) => <div className="portal-row" key={item.id}><div className="portal-row-main"><strong>{item.numero_reserva || t.pending}</strong><span>{FERRY_PORT_LABELS[item.puerto as FerryPort] || item.puerto} · {t.receiver}: {item.nombre_receptor || t.notAssigned}</span><small>{item.enviado_en ? dateLabel(item.enviado_en, true) : "—"}</small></div></div>)}</div> : <p className="portal-empty">{t.noFerry}</p>}</section>}
+              {activeSection === "ferry" && !isRoatan && <section className="portal-card portal-page-card"><h2><Ship size={19} />{t.ferryTitle}</h2>{data.ferry.length ? <div className="portal-list">{data.ferry.map((item) => <div className="portal-row" key={item.id}><div className="portal-row-main"><strong>{item.numero_reserva || t.pending}</strong><span>{formatPortName(item.puerto, t.noAccountData)} · {t.receiver}: {item.nombre_receptor || t.notAssigned}</span><small>{item.enviado_en ? dateLabel(item.enviado_en, true) : "—"}</small></div></div>)}</div> : <p className="portal-empty">{t.noFerry}</p>}</section>}
             </>}
           </section>
         </div>
@@ -657,14 +690,25 @@ export default function CustomerPortalPage() {
 
       <section className="portal-print-report" data-print-active={printMode === "shipment-report"} aria-label={t.shipmentReportTitle}>
         <div className="portal-print-brand"><Image src="/imagenes/logo-pages.png" alt={t.brand} width={220} height={94} /><div><strong>{t.shipmentReportTitle}</strong><span>{t.generatedAt}: {dateLabel(new Date().toISOString())}</span></div></div>
-        <div className="portal-print-account"><h1>{data.client.nombre}</h1><p>{t.accountNumber} #{data.client.numero_cliente} · {data.client.email}</p>{data.client.puerto && <p>{t.destination}: {data.client.puerto}</p>}</div>
+        <div className="portal-print-account"><h1>{data.client.nombre}</h1><p>{t.accountNumber} #{data.client.numero_cliente} · {data.client.email}</p>{data.client.puerto && <p>{t.destination}: {formatPortName(data.client.puerto)}</p>}</div>
         {isDeveloper && <section className="portal-print-allowance"><h2>{t.prepaidTitle}</h2><div><span>{t.allowance}</span><strong>{allowance.toFixed(2)} ft³</strong><span>{t.used}</span><strong>{usedAllowance.toFixed(2)} ft³</strong><span>{t.remaining}</span><strong>{remainingAllowance.toFixed(2)} ft³</strong></div></section>}
         <h2>{t.history}</h2>
         {data.packages.length ? <table className="portal-print-table"><thead><tr><th>{t.trackingNumber}</th><th>{t.carrierPending}</th><th>{t.shipment}</th><th>{t.status}</th><th>{t.received}</th></tr></thead><tbody>{data.packages.map((item) => <tr key={item.id}><td>{item.tracking || "—"}</td><td>{item.nombre_paqueteria || t.carrierPending}</td><td>{item.tipo_paquete || item.contenido || t.shipment}</td><td>{packageStatusLabel(item.estado)}</td><td>{dateLabel(item.hora_fecha, true)}</td></tr>)}</tbody></table> : <p>{t.noShipments}</p>}
         <p className="portal-print-footnote">{t.reportFootnote}</p>
       </section>
 
-      {selectedPortalInvoice && <div className="portal-invoice-detail-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedPortalInvoice(null); }}><section className="portal-card portal-invoice-detail" role="dialog" aria-modal="true" aria-label={language === "es" ? "Detalles de factura" : "Invoice details"}><header><div><p>{language === "es" ? "FACTURA" : "INVOICE"}</p><h2>{selectedPortalInvoice.invoice_number || selectedPortalInvoice.tracking || t.invoiceNumber}</h2></div><button type="button" className="portal-secondary-button" onClick={() => setSelectedPortalInvoice(null)} aria-label={language === "es" ? "Cerrar" : "Close"}>×</button></header>{invoiceViewLoading ? <p className="portal-invoice-view-status" role="status">{language === "es" ? "Abriendo factura…" : "Opening invoice…"}</p> : invoiceViewNotice && <p className="portal-invoice-view-status" role="status">{invoiceViewNotice}</p>}<dl><div><dt>{t.accountName}</dt><dd>{data?.client.nombre || "—"}</dd></div><div><dt>{language === "es" ? "Número de cuenta" : "Account number"}</dt><dd>#{data?.client.numero_cliente ?? "—"}</dd></div><div><dt>{t.trackingNumber}</dt><dd>{selectedPortalInvoice.tracking || "—"}</dd></div><div><dt>{language === "es" ? "Transportista" : "Carrier"}</dt><dd>{selectedPortalInvoice.nombre_paqueteria || t.carrierPending}</dd></div><div><dt>{language === "es" ? "Tipo de paquete" : "Package type"}</dt><dd>{selectedPortalInvoice.tipo_paquete || selectedPortalInvoice.contenido || t.shipment}</dd></div><div><dt>{t.invoiceStatus}</dt><dd>{invoiceStatusLabel(selectedPortalInvoice)}</dd></div><div><dt>{language === "es" ? "Subtotal" : "Subtotal"}</dt><dd>{formatMoney(selectedPortalInvoice.billing_subtotal)}</dd></div><div><dt>{t.tax}</dt><dd>{formatMoney(selectedPortalInvoice.billing_tax)}</dd></div><div className="is-total"><dt>{language === "es" ? "Total" : "Total due"}</dt><dd>{formatMoney(selectedPortalInvoice.billing_total)}</dd></div>{selectedPortalInvoice.payment_method && <div><dt>{t.paymentMethod}</dt><dd>{selectedPortalInvoice.payment_method}</dd></div>}{selectedPortalInvoice.payment_date && <div><dt>{t.paymentDate}</dt><dd>{dateLabel(selectedPortalInvoice.payment_date, true)}</dd></div>}</dl><button type="button" className="portal-button" onClick={() => setSelectedPortalInvoice(null)}>{language === "es" ? "Cerrar factura" : "Close invoice"}</button></section></div>}
+      {selectedPortalInvoice && <div className="portal-invoice-detail-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) { invoiceRequest.current++; setSelectedPortalInvoice(null); } }}>
+        <section className="portal-card portal-invoice-detail" role="dialog" aria-modal="true" aria-label={language === "es" ? "Detalles de factura" : "Invoice details"}>
+          <header><div><p>{language === "es" ? "FACTURA" : "INVOICE"}</p><h2>{selectedPortalInvoice.invoice_number || selectedPortalInvoice.tracking || t.invoiceNumber}</h2></div>
+            <button type="button" className="portal-secondary-button" onClick={() => { invoiceRequest.current++; setSelectedPortalInvoice(null); }} aria-label={language === "es" ? "Cerrar" : "Close"}>×</button></header>
+          <p className="portal-invoice-view-status">{t.invoiceStatus}: {invoiceStatusLabel(selectedPortalInvoice)}{selectedPortalInvoice.payment_method ? ` · ${t.paymentMethod}: ${selectedPortalInvoice.payment_method}` : ""}{selectedPortalInvoice.payment_date ? ` · ${t.paymentDate}: ${dateLabel(selectedPortalInvoice.payment_date, true)}` : ""}</p>
+          {invoiceDocumentLoading && <p className="portal-invoice-view-status" role="status">{language === "es" ? "Cargando factura…" : "Loading invoice…"}</p>}
+          {invoiceDocumentError && <p className="portal-error" role="alert">{invoiceDocumentError}</p>}
+          {invoiceDocument && <iframe className="portal-invoice-document" title={language === "es" ? "Factura de Caribex" : "Caribex invoice"} sandbox="" referrerPolicy="no-referrer" srcDoc={invoiceDocument} />}
+          {invoiceViewLoading ? <p className="portal-invoice-view-status" role="status">{language === "es" ? "Abriendo factura…" : "Opening invoice…"}</p> : invoiceViewNotice && <p className="portal-invoice-view-status" role="status">{invoiceViewNotice}</p>}
+          <button type="button" className="portal-button" onClick={() => { invoiceRequest.current++; setSelectedPortalInvoice(null); }}>{language === "es" ? "Cerrar factura" : "Close invoice"}</button>
+        </section>
+      </div>}
     </main>
   );
 }
