@@ -3933,7 +3933,7 @@ main {
 .caribex-crm-profile p { display: flex; align-items: center; gap: .3rem; margin: .25rem 0 0; color: #64748b; font-size: .78rem; }
 .caribex-crm-profile p.caribex-crm-profile-contact { min-width: 0; }
 .caribex-crm-profile-contact > svg { flex: 0 0 14px; }
-.caribex-crm-profile-contact > span { display: block; min-width: 0; white-space: nowrap; overflow-x: auto; }
+.caribex-crm-profile-contact > span { display: block; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .caribex-crm-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin-left: auto; }
 .caribex-crm-actions a { text-decoration: none; }
 .caribex-crm-metrics { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: .6rem; margin-bottom: 1rem; }
