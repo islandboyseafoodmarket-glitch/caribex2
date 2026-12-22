@@ -10,6 +10,14 @@ export type AdminUpdate = {
 export const RECENT_ADMIN_UPDATES: AdminUpdate[] = [
   {
     date: "2026-12-22",
+    version: "Shipments v1.0.14 · Client 360 v1.0.10 · Invoices v1.0.9 · Containers v1.0.9 · Updates v1.0.6",
+    area: "Configurable consolidation fees and child invoice details",
+    platform: "Admin, authorized Staff, and scanner server workflows",
+    summary: "New consolidation calculations consume the saved consolidation fee per package setting rather than a fixed $2.50. Actual parent-linked packages use that fee once instead of the ordinary package minimum; unrelated charges and discounts remain intact. Normal-package measurement pricing and its $15 minimum remain unchanged. Scanner and legacy Staff consolidation writes and existing recalculation paths retain the parent relationship and configured pricing. Invoice and container displays no longer add included consolidation charges again. Active, non-PURGED child packages appear as Consolidated package with their tracking in invoice details, previews, printing, and grouped emails; obsolete parent links and duplicate historical check-ins are excluded from the new child loader. Valid zero fees are retained, with the established default used only for missing or invalid settings. Thirty-seven mocked calculation/API/display regressions, five configured catalog checks, six Chromium invoice checks, seven retained repository tests, and TypeScript checks passed during development. This entry records committed source only, not a verified deployment or physical-device-tested release. No live database reads/writes, migration, historical invoice rewrite, shipment-history fix, or Android build was performed. Permissions, auditing, paid-invoice safeguards, approved layouts, and Customer TV audio remain intact.",
+    reference: "this commit: Fix configurable consolidation fees and child invoice details",
+  },
+  {
+    date: "2026-12-22",
     version: "Labels v1.0.16 · Shipments v1.0.13 · Client 360 v1.0.9 · Invoices v1.0.8 · Ferry v1.0.11 · Containers v1.0.8 · Updates v1.0.5",
     area: "Approved label, ferry, invoice, and container layouts",
     platform: "Admin and authorized Staff web",

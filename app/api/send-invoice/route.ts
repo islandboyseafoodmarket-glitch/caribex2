@@ -5,6 +5,8 @@ import { calculateWorkflowBilling } from "@/lib/workflow-billing";
 import { parseInvoiceChargeLine } from "@/lib/invoice-pricing";
 import { formatCustomerName } from "@/lib/customer-format";
 import { applyShipmentVisibility } from "@/lib/shipment-visibility";
+import { getInvoicePricingSettings } from "@/lib/invoice-settings-server";
+import { invoiceShipmentTypeLabel } from "@/lib/invoice-consolidation";
 
 const RESEND_API_KEY = process.env.RESEND_API_KEY;
 const escapeHtml = (value: string) => value.replace(/[&<>'"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[character] || character));
@@ -127,6 +129,7 @@ export async function POST(request: Request) {
       );
     }
 
+    const pricing = await getInvoicePricingSettings(authClient);
     type InvoiceItem = { id?: string; tracking: string; typeLabel: string; contents?: string | null; dimensions?: string | null; isManualInvoice?: boolean; subtotal: number; tax: number; total: number };
     let invoiceItems: InvoiceItem[] = [{
       tracking,
@@ -182,12 +185,17 @@ export async function POST(request: Request) {
       // allow the internal notas/staff-notes field to be rendered here.
       invoiceItems[0] = {
         ...invoiceItems[0],
+        id: currentShipment.id,
+        typeLabel: invoiceShipmentTypeLabel(currentShipment.tipo_paquete, currentCheckin?.parent_box_id),
         contents: currentShipment.contenido || null,
+        subtotal: Number(currentShipment.billing_subtotal ?? invoiceItems[0].subtotal),
+        tax: Number(currentShipment.billing_tax ?? invoiceItems[0].tax),
+        total: Number(currentShipment.billing_total ?? invoiceItems[0].total),
         dimensions: formatBoxMeasurements(currentShipment.tipo_paquete, currentCheckin),
         isManualInvoice: /manual\s+invoice/i.test(String(currentShipment.nombre_paqueteria || "")),
       };
       if (!Number.isFinite(currentStoredTotal) || currentStoredTotal <= 0) {
-        const currentBilling = calculateWorkflowBilling({ ...currentShipment, ...currentCheckin });
+        const currentBilling = calculateWorkflowBilling({ ...currentShipment, ...currentCheckin, pricing });
         if (currentBilling) {
           invoiceItems[0] = {
             ...invoiceItems[0],
@@ -256,7 +264,7 @@ export async function POST(request: Request) {
             }
             const { data: checkins } = await authClient
               .from("paquetes_checkin")
-              .select("paquete_id, alto, ancho, largo, cargos_adicionales, creado_en")
+              .select("paquete_id, parent_box_id, alto, ancho, largo, cargos_adicionales, creado_en")
               .in("paquete_id", groupedShipmentIds)
               .order("creado_en", { ascending: false })
               .limit(5000);
@@ -264,13 +272,17 @@ export async function POST(request: Request) {
             for (const checkin of checkins || []) {
               if (!latestCheckin.has(checkin.paquete_id)) latestCheckin.set(checkin.paquete_id, checkin);
             }
+            const activeRows = rows.filter((row) => directIds.includes(row.id)
+              || directIds.includes(String(latestCheckin.get(row.id)?.parent_box_id || "")));
+            groupedShipmentIds = activeRows.map((row) => row.id);
+            parentBoxIds = new Set(activeRows.map((row) => latestCheckin.get(row.id)?.parent_box_id).filter(Boolean).map(String));
             const billingUpdates: Promise<unknown>[] = [];
-            invoiceItems = rows.map((row) => {
+            invoiceItems = activeRows.map((row) => {
               const isCurrent = row.id === currentShipment.id;
               const checkin = latestCheckin.get(row.id) || null;
               const storedTotal = Number(row.billing_total);
               const calculated = (!Number.isFinite(storedTotal) || storedTotal <= 0)
-                ? calculateWorkflowBilling({ ...row, ...checkin })
+                ? calculateWorkflowBilling({ ...row, ...checkin, pricing })
                 : null;
               if (calculated) {
                 billingUpdates.push(
@@ -284,7 +296,7 @@ export async function POST(request: Request) {
               return {
                 id: row.id,
                 tracking: row.tracking,
-                typeLabel: childIds.includes(row.id) ? `Consolidated ${row.tipo_paquete || "Package"}` : row.tipo_paquete || "Shipment",
+                typeLabel: invoiceShipmentTypeLabel(row.tipo_paquete, checkin?.parent_box_id),
                 contents: row.contenido || null,
                 dimensions: formatBoxMeasurements(row.tipo_paquete, checkin),
                 isManualInvoice: /manual\s+invoice/i.test(String(row.nombre_paqueteria || "")),
@@ -345,9 +357,14 @@ export async function POST(request: Request) {
       ? persistedExtraCharges
       : Array.isArray(extraCharges) ? extraCharges : []
     ).filter((value): value is string => typeof value === "string" && value.trim().length > 0);
-    const displayExtraCharges = getDisplayExtraCharges(extrasList);
+    // Grouped item subtotals already contain their extra charges. For a single
+    // consolidated child, the consolidation fee is its item price, not another line.
+    const isConsolidatedPackage = invoiceItems.length === 1 && invoiceItems[0].typeLabel.toLowerCase() === "consolidated package";
+    const displayExtraCharges = invoiceItems.length === 1
+      ? getDisplayExtraCharges(extrasList).filter((charge) => !isConsolidatedPackage || (charge.description.toLowerCase() !== "consolidation fee" && !charge.isHandling))
+      : [];
 
-    const hasHandling = extrasList.some((label) => {
+    const hasHandling = !isConsolidatedPackage && extrasList.some((label) => {
       const parsed = parseInvoiceChargeLine(label);
       return parsed.description === "Handling fees" && parsed.amount === 0;
     });
@@ -363,13 +380,13 @@ export async function POST(request: Request) {
     if (invoiceItems.length === 1 && invoiceSubtotal > 0) {
       if (hasHandling) {
         const rawBase = (invoiceSubtotal - sumFixedExtras) / 1.15;
-        if (!Number.isNaN(rawBase) && rawBase > 0) {
+        if (Number.isFinite(rawBase) && rawBase >= 0) {
           baseAmount = rawBase;
           handlingAmount = baseAmount * 0.15;
         }
       } else {
         const rawBase = invoiceSubtotal - sumFixedExtras;
-        if (!Number.isNaN(rawBase) && rawBase > 0) {
+        if (Number.isFinite(rawBase) && rawBase >= 0) {
           baseAmount = rawBase;
         }
       }
@@ -478,8 +495,8 @@ export async function POST(request: Request) {
                       ? `<tr style="border-bottom:1px solid #e5e7eb;"><td style="padding:8px 0;"><div>Manual invoice</div><div style="font-size:11px; color:#6b7280;">Tracking: ${escapeHtml(item.tracking)}</div></td><td align="right"></td><td align="right"></td></tr>`
                       : `<tr style="border-bottom:1px solid #e5e7eb;">
                       <td style="padding:8px 0;"><div>${escapeHtml(item.typeLabel)}${item.dimensions ? ` — ${escapeHtml(item.dimensions)}` : ""}</div>${item.contents && item.contents.trim().length > 0 ? `<div style="font-size:12px; color:#6b7280; font-style:italic;">${escapeHtml(item.contents)}</div>` : ""}<div style="font-size:11px; color:#6b7280;">Tracking: ${escapeHtml(item.tracking)}</div></td>
-                      <td align="right">$${item.subtotal.toFixed(2)}</td>
-                      <td align="right">$${item.subtotal.toFixed(2)}</td>
+                      <td align="right">$${(invoiceItems.length === 1 ? baseAmount : item.subtotal).toFixed(2)}</td>
+                      <td align="right">$${(invoiceItems.length === 1 ? baseAmount : item.subtotal).toFixed(2)}</td>
                     </tr>`).join("")}
                     ${displayExtraCharges
                       .map((charge) => {

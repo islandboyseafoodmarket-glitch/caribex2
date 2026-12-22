@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { BILLABLE_INVOICE_ITEMS, INVOICE_DISCOUNTS, HANDLING_FEE_RATE, formatCatalogCharge, formatInvoiceDiscountLine, parseInvoiceChargeLine, parseInvoiceDiscountLine, roundMoney, type InvoiceDiscountCode } from "@/lib/invoice-pricing";
-import { calculateWorkflowBilling } from "@/lib/workflow-billing";
+import { BILLABLE_INVOICE_ITEMS, INVOICE_DISCOUNTS, formatCatalogCharge, formatInvoiceDiscountLine, parseInvoiceChargeLine, parseInvoiceDiscountLine, roundMoney, type InvoiceDiscountCode } from "@/lib/invoice-pricing";
+import { calculateWorkflowBilling, formatConsolidationFeeCharge } from "@/lib/workflow-billing";
 import { getInvoicePricingSettings } from "@/lib/invoice-settings-server";
 import { FERRY_PORT, normalizeFerryPort } from "@/lib/shipping-rules";
 
@@ -47,21 +47,23 @@ export async function POST(request: Request) {
   try {
     const supabase = adminClient();
     const staff = await actor(request, supabase);
-    const pricing = await getInvoicePricingSettings(supabase);
-
     const body = await request.json();
     const shipmentId = String(body?.shipment_id || "").trim();
     const itemId = String(body?.item_id || "").trim();
     const quantity = Number(body?.quantity);
-    const item = BILLABLE_INVOICE_ITEMS.find((candidate) => candidate.id === itemId);
-    if (!shipmentId || !item) return NextResponse.json({ error: "A shipment and valid catalog item are required" }, { status: 400 });
+    const catalogItem = BILLABLE_INVOICE_ITEMS.find((candidate) => candidate.id === itemId);
+    if (!shipmentId || !catalogItem) return NextResponse.json({ error: "A shipment and valid catalog item are required" }, { status: 400 });
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100) {
       return NextResponse.json({ error: "Quantity must be a whole number from 1 to 100" }, { status: 400 });
     }
+    const pricing = await getInvoicePricingSettings(supabase);
+    const item = catalogItem.id === "consolidation"
+      ? { ...catalogItem, unitPrice: pricing.consolidationFee }
+      : catalogItem;
 
     const { data: shipment, error: shipmentError } = await supabase
       .from("paquetes_registro")
-      .select("id, tracking, tipo_paquete, numero_cliente_id, billing_subtotal, billing_tax, billing_total, invoice_status")
+      .select("id, tracking, tipo_paquete, numero_cliente_id, numero_cliente:numero_cliente_id (tipo_cuenta, prepaid_rate_per_cubic_foot), billing_subtotal, billing_tax, billing_total, invoice_status")
       .eq("id", shipmentId)
       .maybeSingle();
     if (shipmentError) throw shipmentError;
@@ -72,16 +74,27 @@ export async function POST(request: Request) {
 
     const { data: checkin, error: checkinError } = await supabase
       .from("paquetes_checkin")
-      .select("id, alto, ancho, largo, cargos_adicionales")
+      .select("id, alto, ancho, largo, cargos_adicionales, parent_box_id")
       .eq("paquete_id", shipment.id)
       .order("creado_en", { ascending: false })
       .limit(1)
       .maybeSingle();
     if (checkinError) throw checkinError;
+    if (item.id === "consolidation" && checkin?.parent_box_id && String(shipment.tipo_paquete || "").trim().toUpperCase() === "PACKAGE") {
+      return NextResponse.json({ error: "This consolidated package's fee is already included. Additional consolidations must be added to the parent BOX invoice." }, { status: 409 });
+    }
 
     let subtotal = Number(shipment.billing_subtotal);
     if (!Number.isFinite(subtotal) || subtotal < 0) {
-      const calculated = calculateWorkflowBilling({ ...shipment, ...checkin });
+      const customer = Array.isArray(shipment.numero_cliente) ? shipment.numero_cliente[0] : shipment.numero_cliente;
+      const calculated = calculateWorkflowBilling({
+        ...shipment,
+        ...checkin,
+        tipo_cuenta: customer?.tipo_cuenta,
+        prepaid_rate_per_cubic_foot: customer?.prepaid_rate_per_cubic_foot,
+        parent_box_id: checkin?.parent_box_id || null,
+        pricing,
+      });
       if (!calculated) return NextResponse.json({ error: "Calculate the shipment invoice before adding catalog items" }, { status: 409 });
       subtotal = calculated.subtotal;
     }
@@ -91,7 +104,9 @@ export async function POST(request: Request) {
     const taxEnabled = shipment.billing_tax == null ? true : Number(shipment.billing_tax) > 0;
     const tax = taxEnabled ? roundMoney(nextSubtotal * pricing.handlingFeeRate) : 0;
     const total = roundMoney(nextSubtotal + tax);
-    const chargeLabel = formatCatalogCharge(item, quantity);
+    const chargeLabel = item.id === "consolidation"
+      ? formatConsolidationFeeCharge(roundMoney(item.unitPrice * quantity))
+      : formatCatalogCharge(item, quantity);
     const priorCharges = String(checkin?.cargos_adicionales || "").split(",").map((value) => value.trim()).filter(Boolean);
     const nextCharges = [...priorCharges, chargeLabel].join(", ");
 
@@ -154,7 +169,7 @@ async function updateInvoiceDiscount(
 
   const { data: shipment, error: shipmentError } = await supabase
     .from("paquetes_registro")
-    .select("id, tracking, tipo_paquete, billing_subtotal, billing_tax, invoice_status, numero_cliente:numero_cliente_id (puerto)")
+    .select("id, tracking, tipo_paquete, billing_subtotal, billing_tax, invoice_status, numero_cliente:numero_cliente_id (puerto, tipo_cuenta, prepaid_rate_per_cubic_foot)")
     .eq("id", shipmentId)
     .maybeSingle();
   if (shipmentError) throw shipmentError;
@@ -173,7 +188,7 @@ async function updateInvoiceDiscount(
 
   const { data: checkin, error: checkinError } = await supabase
     .from("paquetes_checkin")
-    .select("id, alto, ancho, largo, cargos_adicionales")
+    .select("id, alto, ancho, largo, cargos_adicionales, parent_box_id")
     .eq("paquete_id", shipment.id)
     .order("creado_en", { ascending: false })
     .limit(1)
@@ -186,12 +201,21 @@ async function updateInvoiceDiscount(
   const parsedPrior = priorCharges.map((label) => ({ label, parsed: parseInvoiceChargeLine(label), discount: parseInvoiceDiscountLine(label) }));
   const isLegacyDiscount = (entry: typeof parsedPrior[number]) => entry.parsed.description === "Discount" && entry.parsed.amount < 0;
   const removableEntries = parsedPrior.filter((entry) => entry.discount || isLegacyDiscount(entry));
+  const billingCustomer = shipment.numero_cliente as
+    | { tipo_cuenta?: unknown; prepaid_rate_per_cubic_foot?: unknown }
+    | Array<{ tipo_cuenta?: unknown; prepaid_rate_per_cubic_foot?: unknown }>
+    | null;
+  const billingCustomerRow = Array.isArray(billingCustomer) ? billingCustomer[0] : billingCustomer;
   const workflow = calculateWorkflowBilling({
     tipo_paquete: shipment.tipo_paquete,
     alto: checkin.alto,
     ancho: checkin.ancho,
     largo: checkin.largo,
     cargos_adicionales: priorCharges.filter((_, index) => !removableEntries.some((entry) => entry.label === priorCharges[index])).join(", "),
+    tipo_cuenta: billingCustomerRow?.tipo_cuenta,
+    prepaid_rate_per_cubic_foot: billingCustomerRow?.prepaid_rate_per_cubic_foot,
+    parent_box_id: checkin.parent_box_id || null,
+    pricing,
   });
 
   const storedSubtotal = shipment.billing_subtotal == null ? Number.NaN : Number(shipment.billing_subtotal);

@@ -24,11 +24,19 @@ export async function getInvoicePricingSettings(supabase: SupabaseClient): Promi
     .eq("id", true)
     .maybeSingle();
   if (!data) return FALLBACK_INVOICE_PRICING_SETTINGS;
+  const rawConsolidationFee = data.consolidation_fee;
+  const parsedConsolidationFee = rawConsolidationFee === null || rawConsolidationFee === undefined
+    ? Number.NaN
+    : typeof rawConsolidationFee === "string"
+    ? rawConsolidationFee.trim() === "" ? Number.NaN : Number(rawConsolidationFee)
+    : Number(rawConsolidationFee);
   return {
     handlingFeeRate: Number(data.handling_fee_percent) / 100 || FALLBACK_INVOICE_PRICING_SETTINGS.handlingFeeRate,
     businessCubicFootRate: Number(data.business_cubic_foot_rate) || FALLBACK_INVOICE_PRICING_SETTINGS.businessCubicFootRate,
     prepaidCubicFootRate: Number(data.prepaid_cubic_foot_rate) || FALLBACK_INVOICE_PRICING_SETTINGS.prepaidCubicFootRate,
     fragileCubicFootRate: Number(data.fragile_cubic_foot_rate) || FALLBACK_INVOICE_PRICING_SETTINGS.fragileCubicFootRate,
-    consolidationFee: Number(data.consolidation_fee) >= 0 ? Number(data.consolidation_fee) : FALLBACK_INVOICE_PRICING_SETTINGS.consolidationFee,
+    consolidationFee: Number.isFinite(parsedConsolidationFee) && parsedConsolidationFee >= 0
+      ? parsedConsolidationFee
+      : FALLBACK_INVOICE_PRICING_SETTINGS.consolidationFee,
   };
 }

@@ -2,6 +2,7 @@ import {
   CUBIC_FOOT_RATE,
   HANDLING_FEE_RATE,
   MINIMUM_PACKAGE_CHARGE,
+  CONSOLIDATION_UNIT_PRICE,
   parseInvoiceChargeLine,
   roundMoney,
 } from "./invoice-pricing";
@@ -11,10 +12,12 @@ export type WorkflowBillingPricing = {
   businessCubicFootRate?: number;
   prepaidCubicFootRate?: number;
   fragileCubicFootRate?: number;
+  consolidationFee?: number;
 };
 
 export type WorkflowBillingInput = {
   tipo_paquete?: unknown;
+  parent_box_id?: unknown;
   alto?: unknown;
   ancho?: unknown;
   largo?: unknown;
@@ -33,11 +36,38 @@ export type WorkflowBillingResult = {
   volumeFt3: number;
 };
 
+export const CONSOLIDATION_FEE_DESCRIPTION = "Consolidation fee";
+
 function normalized(value: unknown) {
   return String(value || "").trim().toUpperCase();
 }
 
-function extrasAndHandling(raw: unknown) {
+function normalizedDescription(value: unknown) {
+  return String(value || "").replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+function hasParentBox(value: unknown) {
+  return value !== null && value !== undefined && String(value).trim().length > 0;
+}
+
+/** Returns the configured consolidation fee, accepting zero but rejecting invalid values. */
+export function normalizedConsolidationFee(value: unknown) {
+  if (value === null || value === undefined || (typeof value === "string" && !value.trim())) return CONSOLIDATION_UNIT_PRICE;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : CONSOLIDATION_UNIT_PRICE;
+}
+
+/** Recognizes current and legacy consolidation labels without depending on their amount formatting. */
+export function isConsolidationFeeCharge(label: unknown) {
+  const parsed = parseInvoiceChargeLine(String(label || ""));
+  return normalizedDescription(parsed.description) === normalizedDescription(CONSOLIDATION_FEE_DESCRIPTION);
+}
+
+export function formatConsolidationFeeCharge(value: unknown) {
+  return `${CONSOLIDATION_FEE_DESCRIPTION} (+$${normalizedConsolidationFee(value).toFixed(2)})`;
+}
+
+function extrasAndHandling(raw: unknown, removeConsolidationFee: boolean) {
   const extras = String(raw || "")
     .split(",")
     .map((value) => value.trim())
@@ -47,7 +77,8 @@ function extrasAndHandling(raw: unknown) {
 
   for (const extra of extras) {
     const parsed = parseInvoiceChargeLine(extra);
-    if (parsed.description === "Handling fees" && parsed.amount === 0) {
+    if (removeConsolidationFee && isConsolidationFeeCharge(extra)) continue;
+    if (normalizedDescription(parsed.description) === "handling fees" && parsed.amount === 0) {
       handlingSelected = true;
       continue;
     }
@@ -68,6 +99,7 @@ export function calculateWorkflowBilling(input: WorkflowBillingInput): WorkflowB
   const isPackage = type.includes("PACKAGE") || type.includes("PAQUETE");
   if (!isBoxItem && !isPackage) return null;
 
+  const isConsolidatedPackage = isPackage && hasParentBox(input.parent_box_id);
   let base: number;
   let volumeFt3 = 0;
   const rawExtras = String(input.cargos_adicionales || "");
@@ -83,7 +115,9 @@ export function calculateWorkflowBilling(input: WorkflowBillingInput): WorkflowB
     ? positiveNumber(input.prepaid_rate_per_cubic_foot, prepaidRate)
     : isBusiness ? standardRate : CUBIC_FOOT_RATE;
   const volumeRate = isFragile ? fragileRate : accountRate;
-  if (isPackage) {
+  if (isConsolidatedPackage) {
+    base = normalizedConsolidationFee(pricing.consolidationFee);
+  } else if (isPackage) {
     const height = Number(input.alto);
     const width = Number(input.ancho);
     const length = Number(input.largo);
@@ -103,7 +137,7 @@ export function calculateWorkflowBilling(input: WorkflowBillingInput): WorkflowB
     base = Math.max(MINIMUM_PACKAGE_CHARGE, volumeFt3 * volumeRate);
   }
 
-  const { extrasAmount, handlingSelected } = extrasAndHandling(input.cargos_adicionales);
+  const { extrasAmount, handlingSelected } = extrasAndHandling(input.cargos_adicionales, isConsolidatedPackage);
   const subtotal = roundMoney(base + extrasAmount);
   const handlingRate = positiveNumber(pricing.handlingFeeRate, HANDLING_FEE_RATE);
   const handlingCharge = handlingSelected ? roundMoney(base * handlingRate) : 0;

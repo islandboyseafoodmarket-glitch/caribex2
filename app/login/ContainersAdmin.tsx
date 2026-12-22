@@ -5,6 +5,7 @@ import { Container as ContainerIcon, ExternalLink, RefreshCw } from "lucide-reac
 import { supabase } from "../../lib/supabaseClient";
 import { CENTRAL_AMERICA_TIME_ZONE } from "../../lib/staff-date-format";
 import { formatPortName } from "../../lib/port-format";
+import { parseInvoiceChargeLine } from "../../lib/invoice-pricing";
 
 type Shipment = {
   id: string;
@@ -51,7 +52,14 @@ function money(value: number | null | undefined) {
 
 function additionalChargeTotal(value: string | null | undefined) {
   if (!value) return 0;
-  return (value.match(/\$?\d+(?:\.\d{1,2})?/g) || []).reduce((sum, item) => sum + Number(item.replace("$", "")), 0);
+  return value.split(",").reduce((sum, item) => sum + parseInvoiceChargeLine(item).amount, 0);
+}
+function shipmentTypeLabel(shipment: Shipment) {
+  const rawType = String(shipment.tipo_paquete || shipment.contenido || "—").trim();
+  const packageType = String(shipment.tipo_paquete || "").trim().toLowerCase();
+  return shipment.checkin?.parent_box_id && packageType === "package"
+    ? "Consolidated package"
+    : rawType || "—";
 }
 function escapeHtml(value: unknown) {
   return String(value ?? "—")
@@ -129,7 +137,7 @@ export default function ContainersAdmin() {
       totals.subtotal += subtotal;
       totals.additional += additional;
       totals.tax += tax;
-      totals.total += total + additional;
+      totals.total += total;
       return totals;
     }, { subtotal: 0, additional: 0, tax: 0, total: 0 });
   }, [invoiceGroup]);
@@ -138,7 +146,7 @@ export default function ContainersAdmin() {
       const additional = additionalChargeTotal(shipment.checkin?.cargos_adicionales);
       const subtotal = Number(shipment.billing_subtotal || 0);
       const tax = Number(shipment.billing_tax || 0);
-      const total = Number(shipment.billing_total ?? (subtotal + tax)) + additional;
+      const total = Number(shipment.billing_total ?? (subtotal + tax));
       totals.subtotal += subtotal;
       totals.additional += additional;
       totals.tax += tax;
@@ -152,7 +160,7 @@ export default function ContainersAdmin() {
     if (!printWindow) { alert("Please allow pop-ups to print the manifest."); return; }
     const rows = groupedShipments.flatMap((group) => group.map((shipment) => {
       const additional = additionalChargeTotal(shipment.checkin?.cargos_adicionales);
-      const total = Number(shipment.billing_total ?? ((shipment.billing_subtotal || 0) + additional));
+      const total = Number(shipment.billing_total ?? ((shipment.billing_subtotal || 0) + Number(shipment.billing_tax || 0)));
       const consolidated = selected.shipments.filter((candidate) => candidate.checkin?.parent_box_id === shipment.id).map((candidate) => candidate.tracking).filter(Boolean);
       const dimensions = shipment.checkin && [shipment.checkin.largo, shipment.checkin.ancho, shipment.checkin.alto].some((value) => value != null)
         ? `${shipment.checkin.largo || "—"}x${shipment.checkin.ancho || "—"}x${shipment.checkin.alto || "—"}`
@@ -162,7 +170,7 @@ export default function ContainersAdmin() {
         shipment.customer?.nombre || "Unknown owner",
         shipment.customer?.numero_cliente ? `#${shipment.customer.numero_cliente}` : "—",
         shipment.tracking || "—",
-        `${shipment.tipo_paquete || shipment.contenido || "—"} (${dimensions})`,
+        `${shipmentTypeLabel(shipment)} (${dimensions})`,
         money(shipment.billing_subtotal),
         additional ? money(additional) : "—",
         money(total),
@@ -172,7 +180,7 @@ export default function ContainersAdmin() {
       return `<tr>${cells.map((cell) => `<td>${escapeHtml(cell)}</td>`).join("")}</tr>`;
     })).join("");
     const reportHtml = `<!doctype html><html><head><meta charset="utf-8"><title>Container Manifest ${escapeHtml(selected.codigo)}</title><style>
-      @page{size:letter landscape;margin:10mm}*{box-sizing:border-box}html,body{margin:0;background:#fff;color:#111827;font-family:Arial,sans-serif}main{width:100%}h1{margin:0 0 3px;color:#111827;font-size:20pt}p{margin:0 0 12px;color:#374151;font-size:11pt}table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:10pt;line-height:1.25}thead{display:table-header-group}tr{break-inside:avoid;page-break-inside:avoid}th,td{padding:6pt 5pt;border-bottom:.6pt solid #9ca3af;text-align:left;vertical-align:top;overflow-wrap:anywhere}th{background:#f3f4f6;color:#111827;font-size:9pt;text-transform:uppercase}tfoot{display:table-row-group}.totals{width:280pt;margin:12pt 0 0 auto;border:1pt solid #9ca3af;padding:10pt;font-size:10pt}.totals div{display:flex;justify-content:space-between;gap:12pt;padding:2pt 0}.totals .grand{border-top:2pt solid #374151;margin-top:5pt;padding-top:7pt;color:#111827;font-size:12pt;font-weight:700}</style></head><body><main><h1>Container Manifest — ${escapeHtml(selected.codigo)}</h1><p>Created ${escapeHtml(dateLabel(selected.creado_en))} · ${groupedShipments.reduce((sum, group) => sum + group.length, 0)} shipment${groupedShipments.reduce((sum, group) => sum + group.length, 0) === 1 ? "" : "s"}</p><table><colgroup><col style="width:9%"><col style="width:13%"><col style="width:7%"><col style="width:13%"><col style="width:15%"><col style="width:8%"><col style="width:10%"><col style="width:8%"><col style="width:12%"><col style="width:5%"></colgroup><thead><tr><th>Location</th><th>Name</th><th>Customer ID</th><th>Tracking Number</th><th>Item / Dimensions</th><th>Item Cost</th><th>Additional Charges</th><th>Total Cost</th><th>Consolidates</th><th>Pkgs</th></tr></thead><tbody>${rows}</tbody></table><section class="totals"><div><span>Container subtotal</span><strong>${escapeHtml(money(selectedTotals.subtotal))}</strong></div><div><span>Additional charges</span><strong>${escapeHtml(money(selectedTotals.additional))}</strong></div><div><span>Handling fee</span><strong>${escapeHtml(money(selectedTotals.tax))}</strong></div><div class="grand"><span>Container grand total</span><strong>${escapeHtml(money(selectedTotals.total))}</strong></div></section></main><script>window.onload=function(){window.focus();window.print();}</script></body></html>`;
+      @page{size:letter landscape;margin:10mm}*{box-sizing:border-box}html,body{margin:0;background:#fff;color:#111827;font-family:Arial,sans-serif}main{width:100%}h1{margin:0 0 3px;color:#111827;font-size:20pt}p{margin:0 0 12px;color:#374151;font-size:11pt}table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:10pt;line-height:1.25}thead{display:table-header-group}tr{break-inside:avoid;page-break-inside:avoid}th,td{padding:6pt 5pt;border-bottom:.6pt solid #9ca3af;text-align:left;vertical-align:top;overflow-wrap:anywhere}th{background:#f3f4f6;color:#111827;font-size:9pt;text-transform:uppercase}tfoot{display:table-row-group}.totals{width:280pt;margin:12pt 0 0 auto;border:1pt solid #9ca3af;padding:10pt;font-size:10pt}.totals div{display:flex;justify-content:space-between;gap:12pt;padding:2pt 0}.totals .grand{border-top:2pt solid #374151;margin-top:5pt;padding-top:7pt;color:#111827;font-size:12pt;font-weight:700}</style></head><body><main><h1>Container Manifest — ${escapeHtml(selected.codigo)}</h1><p>Created ${escapeHtml(dateLabel(selected.creado_en))} · ${groupedShipments.reduce((sum, group) => sum + group.length, 0)} shipment${groupedShipments.reduce((sum, group) => sum + group.length, 0) === 1 ? "" : "s"}</p><table><colgroup><col style="width:9%"><col style="width:13%"><col style="width:7%"><col style="width:13%"><col style="width:15%"><col style="width:8%"><col style="width:10%"><col style="width:8%"><col style="width:12%"><col style="width:5%"></colgroup><thead><tr><th>Location</th><th>Name</th><th>Customer ID</th><th>Tracking Number</th><th>Item / Dimensions</th><th>Item Cost</th><th>Additional (included)</th><th>Total Cost</th><th>Consolidates</th><th>Pkgs</th></tr></thead><tbody>${rows}</tbody></table><section class="totals"><div><span>Container subtotal</span><strong>${escapeHtml(money(selectedTotals.subtotal))}</strong></div><div><span>Additional (included)</span><strong>${escapeHtml(money(selectedTotals.additional))}</strong></div><div><span>Handling fee</span><strong>${escapeHtml(money(selectedTotals.tax))}</strong></div><div class="grand"><span>Container grand total</span><strong>${escapeHtml(money(selectedTotals.total))}</strong></div></section></main><script>window.onload=function(){window.focus();window.print();}</script></body></html>`;
     printWindow.document.open();
     printWindow.document.write(reportHtml);
     printWindow.document.close();
@@ -276,7 +284,7 @@ export default function ContainersAdmin() {
         <div className="container-dashboard-table">
           <table>
             <colgroup><col style={{ width: "8%" }} /><col style={{ width: "13%" }} /><col style={{ width: "7%" }} /><col style={{ width: "13%" }} /><col style={{ width: "14%" }} /><col style={{ width: "7%" }} /><col style={{ width: "9%" }} /><col style={{ width: "7%" }} /><col style={{ width: "17%" }} /><col style={{ width: "5%" }} /></colgroup>
-            <thead><tr><th>Location</th><th>Name</th><th>Customer ID</th><th>Tracking Number</th><th>Item</th><th>Item Cost</th><th>Additional Charges</th><th>Total Cost</th><th>Consolidates</th><th>Pkgs</th></tr></thead>
+            <thead><tr><th>Location</th><th>Name</th><th>Customer ID</th><th>Tracking Number</th><th>Item</th><th>Item Cost</th><th>Additional (included)</th><th>Total Cost</th><th>Consolidates</th><th>Pkgs</th></tr></thead>
             <tbody>{groupedShipments.flatMap((group) => group.map((shipment, index) => {
               const additional = additionalChargeTotal(shipment.checkin?.cargos_adicionales);
               const consolidated = selected?.shipments.filter((candidate) => candidate.checkin?.parent_box_id === shipment.id).map((candidate) => candidate.tracking).filter(Boolean) || [];
@@ -289,10 +297,10 @@ export default function ContainersAdmin() {
                 {index === 0 && <td rowSpan={group.length}><button type="button" className="container-customer-button" onClick={() => setInvoiceGroup(group)} title="View this customer's invoice for the selected container">{shipment.customer?.nombre || "Unknown owner"}</button></td>}
                 {index === 0 && <td rowSpan={group.length}>#{shipment.customer?.numero_cliente || "—"}</td>}
                 <td><strong>{shipment.tracking || "—"}</strong></td>
-                <td>{shipment.tipo_paquete || shipment.contenido || "—"}{dimensions}</td>
+                <td>{shipmentTypeLabel(shipment)}{dimensions}</td>
                 <td>{money(shipment.billing_subtotal)}</td>
                 <td>{additional ? money(additional) : "—"}</td>
-                <td>{money(shipment.billing_total ?? ((shipment.billing_subtotal || 0) + additional))}</td>
+                <td>{money(shipment.billing_total ?? ((shipment.billing_subtotal || 0) + Number(shipment.billing_tax || 0)))}</td>
                 <td>{consolidated.length ? consolidated.join(", ") : "None"}</td>
                 <td>{consolidated.length + 1}</td>
               </tr>;
@@ -301,7 +309,7 @@ export default function ContainersAdmin() {
         </div>
         <div className="container-dashboard-total-card" aria-label={`Grand total for ${selected.codigo}`}>
           <div><span>Container subtotal</span><strong>{money(selectedTotals.subtotal)}</strong></div>
-          <div><span>Additional charges</span><strong>{money(selectedTotals.additional)}</strong></div>
+          <div><span>Additional (included)</span><strong>{money(selectedTotals.additional)}</strong></div>
           <div><span>Handling fee</span><strong>{money(selectedTotals.tax)}</strong></div>
           <div className="container-dashboard-grand-total"><span>Container grand total</span><strong>{money(selectedTotals.total)}</strong></div>
         </div>
@@ -317,18 +325,17 @@ export default function ContainersAdmin() {
             </div>
             <button type="button" className="container-invoice-close" onClick={() => setInvoiceGroup(null)}>Close</button>
           </div>
-          <table className="container-invoice-lines"><thead><tr><th>Tracking</th><th>Package</th><th>Subtotal</th><th>Additional</th><th>Handling fee</th><th>Total</th></tr></thead><tbody>
+          <table className="container-invoice-lines"><thead><tr><th>Tracking</th><th>Package</th><th>Subtotal</th><th>Additional (included)</th><th>Handling fee</th><th>Total</th></tr></thead><tbody>
             {invoiceGroup.map((shipment) => {
               const additional = additionalChargeTotal(shipment.checkin?.cargos_adicionales);
               const subtotal = Number(shipment.billing_subtotal || 0);
               const tax = Number(shipment.billing_tax || 0);
-              const total = Number(shipment.billing_total ?? (subtotal + tax)) + additional;
-              const rawType = shipment.tipo_paquete || shipment.contenido || "Package";
-              const typeLabel = shipment.checkin?.parent_box_id && rawType === "PACKAGE" ? "Consolidated package" : rawType;
+              const total = Number(shipment.billing_total ?? (subtotal + tax));
+              const typeLabel = shipmentTypeLabel(shipment);
               return <tr key={shipment.id}><td><strong>{shipment.tracking || "—"}</strong></td><td>{typeLabel}</td><td>{money(subtotal)}</td><td>{additional ? money(additional) : "—"}</td><td>{money(tax)}</td><td><strong>{money(total)}</strong></td></tr>;
             })}
           </tbody></table>
-          <div className="container-invoice-totals"><div className="container-invoice-total-row"><span>Subtotal</span><strong>{money(invoiceTotals.subtotal)}</strong></div><div className="container-invoice-total-row"><span>Additional charges</span><strong>{money(invoiceTotals.additional)}</strong></div><div className="container-invoice-total-row"><span>Handling fee</span><strong>{money(invoiceTotals.tax)}</strong></div><div className="container-invoice-total-row final"><span>Invoice total</span><strong>{money(invoiceTotals.total)}</strong></div></div>
+          <div className="container-invoice-totals"><div className="container-invoice-total-row"><span>Subtotal</span><strong>{money(invoiceTotals.subtotal)}</strong></div><div className="container-invoice-total-row"><span>Additional (included)</span><strong>{money(invoiceTotals.additional)}</strong></div><div className="container-invoice-total-row"><span>Handling fee</span><strong>{money(invoiceTotals.tax)}</strong></div><div className="container-invoice-total-row final"><span>Invoice total</span><strong>{money(invoiceTotals.total)}</strong></div></div>
         </section>
       </div>}
     </div>

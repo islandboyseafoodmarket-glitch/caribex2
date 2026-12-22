@@ -3,6 +3,7 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { supabase } from "../lib/supabaseClient";
 import { isVisibleShipment } from "../lib/shipment-visibility";
+import { invoiceShipmentTypeLabel, loadConsolidatedInvoicePackages } from "../lib/invoice-consolidation";
 
 export type InvoiceViewData = {
   id: string;
@@ -48,12 +49,14 @@ export default function InvoiceViewModal({ invoice, onClose, actions, onOpenShip
   const [packages, setPackages] = useState<InvoicePackage[]>([{ id: invoice.id, tracking: invoice.tracking, typeLabel: invoice.typeLabel, status: "-" }]);
   const [consolidationCount, setConsolidationCount] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [packageLoadError, setPackageLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
     const loadPackages = async () => {
       setLoading(true);
+      setPackageLoadError(null);
       const { data, error } = await supabase
         .from("paquetes_checkin")
         .select("paquete_id, parent_box_id, creado_en, paquetes_registro:paquete_id (id, tracking, tipo_paquete, estado)")
@@ -65,21 +68,21 @@ export default function InvoiceViewModal({ invoice, onClose, actions, onOpenShip
         parent_box_id: row.parent_box_id,
       }));
       const currentShipment = rows.filter((row: any) => String(row.id) === String(invoice.id)).at(-1);
-      const typeLabel = currentShipment?.parent_box_id && String(currentShipment.tipo_paquete || "").toUpperCase() === "PACKAGE"
-        ? "Consolidated package"
-        : invoice.typeLabel;
-      const childIds = new Set(
-        rows
-          .filter((row: any) => String(row.parent_box_id || "") === String(invoice.id))
-          .map((row: any) => String(row.id)),
-      );
-      // Consolidated children are represented by the parent shipment and a
-      // count, not as separate invoice package lines or exposed child tracks.
-      setConsolidationCount(childIds.size);
-      setPackages([{ id: invoice.id, tracking: invoice.tracking, typeLabel, status: "-" }]);
+      const typeLabel = invoiceShipmentTypeLabel(currentShipment?.tipo_paquete || invoice.typeLabel, currentShipment?.parent_box_id);
+      const children = !error && !currentShipment?.parent_box_id && /\b(box|caja)\b/i.test(typeLabel)
+        ? await loadConsolidatedInvoicePackages(supabase, invoice.id).catch(() => {
+          if (active && !controller.signal.aborted) setPackageLoadError("Consolidated package details could not be loaded. Close the invoice and try again.");
+          return [];
+        })
+        : [];
+      if (!active || controller.signal.aborted) return;
+      setConsolidationCount(children.length);
+      // Child details are informational: this invoice's stored amounts are unchanged.
+      setPackages([{ id: invoice.id, tracking: invoice.tracking, typeLabel, status: "-" }, ...children.map((child) => ({ ...child, status: "" }))]);
       if (error) {
         setConsolidationCount(0);
         setPackages([{ id: invoice.id, tracking: invoice.tracking, typeLabel: invoice.typeLabel, status: "-" }]);
+        setPackageLoadError("Shipment details could not be loaded. Close the invoice and try again.");
       }
       setLoading(false);
     };
@@ -112,6 +115,7 @@ export default function InvoiceViewModal({ invoice, onClose, actions, onOpenShip
           <span style={{ color: "#64748b" }}>Container</span><strong style={{ minWidth: 0, overflowWrap: "anywhere" }}>{invoice.container || invoice.containerLabels?.filter(Boolean).join(", ") || "-"}</strong>
           <span style={{ color: "#64748b" }}>Created</span><strong>{dateTime(invoice.serviceDate)}</strong>
         </div>
+        {packageLoadError && <p role="alert" style={{ color: "#b91c1c" }}>{packageLoadError}</p>}
         <section style={{ borderTop: "1px solid #e2e8f0", paddingTop: "1rem" }}><h3 style={{ margin: "0 0 0.55rem", fontSize: "1.05rem" }}>Shipment on this invoice</h3>
           {loading ? <p style={{ color: "#64748b", margin: 0 }}>Loading shipment…</p> : <div style={{ display: "grid", gap: "0.35rem" }}>{packages.map((item) => <div key={item.id} style={{ display: "grid", gridTemplateColumns: "minmax(0,1.8fr) minmax(0,1fr) minmax(0,1fr)", gap: "0.75rem", color: "#475569", padding: "0.2rem 0" }}><button type="button" style={{ minWidth: 0, border: 0, padding: 0, background: "transparent", textAlign: "left", color: "#2563eb", font: "inherit", cursor: "pointer", textDecoration: "underline", overflowWrap: "anywhere" }} onClick={() => onOpenShipment ? onOpenShipment(item.id) : onClose()}>{item.tracking}</button><span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{item.typeLabel}</span><span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{item.id === invoice.id && item.status === "-" ? "" : item.status}</span></div>)}{consolidationCount > 0 && <div style={{ color: "#475569", padding: "0.2rem 0" }}>Consolidations: {consolidationCount}</div>}</div>}
         </section>

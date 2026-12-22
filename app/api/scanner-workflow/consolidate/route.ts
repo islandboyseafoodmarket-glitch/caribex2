@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { DATABASE_STATUS } from "@/lib/shipping-rules";
 import { requireScannerPermission, scannerPermissionErrorStatus } from "@/lib/scanner-permissions";
+import { getInvoicePricingSettings } from "@/lib/invoice-settings-server";
+import { calculateWorkflowBilling, formatConsolidationFeeCharge, isConsolidationFeeCharge } from "@/lib/workflow-billing";
 
 export const dynamic = "force-dynamic";
 
@@ -107,6 +109,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "A selected PACKAGE is already inside a BOX and cannot be reassigned." }, { status: 409 });
     }
 
+    const pricing = await getInvoicePricingSettings(supabase);
+    const consolidationCharge = formatConsolidationFeeCharge(pricing.consolidationFee);
     const inheritedCustomerId = boxCustomerId;
     await saveCheckinRelationship(supabase, boxId, { parent_box_id: null, numero_cliente_id: inheritedCustomerId, consolidacion: true });
     const { data: childCheckins, error: childCheckinsError } = await supabase
@@ -122,13 +126,25 @@ export async function POST(request: Request) {
         latestChildCheckin.set(checkin.paquete_id, checkin.cargos_adicionales);
       }
     }
+    const childBilling = new Map<string, { subtotal: number; tax: number; total: number }>();
     for (const child of children) {
       const existingCharges = String(latestChildCheckin.get(child.id) || "")
         .split(",")
         .map((charge) => charge.trim())
         .filter(Boolean)
-        .filter((charge) => charge !== "Consolidation fee ($2.5)");
-      const charges = [...existingCharges, "Consolidation fee ($2.5)"].join(", ");
+        .filter((charge) => !isConsolidationFeeCharge(charge));
+      // Scanner consolidation previously always included handling. Record that
+      // selection explicitly so later recalculations preserve the same policy.
+      const hasHandling = existingCharges.some((charge) => /^handling fees(?:\s*\(|$)/i.test(charge));
+      const charges = [...existingCharges, consolidationCharge, ...(!hasHandling ? ["Handling fees"] : [])].join(", ");
+      const billing = calculateWorkflowBilling({
+        tipo_paquete: child.tipo_paquete,
+        parent_box_id: boxId,
+        cargos_adicionales: charges,
+        pricing,
+      });
+      if (!billing) throw new Error(`Unable to calculate billing for PACKAGE ${child.tracking}`);
+      childBilling.set(child.id, billing);
       await saveCheckinRelationship(supabase, child.id, {
         parent_box_id: boxId,
         numero_cliente_id: inheritedCustomerId,
@@ -138,17 +154,21 @@ export async function POST(request: Request) {
     }
     const { error: updateError } = await supabase.from("paquetes_registro").update({ estado: DATABASE_STATUS.CHECK_IN, numero_cliente_id: inheritedCustomerId }).eq("id", boxId);
     if (updateError) throw updateError;
-    const { error: childBillingError } = await supabase
-      .from("paquetes_registro")
-      .update({
-        estado: DATABASE_STATUS.CHECK_IN,
-        numero_cliente_id: inheritedCustomerId,
-        billing_subtotal: 2.5,
-        billing_tax: 0.375,
-        billing_total: 2.875,
-      })
-      .in("id", children.map((child) => child.id));
-    if (childBillingError) throw childBillingError;
+    for (const child of children) {
+      const billing = childBilling.get(child.id);
+      if (!billing) throw new Error(`Unable to calculate billing for PACKAGE ${child.tracking}`);
+      const { error: childBillingError } = await supabase
+        .from("paquetes_registro")
+        .update({
+          estado: DATABASE_STATUS.CHECK_IN,
+          numero_cliente_id: inheritedCustomerId,
+          billing_subtotal: billing.subtotal,
+          billing_tax: billing.tax,
+          billing_total: billing.total,
+        })
+        .eq("id", child.id);
+      if (childBillingError) throw childBillingError;
+    }
     await supabase.from("staff_action_logs").insert({ staff_user_id: actor.user.id, action: "CONSOLIDATE_SHIPMENTS", entity_type: "paquetes_registro", entity_id: boxId, details: { box_tracking: box.tracking, child_trackings: children.map((child) => child.tracking), customer_id: inheritedCustomerId } });
     return NextResponse.json({ box_tracking: box.tracking, child_trackings: children.map((child) => child.tracking), count: children.length });
   } catch (error) {

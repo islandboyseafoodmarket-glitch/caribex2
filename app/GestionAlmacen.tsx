@@ -71,7 +71,13 @@ import EscanerQRCaribex, { CaribexPayload } from "./escanerQR";
 import ConsolidacionPlayground from "./seleccion-etapas/consolidacion";
 
 import { supabase } from "../lib/supabaseClient";
-import { BILLABLE_INVOICE_ITEMS, HANDLING_FEE_RATE, roundMoney } from "../lib/invoice-pricing";
+import {
+  CONSOLIDATION_UNIT_PRICE,
+  HANDLING_FEE_RATE,
+  parseInvoiceChargeLine,
+  roundMoney,
+} from "../lib/invoice-pricing";
+import { getConfiguredBillableInvoiceItems } from "../lib/invoice-catalog-pricing";
 import type { WorkflowBillingPricing } from "../lib/workflow-billing";
 import { applyShipmentVisibility, visibleShipments } from "../lib/shipment-visibility";
 
@@ -83,7 +89,7 @@ const EXTRA_CHARGE_OPTIONS = [
   "Insurance premium (2% of insurable value)",
   "Forklift charge ($100)",
   "Miscellaneous fee ($10)",
-  "Consolidation fee ($2.5)",
+  "Consolidation fee",
   "Honduran imposed duty",
 ];
 
@@ -105,8 +111,8 @@ const getExtraChargeLabel = (option: string, isEs: boolean): string => {
       return "Uso de montacargas ($100)";
     case "Miscellaneous fee ($10)":
       return "Gastos varios ($10)";
-    case "Consolidation fee ($2.5)":
-      return "Cargo por consolidación ($2.5)";
+    case "Consolidation fee":
+      return "Cargo por consolidación";
     case "Honduran imposed duty":
       return "Impuesto hondureño";
     default:
@@ -300,6 +306,10 @@ const getCategoryLabel = (id: PackageCategoryId | null | undefined, isEs: boolea
   }
 };
 
+const isParentLinkedPackage = (pkg: Pick<Package, "type" | "consolidatedIntoBoxTracking">) =>
+  String(pkg.type || "").trim().toUpperCase() === "PACKAGE" &&
+  String(pkg.consolidatedIntoBoxTracking || "").trim().length > 0;
+
 const getStageLabel = (id: StageId, isEs: boolean): string => {
   if (isEs) {
     switch (id) {
@@ -379,6 +389,35 @@ const normalizeStatusText = (text: string) =>
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase();
+
+const normalizedChargeDescription = (value: unknown) =>
+  parseInvoiceChargeLine(String(value || "")).description.replace(/\s+/g, " ").trim().toLowerCase();
+
+const consolidationChargeLabel = (fee: number) =>
+  `Consolidation fee ($${roundMoney(Math.max(0, Number.isFinite(fee) ? fee : CONSOLIDATION_UNIT_PRICE)).toFixed(2)})`;
+
+const withoutConsolidationCharges = (raw: unknown) =>
+  String(raw || "")
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean)
+    .filter((value) => normalizedChargeDescription(value) !== "consolidation fee")
+    .join(", ");
+
+const withExactlyOneConsolidationCharge = (raw: unknown, fee: number) => {
+  const unrelatedCharges = withoutConsolidationCharges(raw);
+  return [unrelatedCharges, consolidationChargeLabel(fee)].filter(Boolean).join(", ");
+};
+
+const extraChargeOptionFromStoredValue = (value: string) => {
+  const description = normalizedChargeDescription(value);
+  return EXTRA_CHARGE_OPTIONS.find((option) => normalizedChargeDescription(option) === description) || value;
+};
+
+const workflowBillingCharges = (checkin: any) =>
+  checkin?.parent_box_id
+    ? withoutConsolidationCharges(checkin.cargos_adicionales)
+    : checkin?.cargos_adicionales;
 
 const isTransitStatus = (status?: string | null) => {
   if (!status) return false;
@@ -672,7 +711,12 @@ export default function GestionAlmacen() {
     businessCubicFootRate: 18,
     prepaidCubicFootRate: 18,
     fragileCubicFootRate: 25,
+    consolidationFee: CONSOLIDATION_UNIT_PRICE,
   });
+  const configuredCatalogItems = useMemo(
+    () => getConfiguredBillableInvoiceItems(workflowPricing.consolidationFee),
+    [workflowPricing.consolidationFee],
+  );
   const [staffCustomerSummary, setStaffCustomerSummary] = useState<StaffCustomerSummary | null>(null);
   const [staffInvoiceSummary, setStaffInvoiceSummary] = useState<InvoiceViewData | null>(null);
 
@@ -916,7 +960,11 @@ export default function GestionAlmacen() {
 
   const handleSaveInvoiceAdjustment = async () => {
     if (!invoicePackage || !canEditInvoiceAddOns) return;
-    const amount = Number(invoiceCustomChargeAmount);
+    const isConsolidationCharge = normalizedChargeDescription(invoiceCustomChargeLabel) === "consolidation fee";
+    const configuredConsolidationFee = Number(workflowPricing.consolidationFee);
+    const amount = isConsolidationCharge
+      ? configuredConsolidationFee
+      : Number(invoiceCustomChargeAmount);
     if (!invoiceCustomChargeLabel.trim() || !Number.isFinite(amount) || amount <= 0) {
       setMessageModal({
         title: isEs ? "Cargo inválido" : "Invalid charge",
@@ -932,7 +980,9 @@ export default function GestionAlmacen() {
     const taxEnabled = isAdmin ? invoiceTaxEnabled : invoicePackage.billing_tax == null ? true : Number(invoicePackage.billing_tax) > 0;
     const tax = taxEnabled ? roundMoney(subtotal * HANDLING_FEE_RATE) : 0;
     const total = roundMoney(subtotal + tax);
-    const chargeLabel = `${invoiceCustomChargeLabel.trim()} ($${amount.toFixed(2)})`;
+    const chargeLabel = isConsolidationCharge
+      ? consolidationChargeLabel(configuredConsolidationFee)
+      : `${invoiceCustomChargeLabel.trim()} ($${amount.toFixed(2)})`;
 
     const { error } = await supabase
       .from("paquetes_registro")
@@ -978,7 +1028,7 @@ export default function GestionAlmacen() {
 
   const handleSaveInvoiceCatalogItem = async () => {
     if (!invoicePackage || (!isAdmin && staffPermissions.invoices === false)) return;
-    const item = BILLABLE_INVOICE_ITEMS.find((candidate) => candidate.id === invoiceCatalogItemId);
+    const item = configuredCatalogItems.find((candidate) => candidate.id === invoiceCatalogItemId);
     const quantity = Number(invoiceCatalogQuantity);
     if (!item || !Number.isInteger(quantity) || quantity < 1 || quantity > 100) {
       setMessageModal({ title: isEs ? "Artículo inválido" : "Invalid item", message: isEs ? "Seleccione un artículo y una cantidad entera de 1 a 100." : "Select an item and a whole-number quantity from 1 to 100." });
@@ -1054,7 +1104,9 @@ export default function GestionAlmacen() {
     const clientName = formatCustomerName(invoicePackage.clienteNombre);
     const clientNumber = invoicePackage.numeroCliente ?? null;
     const tracking = invoicePackage.tracking;
-    const typeLabel = getCategoryLabel(invoicePackage.type, false);
+    const typeLabel = isParentLinkedPackage(invoicePackage)
+      ? "Consolidated package"
+      : getCategoryLabel(invoicePackage.type, false);
     const contents = invoicePackage.dims;
 
     const subtotal =
@@ -1216,7 +1268,7 @@ export default function GestionAlmacen() {
     //    - BOX/PACKAGE: max($15 minimum, ((largo * ancho * alto) / 1728) * $18)
     //    - PACKAGE without dimensions: $15 minimum
     // 2) EXTRAS (si están marcados en cargos_adicionales en paquetes_checkin)
-    //    - Consolidation fee ($2.5)  -> + 2.50
+    //    - Consolidation fee -> configured per-child amount
     //    - Forklift charge ($100)   -> + 100
     //    - Miscellaneous fee ($10)  -> + 10
     // 3) Manejo de carga (Handling fees)
@@ -1246,7 +1298,7 @@ export default function GestionAlmacen() {
       try {
         const { data: checkData } = await supabase
           .from("paquetes_checkin")
-          .select("alto, ancho, largo, cargos_adicionales")
+          .select("alto, ancho, largo, cargos_adicionales, parent_box_id")
           .eq("paquete_id", row.id)
           .order("creado_en", { ascending: false })
           .limit(1)
@@ -1258,6 +1310,7 @@ export default function GestionAlmacen() {
           prepaid_rate_per_cubic_foot: customer?.prepaid_rate_per_cubic_foot,
           pricing: workflowPricing,
           ...checkData,
+          cargos_adicionales: workflowBillingCharges(checkData),
         });
         calculatedBilling = billing;
         safeSubtotal = billing?.subtotal ?? null;
@@ -1442,7 +1495,7 @@ export default function GestionAlmacen() {
         try {
           const { data: checkData } = await supabase
             .from("paquetes_checkin")
-            .select("alto, ancho, largo, cargos_adicionales")
+            .select("alto, ancho, largo, cargos_adicionales, parent_box_id")
             .eq("paquete_id", row.id)
             .order("creado_en", { ascending: false })
             .limit(1)
@@ -1454,6 +1507,7 @@ export default function GestionAlmacen() {
             prepaid_rate_per_cubic_foot: (customer as any)?.prepaid_rate_per_cubic_foot,
             pricing: workflowPricing,
             ...checkData,
+            cargos_adicionales: workflowBillingCharges(checkData),
           });
           safeSubtotal = billing?.subtotal ?? null;
         } catch {
@@ -2129,7 +2183,11 @@ export default function GestionAlmacen() {
                             ? [...selectedExtraCharges, option]
                             : selectedExtraCharges.filter((o) => o !== option);
                           setSelectedExtraCharges(nextSelected);
-                          setCheckInExtraCharges(nextSelected.join(", "));
+                          setCheckInExtraCharges(nextSelected
+                            .map((selected) => selected === "Consolidation fee"
+                              ? consolidationChargeLabel(workflowPricing.consolidationFee ?? CONSOLIDATION_UNIT_PRICE)
+                              : selected)
+                            .join(", "));
                         }}
                       />
                       <span>{getExtraChargeLabel(option, isEs)}</span>
@@ -2231,7 +2289,17 @@ export default function GestionAlmacen() {
           headers: { Authorization: `Bearer ${sessionData.session?.access_token || ""}` },
         });
         const payload = await response.json().catch(() => ({}));
-        if (response.ok && payload.settings) setWorkflowPricing(payload.settings);
+        if (response.ok && payload.settings && typeof payload.settings === "object") {
+          const settings = payload.settings as Partial<WorkflowBillingPricing>;
+          setWorkflowPricing((previous) => ({
+            ...previous,
+            ...settings,
+            consolidationFee:
+              typeof settings.consolidationFee === "number" && Number.isFinite(settings.consolidationFee) && settings.consolidationFee >= 0
+                ? settings.consolidationFee
+                : previous.consolidationFee ?? CONSOLIDATION_UNIT_PRICE,
+          }));
+        }
       } catch {
         // Keep the safe defaults if the settings endpoint is unavailable.
       }
@@ -2336,9 +2404,10 @@ export default function GestionAlmacen() {
       // Obtener conteo y relaciones de consolidación (caja -> hijos y paquete hijo -> caja)
       const { data: consData, error: consError } = await supabase
         .from("paquetes_checkin")
-        .select("parent_box_id, paquete_id, numero_cliente_id, consolidacion")
+        .select("parent_box_id, paquete_id, numero_cliente_id, consolidacion, creado_en")
         .eq("consolidacion", true)
-        .not("parent_box_id", "is", null);
+        .not("parent_box_id", "is", null)
+        .order("creado_en", { ascending: false });
 
       const consolidationCounts: Record<string, number> = {};
       const childClientByPackageId: Record<string, string> = {};
@@ -2349,22 +2418,14 @@ export default function GestionAlmacen() {
           const parentKey = row.parent_box_id ? String(row.parent_box_id) : "";
           const childId = row.paquete_id ? String(row.paquete_id) : "";
 
-          if (parentKey) {
-            consolidationCounts[parentKey] = (consolidationCounts[parentKey] || 0) + 1;
-          }
+          if (!parentKey || !childId || parentBoxIdByChildId[childId]) continue;
 
-          if (parentKey && childId) {
-            if (!childrenIdsByParentId[parentKey]) {
-              childrenIdsByParentId[parentKey] = [];
-            }
-            childrenIdsByParentId[parentKey].push(childId);
+          parentBoxIdByChildId[childId] = parentKey;
+          childrenIdsByParentId[parentKey] = childrenIdsByParentId[parentKey] || [];
+          childrenIdsByParentId[parentKey].push(childId);
+          consolidationCounts[parentKey] = (consolidationCounts[parentKey] || 0) + 1;
 
-            if (!parentBoxIdByChildId[childId]) {
-              parentBoxIdByChildId[childId] = parentKey;
-            }
-          }
-
-          if (childId && row.numero_cliente_id && !childClientByPackageId[childId]) {
+          if (row.numero_cliente_id) {
             childClientByPackageId[childId] = String(row.numero_cliente_id);
           }
         }
@@ -2736,13 +2797,13 @@ export default function GestionAlmacen() {
         setCheckInHasProblem(hasProblem);
         setCheckInProblemNotes((data as any).problema_notas || "");
         const extra = (data as any).cargos_adicionales || "";
-        setCheckInExtraCharges(extra);
+          setCheckInExtraCharges(extra);
         if (extra && typeof extra === "string") {
           const parsed = extra
             .split(",")
             .map((s: string) => s.trim())
             .filter((s: string) => s.length > 0);
-          setSelectedExtraCharges(parsed);
+          setSelectedExtraCharges(parsed.map(extraChargeOptionFromStoredValue));
         } else {
           setSelectedExtraCharges([]);
         }
@@ -3515,6 +3576,30 @@ export default function GestionAlmacen() {
             return;
           }
 
+          const { data: latestChildCheckin } = await supabase
+            .from("paquetes_checkin")
+            .select("alto, ancho, largo, cargos_adicionales, parent_box_id")
+            .eq("paquete_id", childId)
+            .order("creado_en", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+          const childCharges = withExactlyOneConsolidationCharge(
+            latestChildCheckin?.cargos_adicionales,
+            workflowPricing.consolidationFee ?? CONSOLIDATION_UNIT_PRICE,
+          );
+          const childCustomer = clients.find((client) => String(client.id) === String(checkInClientId));
+          const childBilling = calculateWorkflowBilling({
+            tipo_paquete: child.type || "PACKAGE",
+            tipo_cuenta: childCustomer?.tipo_cuenta,
+            prepaid_rate_per_cubic_foot: childCustomer?.prepaid_rate_per_cubic_foot,
+            alto: childStateForId?.height,
+            ancho: childStateForId?.width,
+            largo: childStateForId?.length,
+            cargos_adicionales: withoutConsolidationCharges(childCharges),
+            parent_box_id: mainPackageId,
+            pricing: workflowPricing,
+          });
+
           const { error: childError } = await supabase
             .from("paquetes_checkin")
             .insert({
@@ -3539,7 +3624,7 @@ export default function GestionAlmacen() {
                 childStateForId?.hasProblem && childStateForId?.problemNotes
                   ? childStateForId.problemNotes
                   : null,
-              cargos_adicionales: null,
+              cargos_adicionales: childCharges,
               consolidacion: true,
             });
 
@@ -3559,6 +3644,13 @@ export default function GestionAlmacen() {
             // los hijos heredan el mismo cliente que la caja principal
             numero_cliente_id: checkInClientId || null,
             issue_status: childStateForId?.hasProblem ? "OPEN" : null,
+            ...(childBilling
+              ? {
+                  billing_subtotal: childBilling.subtotal,
+                  billing_tax: childBilling.tax,
+                  billing_total: childBilling.total,
+                }
+              : {}),
             // Copiamos también la nota de problema para que se vea en la columna NOTE
             notas:
               childStateForId?.hasProblem && childStateForId?.problemNotes
@@ -3609,6 +3701,24 @@ export default function GestionAlmacen() {
               ),
             );
           }
+
+          setPackages((prev) =>
+            prev.map((p) =>
+              p.id === childId
+                ? {
+                    ...p,
+                    numeroClienteId: checkInClientId || p.numeroClienteId,
+                    ...(childBilling
+                      ? {
+                          billing_subtotal: childBilling.subtotal,
+                          billing_tax: childBilling.tax,
+                          billing_total: childBilling.total,
+                        }
+                      : {}),
+                  }
+                : p,
+            ),
+          );
         }
       } else if (consolidatedPackages.length > 0) {
         // Respaldo: comportamiento anterior basado en consolidatedPackages
@@ -3624,6 +3734,30 @@ export default function GestionAlmacen() {
             );
             return;
           }
+
+          const { data: latestChildCheckin } = await supabase
+            .from("paquetes_checkin")
+            .select("alto, ancho, largo, cargos_adicionales, parent_box_id")
+            .eq("paquete_id", pkg.id)
+            .order("creado_en", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+          const childCharges = withExactlyOneConsolidationCharge(
+            latestChildCheckin?.cargos_adicionales,
+            workflowPricing.consolidationFee ?? CONSOLIDATION_UNIT_PRICE,
+          );
+          const childCustomer = clients.find((client) => String(client.id) === String(checkInClientId || (pkg as any)?.numeroClienteId));
+          const childBilling = calculateWorkflowBilling({
+            tipo_paquete: pkg.type || "PACKAGE",
+            tipo_cuenta: childCustomer?.tipo_cuenta,
+            prepaid_rate_per_cubic_foot: childCustomer?.prepaid_rate_per_cubic_foot,
+            alto: (data as any)?.height,
+            ancho: (data as any)?.width,
+            largo: (data as any)?.length,
+            cargos_adicionales: withoutConsolidationCharges(childCharges),
+            parent_box_id: mainPackageId,
+            pricing: workflowPricing,
+          });
 
           const { error: childError } = await supabase
             .from("paquetes_checkin")
@@ -3643,7 +3777,7 @@ export default function GestionAlmacen() {
                 (data as any)?.hasProblem && (data as any)?.problemNotes
                   ? (data as any)?.problemNotes
                   : null,
-              cargos_adicionales: null,
+              cargos_adicionales: childCharges,
               consolidacion: true,
             });
 
@@ -3665,6 +3799,13 @@ export default function GestionAlmacen() {
             numero_cliente_id:
               checkInClientId || (pkg as any)?.numeroClienteId || null,
             issue_status: (data as any)?.hasProblem ? "OPEN" : null,
+            ...(childBilling
+              ? {
+                  billing_subtotal: childBilling.subtotal,
+                  billing_tax: childBilling.tax,
+                  billing_total: childBilling.total,
+                }
+              : {}),
             })
             .eq("tracking", pkg.tracking);
 
@@ -3677,6 +3818,24 @@ export default function GestionAlmacen() {
             );
             return;
           }
+
+          setPackages((prev) =>
+            prev.map((p) =>
+              p.id === pkg.id
+                ? {
+                    ...p,
+                    numeroClienteId: checkInClientId || p.numeroClienteId,
+                    ...(childBilling
+                      ? {
+                          billing_subtotal: childBilling.subtotal,
+                          billing_tax: childBilling.tax,
+                          billing_total: childBilling.total,
+                        }
+                      : {}),
+                  }
+                : p,
+            ),
+          );
         }
       }
     }
@@ -3806,7 +3965,7 @@ const handlePackageCreated = (pkg: Package) => {
     if (boxIds.length > 0) {
       const { data: checkins, error: checkinError } = await supabase
         .from("paquetes_checkin")
-        .select("paquete_id, alto, ancho, largo, peso, cargos_adicionales, creado_en")
+        .select("paquete_id, alto, ancho, largo, peso, cargos_adicionales, parent_box_id, creado_en")
         .in("paquete_id", boxIds)
         .order("creado_en", { ascending: false });
       if (checkinError) {
@@ -3821,7 +3980,7 @@ const handlePackageCreated = (pkg: Package) => {
         const hasDimensions = [checkin?.alto, checkin?.ancho, checkin?.largo].every((value) => Number.isFinite(Number(value)) && Number(value) > 0);
         if (!hasDimensions) return true;
         const hasBilling = Number.isFinite(Number(pkg.billing_total)) && Number(pkg.billing_total) > 0;
-        return !hasBilling && !calculateWorkflowBilling({ tipo_paquete: pkg.type, ...checkin });
+        return !hasBilling && !calculateWorkflowBilling({ tipo_paquete: pkg.type, ...checkin, cargos_adicionales: workflowBillingCharges(checkin), pricing: workflowPricing });
       });
       if (blocked.length > 0) {
         alert(isEs
@@ -3831,7 +3990,8 @@ const handlePackageCreated = (pkg: Package) => {
       }
       for (const pkg of checkInPackages.filter((item) => isBox({ tipo_paquete: item.type }))) {
         if (Number.isFinite(Number(pkg.billing_total)) && Number(pkg.billing_total) > 0) continue;
-        const billing = calculateWorkflowBilling({ tipo_paquete: pkg.type, ...latestCheckin.get(String(pkg.id)) });
+        const checkin = latestCheckin.get(String(pkg.id));
+        const billing = calculateWorkflowBilling({ tipo_paquete: pkg.type, ...checkin, cargos_adicionales: workflowBillingCharges(checkin), pricing: workflowPricing });
         if (!billing) continue;
         const { error: billingError } = await supabase.from("paquetes_registro").update({
           billing_subtotal: billing.subtotal,
@@ -4345,6 +4505,7 @@ const handlePackageCreated = (pkg: Package) => {
               onPaymentRecorded={cargarPaquetes}
               onDeleteInvoice={isAdmin ? (handleDeleteInvoice as any) : undefined}
               onCreateManualInvoice={handleCreateManualInvoice}
+              consolidationFee={workflowPricing.consolidationFee}
               canReversePayments={isAdmin}
               onApplyLateFee={canEditInvoiceAddOns ? handleApplyLateFee : undefined}
             />
@@ -4558,7 +4719,7 @@ const handlePackageCreated = (pkg: Package) => {
                 <div className="ga-invoice-editor-grid" style={{ gridTemplateColumns: "minmax(220px, 1fr) 120px auto" }}>
                   <select className="ga-input" value={invoiceCatalogItemId} onChange={(event) => setInvoiceCatalogItemId(event.target.value)}>
                     <option value="">{isEs ? "Seleccione un artículo" : "Select a billable item"}</option>
-                    {BILLABLE_INVOICE_ITEMS.map((item) => (
+                    {configuredCatalogItems.map((item) => (
                       <option key={item.id} value={item.id}>{item.label} — ${item.unitPrice.toFixed(2)} / {item.unit}</option>
                     ))}
                   </select>
@@ -4610,12 +4771,17 @@ const handlePackageCreated = (pkg: Package) => {
                 clientNumber={invoicePackage.numeroCliente ?? undefined}
                 tracking={invoicePackage.tracking}
                 carrier={invoicePackage.carrier}
-                typeLabel={invoicePackage.type === "PACKAGE" && invoicePackage.consolidatedIntoBoxTracking ? "Consolidated package" : getCategoryLabel(invoicePackage.type, false)}
+                typeLabel={isParentLinkedPackage(invoicePackage) ? "Consolidated package" : getCategoryLabel(invoicePackage.type, false)}
                 boxSize={invoiceBoxSize}
                 contents={invoicePackage.dims}
                 extraCharges={invoiceExtraCharges}
                 isConsolidationBox={invoiceIsConsolidationBox}
                 consolidatedPackagesCount={invoicePackage.consolidationCount ?? undefined}
+                consolidatedPackages={invoiceIsConsolidationBox
+                  ? packages
+                      .filter((candidate) => candidate.id !== invoicePackage.id && candidate.consolidatedIntoBoxTracking === invoicePackage.tracking)
+                      .map((candidate) => ({ id: candidate.id, tracking: candidate.tracking, typeLabel: getCategoryLabel(candidate.type, false) }))
+                  : undefined}
                 billingSubtotal={invoicePackage.billing_subtotal ?? null}
                 billingTax={invoicePackage.billing_tax ?? null}
                 billingTotal={invoicePackage.billing_total ?? null}

@@ -357,6 +357,7 @@ export async function POST(request: Request) {
       tipo_cuenta: allowanceCustomer?.tipo_cuenta,
       prepaid_rate_per_cubic_foot: allowanceCustomer?.prepaid_rate_per_cubic_foot,
       pricing,
+      parent_box_id: null,
       ...dimensions,
       cargos_adicionales: value("cargos_adicionales"),
     });
@@ -441,7 +442,7 @@ export async function PATCH(request: Request) {
     const changedFields: string[] = (Object.keys(update) as Array<keyof typeof update>).filter((field) => String(existingPackage[field] ?? "") !== String(update[field] ?? ""));
     const hasCheckinFields = [body?.alto, body?.ancho, body?.largo, body?.peso, body?.cargos_adicionales, body?.problem_category].some((value) => value !== undefined);
     const { data: existingCheckin } = hasCheckinFields
-      ? await supabase.from("paquetes_checkin").select("id, alto, ancho, largo, peso, cargos_adicionales, problema, problema_notas, problema_categoria").eq("paquete_id", id).order("creado_en", { ascending: false }).limit(1).maybeSingle()
+      ? await supabase.from("paquetes_checkin").select("id, alto, ancho, largo, peso, cargos_adicionales, problema, problema_notas, problema_categoria, parent_box_id").eq("paquete_id", id).order("creado_en", { ascending: false }).limit(1).maybeSingle()
       : { data: null };
     if (actor.role !== "admin" && body?.cargos_adicionales !== undefined) {
       const priorCharges = String(existingCheckin?.cargos_adicionales || "").trim();
@@ -457,6 +458,7 @@ export async function PATCH(request: Request) {
       problema: problemCategoryKey ? true : Boolean(existingCheckin?.problema),
       problema_categoria: problemCategoryKey || existingCheckin?.problema_categoria || null,
       problema_notas: problemCategoryKey ? `Problem category: ${PROBLEM_CATEGORY_LABELS[problemCategoryKey]}` : existingCheckin?.problema_notas || null,
+      parent_box_id: existingCheckin?.parent_box_id || null,
     } : null;
     const { data: billingCustomer } = checkinUpdate && customerId
       ? await supabase.from("numero_cliente").select("tipo_cuenta, prepaid_rate_per_cubic_foot").eq("id", customerId).maybeSingle()

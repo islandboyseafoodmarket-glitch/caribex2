@@ -24,13 +24,15 @@ import ExpensesAdmin from "./ExpensesAdmin";
 import { formatStaffDateTime } from "../../lib/staff-date-format";
 import InvoicePreview, { type InvoicePreviewProps } from "../../components/InvoicePreview";
 import InvoiceViewModal, { type InvoiceViewData } from "../../components/InvoiceViewModal";
-import { BILLABLE_INVOICE_ITEMS, INVOICE_ADDITIONAL_CHARGE_OPTIONS, INVOICE_DISCOUNTS, SALES_TAX_RATE, formatCatalogCharge, roundMoney } from "../../lib/invoice-pricing";
+import { INVOICE_ADDITIONAL_CHARGE_OPTIONS, INVOICE_DISCOUNTS, SALES_TAX_RATE, formatCatalogCharge, roundMoney } from "../../lib/invoice-pricing";
+import { getConfiguredBillableInvoiceItems } from "../../lib/invoice-catalog-pricing";
 import { INVOICE_FILTER_COLORS, tabColorStyle } from "../../lib/shipment-colors";
 import { FERRY_PORT_LABELS, FERRY_PORT_ORDER } from "../../lib/shipping-rules";
 import { isInvoiceOnlyShipment } from "../../lib/shipment-eligibility";
 import { applyShipmentVisibility, visibleShipments } from "../../lib/shipment-visibility";
 import { CARIBEX_LABEL_TAB_VERSION } from "../../lib/caribex-label-version";
 import { CLIENT360_TAB_VERSION } from "../../lib/client360-version";
+import { loadConsolidatedInvoicePackages } from "../../lib/invoice-consolidation";
 import { CRM_TAB_VERSION } from "../../lib/crm-version";
 import { SHIPMENTS_TAB_VERSION } from "../../lib/shipments-version";
 import { INVOICES_TAB_VERSION, FERRY_MANIFEST_TAB_VERSION, CONTAINERS_TAB_VERSION, ADMIN_UPDATES_TAB_VERSION } from "../../lib/operations-versions";
@@ -510,7 +512,10 @@ const App = () => {
     const response = await fetch("/api/admin/invoice-pricing-settings", { headers: { Authorization: `Bearer ${token}` } });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(payload.error || "Unable to load invoice pricing settings");
-    if (payload.settings) setInvoicePricingSettings(payload.settings as InvoicePricingSettings);
+    if (payload.settings) {
+      setInvoicePricingSettings(payload.settings as InvoicePricingSettings);
+      invoicePricingSettingsLoadedRef.current = true;
+    }
   }, []);
 
   const saveInvoicePricingSettings = async () => {
@@ -524,7 +529,10 @@ const App = () => {
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.error || "Unable to save invoice pricing settings");
-      if (payload.settings) setInvoicePricingSettings(payload.settings as InvoicePricingSettings);
+      if (payload.settings) {
+        setInvoicePricingSettings(payload.settings as InvoicePricingSettings);
+        invoicePricingSettingsLoadedRef.current = true;
+      }
       setAdminNotice("Invoice pricing settings saved. They apply to future and recalculated invoices.");
     } catch (error) {
       setAdminNotice(error instanceof Error ? error.message : "Unable to save invoice pricing settings");
@@ -572,6 +580,11 @@ const App = () => {
   const [manualInvoiceCustomPrice, setManualInvoiceCustomPrice] = useState("");
   type InvoicePricingSettings = { handling_fee_percent: number; business_cubic_foot_rate: number; prepaid_cubic_foot_rate: number; fragile_cubic_foot_rate: number; consolidation_fee: number; updated_at?: string | null };
   const [invoicePricingSettings, setInvoicePricingSettings] = useState<InvoicePricingSettings>({ handling_fee_percent: 15, business_cubic_foot_rate: 18, prepaid_cubic_foot_rate: 18, fragile_cubic_foot_rate: 25, consolidation_fee: 2.5 });
+  const invoicePricingSettingsLoadedRef = useRef(false);
+  const configuredCatalogItems = useMemo(
+    () => getConfiguredBillableInvoiceItems(invoicePricingSettings.consolidation_fee),
+    [invoicePricingSettings.consolidation_fee],
+  );
   const [invoicePricingSettingsSaving, setInvoicePricingSettingsSaving] = useState(false);
   const [manualInvoiceCustomLines, setManualInvoiceCustomLines] = useState<{ description: string; quantity: number; unitPrice: number }[]>([]);
 
@@ -922,6 +935,13 @@ const App = () => {
     // from one Admin tab into another.
     setAdminNotice(null);
   }, [activeTab]);
+
+  useEffect(() => {
+    if (activeTab !== "facturas" || invoicePricingSettingsLoadedRef.current) return;
+    void cargarInvoicePricingSettings().catch((error) => {
+      setAdminNotice(error instanceof Error ? error.message : "Unable to load invoice pricing settings");
+    });
+  }, [activeTab, cargarInvoicePricingSettings]);
 
   const generateNewBoxLabels = async (requestedCount = newBoxLabelCount) => {
     const count = Math.min(100, Math.max(1, Math.floor(Number(requestedCount) || 1)));
@@ -1883,7 +1903,7 @@ const App = () => {
           tracking: manualInvoiceForm.tracking.trim() || undefined,
           description: manualInvoiceForm.description.trim(),
           additional_charges: [...selectedCharges.map(([label, amount]) => `${label} (+$${Number(amount).toFixed(2)})`), ...pendingCatalogLines.map((line) => {
-            const item = BILLABLE_INVOICE_ITEMS.find((candidate) => candidate.id === line.itemId);
+            const item = configuredCatalogItems.find((candidate) => candidate.id === line.itemId);
             return item ? formatCatalogCharge(item, line.quantity) : null;
           }).filter((charge): charge is string => Boolean(charge))].join(", ") || null,
           custom_items: manualInvoiceCustomLines,
@@ -2133,9 +2153,9 @@ const App = () => {
       .order("creado_en", { ascending: false })
       .limit(1)
       .maybeSingle();
-    const { data: consolidated } = checkin?.consolidacion
-      ? await supabase.from("paquetes_checkin").select("paquete_id").eq("parent_box_id", factura.id)
-      : { data: [] as { paquete_id: string }[] };
+    const consolidated = !checkin?.parent_box_id && /\b(box|caja)\b/i.test(factura.tipo_paquete || "")
+      ? await loadConsolidatedInvoicePackages(supabase, factura.id)
+      : [];
     invoicePrintWindowRef.current = printWindow;
     setInvoicePrintData({
       clientName: factura.clienteNombre,
@@ -2147,6 +2167,7 @@ const App = () => {
       extraCharges: String(checkin?.cargos_adicionales || "").split(",").map((item) => item.trim()).filter(Boolean),
       isConsolidationBox: Boolean(checkin?.consolidacion) && !checkin?.parent_box_id,
       consolidatedPackagesCount: consolidated?.length || 0,
+      consolidatedPackages: consolidated,
       billingSubtotal: factura.subtotal,
       billingTax: factura.tax,
       billingTotal: factura.total,
@@ -2163,9 +2184,9 @@ const App = () => {
     setActualInvoicePreviewLoading(true);
     setActualInvoicePreview({ clientName: factura.clienteNombre, clientNumber: factura.clienteNumero, invoiceNumber: factura.invoice_number, clientEmail: factura.clienteEmail, tracking: factura.tracking, carrier: factura.carrier, typeLabel: factura.tipo_paquete || "Shipment", contents: factura.contenido, billingSubtotal: factura.subtotal, billingTax: factura.tax, billingTotal: factura.total, serviceDate: factura.creado_en, invoiceStatus: factura.invoice_status });
     const { data: checkin } = await supabase.from("paquetes_checkin").select("alto, ancho, largo, cargos_adicionales, consolidacion, parent_box_id").eq("paquete_id", factura.id).order("creado_en", { ascending: false }).limit(1).maybeSingle();
-    const { data: consolidated } = checkin?.consolidacion ? await supabase.from("paquetes_checkin").select("paquete_id").eq("parent_box_id", factura.id) : { data: [] as { paquete_id: string }[] };
+    const consolidated = !checkin?.parent_box_id && /\b(box|caja)\b/i.test(factura.tipo_paquete || "") ? await loadConsolidatedInvoicePackages(supabase, factura.id) : [];
     const dimensions = [checkin?.largo, checkin?.ancho, checkin?.alto].map(Number);
-    setActualInvoicePreview({ clientName: factura.clienteNombre, clientNumber: factura.clienteNumero, invoiceNumber: factura.invoice_number, clientEmail: factura.clienteEmail, tracking: factura.tracking, carrier: factura.carrier, typeLabel: checkin?.parent_box_id && String(factura.tipo_paquete || "").toUpperCase() === "PACKAGE" ? "Consolidated package" : factura.tipo_paquete || "Shipment", boxSize: dimensions.every((value) => Number.isFinite(value) && value > 0) ? dimensions.join(" x ") : null, contents: factura.contenido, extraCharges: String(checkin?.cargos_adicionales || "").split(",").map((item) => item.trim()).filter(Boolean), isConsolidationBox: Boolean(checkin?.consolidacion) && !checkin?.parent_box_id, consolidatedPackagesCount: consolidated?.length || 0, billingSubtotal: factura.subtotal, billingTax: factura.tax, billingTotal: factura.total, serviceDate: factura.creado_en, invoiceStatus: factura.invoice_status, paymentMethod: factura.payment_method, paymentNotes: factura.payment_notes, paymentReference: factura.payment_reference, paymentDate: factura.payment_date, invoiceSentAt: factura.invoice_sent_at, lateFeeApplied: factura.late_fee_applied });
+    setActualInvoicePreview({ clientName: factura.clienteNombre, clientNumber: factura.clienteNumero, invoiceNumber: factura.invoice_number, clientEmail: factura.clienteEmail, tracking: factura.tracking, carrier: factura.carrier, typeLabel: checkin?.parent_box_id && String(factura.tipo_paquete || "").toUpperCase() === "PACKAGE" ? "Consolidated package" : factura.tipo_paquete || "Shipment", boxSize: dimensions.every((value) => Number.isFinite(value) && value > 0) ? dimensions.join(" x ") : null, contents: factura.contenido, extraCharges: String(checkin?.cargos_adicionales || "").split(",").map((item) => item.trim()).filter(Boolean), isConsolidationBox: Boolean(checkin?.consolidacion) && !checkin?.parent_box_id, consolidatedPackagesCount: consolidated?.length || 0, consolidatedPackages: consolidated, billingSubtotal: factura.subtotal, billingTax: factura.tax, billingTotal: factura.total, serviceDate: factura.creado_en, invoiceStatus: factura.invoice_status, paymentMethod: factura.payment_method, paymentNotes: factura.payment_notes, paymentReference: factura.payment_reference, paymentDate: factura.payment_date, invoiceSentAt: factura.invoice_sent_at, lateFeeApplied: factura.late_fee_applied });
     setActualInvoicePreviewLoading(false);
   };
 
@@ -3199,7 +3220,7 @@ const App = () => {
           </div>
           {activeTab !== 'labels' && <span style={{ flexShrink: 0, border: '1px solid #bfdbfe', borderRadius: '999px', background: '#eff6ff', color: '#1d4ed8', padding: '0.3rem 0.65rem', fontSize: '0.74rem', fontWeight: 800, whiteSpace: 'nowrap' }}>{activeTab === 'reports' ? `Web Reports Volume ${webTabVersion(activeTab)}` : `Web ${webTabLabel(activeTab)} v${webTabVersion(activeTab)}`}</span>}
           {activeTab === 'facturas' && (
-            <button type="button" className="pa-primary-btn" onClick={() => { setManualInvoiceError(null); setIsManualInvoiceOpen(true); }} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', whiteSpace: 'nowrap' }}>
+            <button type="button" className="pa-primary-btn" onClick={() => { setManualInvoiceError(null); setIsManualInvoiceOpen(true); if (!invoicePricingSettingsLoadedRef.current) void cargarInvoicePricingSettings(); }} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', whiteSpace: 'nowrap' }}>
               <Plus size={16} /> Create invoice
             </button>
           )}
@@ -4559,7 +4580,7 @@ const App = () => {
                   <label htmlFor="manual-invoice-catalog-item">Catalog item</label>
                   <select id="manual-invoice-catalog-item" className="pa-input" value={manualInvoiceCatalogItem} onChange={(event) => setManualInvoiceCatalogItem(event.target.value)}>
                     <option value="">Select an item</option>
-                    {BILLABLE_INVOICE_ITEMS.map((item) => <option key={item.id} value={item.id}>{item.label} — ${item.unitPrice.toFixed(2)} / {item.unit}</option>)}
+                    {configuredCatalogItems.map((item) => <option key={item.id} value={item.id}>{item.label} — ${item.unitPrice.toFixed(2)} / {item.unit}</option>)}
                   </select>
                 </div>
                 <div className="pa-field">
@@ -4568,7 +4589,7 @@ const App = () => {
                 </div>
                 <button type="button" className="pa-secondary-btn" onClick={addManualInvoiceCatalogLine} disabled={!manualInvoiceCatalogItem}>Add item</button>
               </div>
-              {manualInvoiceCatalogLines.length > 0 && <div style={{ display: 'grid', gap: '0.35rem', marginTop: '0.6rem' }}>{manualInvoiceCatalogLines.map((line) => { const item = BILLABLE_INVOICE_ITEMS.find((candidate) => candidate.id === line.itemId); if (!item) return null; return <div key={line.itemId} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', padding: '0.45rem 0.6rem', borderRadius: '0.5rem', background: '#f8fafc', color: '#475569', fontSize: '0.82rem' }}><span>{formatCatalogCharge(item, line.quantity)}</span><button type="button" className="pa-close-btn" style={{ fontSize: '1rem' }} onClick={() => setManualInvoiceCatalogLines((previous) => previous.filter((candidate) => candidate.itemId !== line.itemId))} aria-label={`Remove ${item.label}`}>×</button></div>; })}</div>}
+              {manualInvoiceCatalogLines.length > 0 && <div style={{ display: 'grid', gap: '0.35rem', marginTop: '0.6rem' }}>{manualInvoiceCatalogLines.map((line) => { const item = configuredCatalogItems.find((candidate) => candidate.id === line.itemId); if (!item) return null; return <div key={line.itemId} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', padding: '0.45rem 0.6rem', borderRadius: '0.5rem', background: '#f8fafc', color: '#475569', fontSize: '0.82rem' }}><span>{formatCatalogCharge(item, line.quantity)}</span><button type="button" className="pa-close-btn" style={{ fontSize: '1rem' }} onClick={() => setManualInvoiceCatalogLines((previous) => previous.filter((candidate) => candidate.itemId !== line.itemId))} aria-label={`Remove ${item.label}`}>×</button></div>; })}</div>}
             </div>
             <div style={{ marginTop: '1rem', paddingTop: '0.85rem', borderTop: '1px solid #e2e8f0' }}>
               <div style={{ fontWeight: 700, color: '#334155', fontSize: '0.85rem', marginBottom: '0.45rem' }}>Custom line item</div>

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { parseInvoiceChargeLine, invalidInvoiceChargeLines, roundMoney } from "@/lib/invoice-pricing";
 import { getInvoicePricingSettings } from "@/lib/invoice-settings-server";
+import { formatConsolidationFeeCharge } from "@/lib/workflow-billing";
 
 function adminClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -21,6 +22,24 @@ async function actor(request: Request, supabase: SupabaseClient) {
   if (!admin && !staff) throw new Error("Staff access is required");
   return { user: data.user, name: admin ? "Admin" : staff?.nombre || staff?.nombre_personal || data.user.email || "Staff", role: admin ? "admin" : "staff" };
 }
+
+function isConsolidationDescription(description: string) {
+  return /^consolidation(?:\s+fee)?(?:\s+×\s+\d+)?$/i.test(description.trim());
+}
+
+function repriceConsolidationChargeLine(line: string, consolidationFee: number) {
+  const parsed = parseInvoiceChargeLine(line);
+  if (!isConsolidationDescription(parsed.description)) return line;
+  const quantityMatch = parsed.description.match(/×\s*(\d+)\s*$/i);
+  const quantity = quantityMatch ? Number(quantityMatch[1]) : 1;
+  if (!Number.isInteger(quantity) || quantity < 1) return line;
+  return formatConsolidationFeeCharge(roundMoney(consolidationFee * quantity));
+}
+
+function isConfiguredZeroConsolidationLine(line: string, consolidationFee: number) {
+  return consolidationFee === 0 && isConsolidationDescription(parseInvoiceChargeLine(line).description) && parseInvoiceChargeLine(line).amount === 0;
+}
+
 export async function POST(request: Request) {
   try {
     const supabase = adminClient();
@@ -40,10 +59,11 @@ export async function POST(request: Request) {
       return `${description} × ${quantity} (+$${amount.toFixed(2)})`;
     }).filter((line): line is string => Boolean(line));
     if (customItems.length !== customChargeLines.length) return NextResponse.json({ error: "Each custom item needs a description, quantity, and positive unit price" }, { status: 400 });
-    const allChargeLines = [...chargeLines, ...customChargeLines];
+    const pricing = await getInvoicePricingSettings(supabase);
+    const allChargeLines = [...chargeLines, ...customChargeLines].map((line) => repriceConsolidationChargeLine(line, pricing.consolidationFee));
     const fragileChargeLine = allChargeLines.find((line) => /fragile shipment|fragile.*cubic|cargo por envio fragil/i.test(line));
     if (fragileChargeLine) return NextResponse.json({ error: "Fragile shipment charges can only be selected and calculated during Check In." }, { status: 400 });
-    const invalidChargeLines = invalidInvoiceChargeLines(allChargeLines);
+    const invalidChargeLines = invalidInvoiceChargeLines(allChargeLines).filter((line) => !isConfiguredZeroConsolidationLine(line, pricing.consolidationFee));
     if (invalidChargeLines.length) return NextResponse.json({ error: `Each selected charge needs a positive amount: ${invalidChargeLines.join(", ")}` }, { status: 400 });
     const invoiceNote = String(body?.description ?? "").trim();
     const description = invoiceNote || allChargeLines.map((line) => parseInvoiceChargeLine(line).description).join(", ") || "Manual invoice";
@@ -54,7 +74,6 @@ export async function POST(request: Request) {
     if (customerId && !customer) return NextResponse.json({ error: "Customer not found" }, { status: 404 });
     const finalSubtotal = roundMoney(allChargeLines.reduce((sum, line) => sum + parseInvoiceChargeLine(line).amount, 0));
     if (finalSubtotal <= 0) return NextResponse.json({ error: "The selected items do not have a billable amount" }, { status: 400 });
-    const pricing = await getInvoicePricingSettings(supabase);
     const taxEnabled = staff.role === "admin" && typeof body?.tax_enabled === "boolean" ? body.tax_enabled : true;
     const finalTax = taxEnabled ? roundMoney(finalSubtotal * pricing.handlingFeeRate) : 0;
     const finalTotal = roundMoney(finalSubtotal + finalTax);

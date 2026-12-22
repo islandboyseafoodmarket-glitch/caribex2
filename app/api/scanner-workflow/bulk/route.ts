@@ -132,7 +132,7 @@ export async function POST(request: Request) {
 
     const { data: checkins, error: checkinError } = await supabase
       .from("paquetes_checkin")
-      .select("paquete_id, alto, ancho, largo, peso, cargos_adicionales, creado_en")
+      .select("paquete_id, alto, ancho, largo, peso, cargos_adicionales, parent_box_id, creado_en")
       .in("paquete_id", ids)
       .order("creado_en", { ascending: false });
     if (checkinError) throw checkinError;
@@ -158,6 +158,7 @@ export async function POST(request: Request) {
           ...checkin,
           tipo_cuenta: customer?.tipo_cuenta,
           prepaid_rate_per_cubic_foot: customer?.prepaid_rate_per_cubic_foot,
+          parent_box_id: checkin?.parent_box_id || null,
           pricing,
         });
         if (!billing) {

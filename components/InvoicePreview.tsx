@@ -19,6 +19,7 @@ export type InvoicePreviewProps = {
   extraCharges?: string[];
   isConsolidationBox?: boolean;
   consolidatedPackagesCount?: number;
+  consolidatedPackages?: { id: string; tracking: string; typeLabel?: string }[];
   billingSubtotal?: number | null;
   billingTax?: number | null;
   billingTotal?: number | null;
@@ -51,7 +52,7 @@ type DisplayExtraCharge = {
   isHandling: boolean;
 };
 
-function getDisplayExtraCharges(labels: string[]): DisplayExtraCharge[] {
+function getDisplayExtraCharges(labels: string[], hideConsolidationFee = false): DisplayExtraCharge[] {
   const regular: DisplayExtraCharge[] = [];
   const consolidation = new Map<string, DisplayExtraCharge>();
   const handling: DisplayExtraCharge[] = [];
@@ -62,6 +63,10 @@ function getDisplayExtraCharges(labels: string[]): DisplayExtraCharge[] {
     const normalizedDescription = description.toLowerCase();
     const isConsolidation = normalizedDescription === "consolidation fee";
     const isHandling = normalizedDescription === "handling fees" && parsed.amount === 0;
+
+    if (isConsolidation && hideConsolidationFee) {
+      continue;
+    }
 
     if (isConsolidation) {
       const existing = consolidation.get(normalizedDescription);
@@ -101,6 +106,7 @@ const InvoicePreview: React.FC<InvoicePreviewProps> = ({
   extraCharges,
   isConsolidationBox,
   consolidatedPackagesCount,
+  consolidatedPackages,
   billingSubtotal,
   billingTax,
   billingTotal,
@@ -133,7 +139,9 @@ const InvoicePreview: React.FC<InvoicePreviewProps> = ({
   // de extraCharges. Esto es solo para mostrar la factura; no modifica los
   // montos ya guardados en la BD.
   const extrasList = extraCharges || [];
-  const displayExtraCharges = getDisplayExtraCharges(extrasList);
+  const isConsolidatedPackage = typeLabel.trim().replace(/\s+/g, " ").toLowerCase() === "consolidated package";
+  const displayExtraCharges = getDisplayExtraCharges(extrasList, isConsolidatedPackage)
+    .filter((charge) => !isConsolidatedPackage || !charge.isHandling);
   const isBoxItem = /\b(box|caja)\b/i.test(typeLabel.trim());
   const isManualInvoice = /manual\s+invoice/i.test(carrier || "");
   const itemLabel = isManualInvoice
@@ -151,15 +159,16 @@ const InvoicePreview: React.FC<InvoicePreviewProps> = ({
     lateFeeApplied && "Late fee: 5% applied",
   ].filter(Boolean) as string[];
 
-  const hasHandling = extrasList.some((label) => {
+  const hasHandling = !isConsolidatedPackage && extrasList.some((label) => {
     const parsed = parseInvoiceChargeLine(label);
-    return parsed.description === "Handling fees" && parsed.amount === 0;
+    return parsed.description.trim().toLowerCase() === "handling fees" && parsed.amount === 0;
   });
 
-  const sumFixedExtras = displayExtraCharges.reduce(
+  const displayedFixedExtras = displayExtraCharges.reduce(
     (acc, charge) => acc + (charge.isHandling ? 0 : charge.amount),
     0,
   );
+  const sumFixedExtras = displayedFixedExtras;
 
   let baseAmount = subtotal;
   let handlingAmount = 0;
@@ -169,14 +178,14 @@ const InvoicePreview: React.FC<InvoicePreviewProps> = ({
       // Fórmula: subtotal = base + extrasFijos + 0.15 * base = 1.15 * base + extrasFijos
       // => base = (subtotal - extrasFijos) / 1.15
       const rawBase = (subtotal - sumFixedExtras) / 1.15;
-      if (!Number.isNaN(rawBase) && rawBase > 0) {
+      if (Number.isFinite(rawBase) && rawBase >= 0) {
         baseAmount = rawBase;
         handlingAmount = baseAmount * 0.15;
       }
     } else {
       // Sin manejo de carga: subtotal = base + extrasFijos
       const rawBase = subtotal - sumFixedExtras;
-      if (!Number.isNaN(rawBase) && rawBase > 0) {
+      if (Number.isFinite(rawBase) && rawBase >= 0) {
         baseAmount = rawBase;
       }
     }
@@ -189,6 +198,11 @@ const InvoicePreview: React.FC<InvoicePreviewProps> = ({
     }
     return charge.amount;
   };
+  const itemChargeAmount = baseAmount;
+  const actualConsolidatedPackages = (consolidatedPackages || []).filter((child) => {
+    const childType = child.typeLabel?.trim().replace(/\s+/g, " ").toLowerCase();
+    return !childType || childType === "package" || childType === "consolidated package";
+  });
 
   return (
     <div
@@ -333,8 +347,8 @@ const InvoicePreview: React.FC<InvoicePreviewProps> = ({
                 </div>
                 <div style={{ fontSize: 11, color: "#6b7280" }}>Tracking: {tracking}</div>
               </td>
-              <td style={{ textAlign: "right" }}>${baseAmount.toFixed(2)}</td>
-              <td style={{ textAlign: "right" }}>${baseAmount.toFixed(2)}</td>
+              <td style={{ textAlign: "right" }}>${itemChargeAmount.toFixed(2)}</td>
+              <td style={{ textAlign: "right" }}>${itemChargeAmount.toFixed(2)}</td>
             </tr>}
 
             {displayExtraCharges.map((charge, idx) => {
@@ -364,19 +378,30 @@ const InvoicePreview: React.FC<InvoicePreviewProps> = ({
               );
             })}
 
-            {isConsolidationBox && typeof consolidatedPackagesCount === "number" && (
-              <tr style={{ borderBottom: "1px solid #e5e7eb" }}>
-                <td style={{ padding: "8px 0" }}>
-                  <div>
-                    {consolidatedPackagesCount > 0
-                      ? `Consolidations: ${consolidatedPackagesCount}`
-                      : "Consolidations"}
-                  </div>
-                </td>
-                <td style={{ textAlign: "right" }}>$0.00</td>
-                <td style={{ textAlign: "right" }}>$0.00</td>
-              </tr>
-            )}
+            {isBoxItem && actualConsolidatedPackages.length > 0
+              ? actualConsolidatedPackages.map((child) => (
+                <tr key={`consolidated-${child.id}`} style={{ borderBottom: "1px solid #e5e7eb" }}>
+                  <td style={{ padding: "8px 0" }}>
+                    <div>Consolidated package</div>
+                    <div style={{ fontSize: 11, color: "#6b7280" }}>Tracking: {child.tracking}</div>
+                  </td>
+                  <td style={{ textAlign: "right" }}></td>
+                  <td style={{ textAlign: "right" }}></td>
+                </tr>
+              ))
+              : isConsolidationBox && typeof consolidatedPackagesCount === "number" && (
+                <tr style={{ borderBottom: "1px solid #e5e7eb" }}>
+                  <td style={{ padding: "8px 0" }}>
+                    <div>
+                      {consolidatedPackagesCount > 0
+                        ? `Consolidations: ${consolidatedPackagesCount}`
+                        : "Consolidations"}
+                    </div>
+                  </td>
+                  <td style={{ textAlign: "right" }}>$0.00</td>
+                  <td style={{ textAlign: "right" }}>$0.00</td>
+                </tr>
+              )}
           </tbody>
         </table>
       </section>
