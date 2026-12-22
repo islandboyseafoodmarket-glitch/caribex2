@@ -10,6 +10,14 @@ export type AdminUpdate = {
 export const RECENT_ADMIN_UPDATES: AdminUpdate[] = [
   {
     date: "2026-12-22",
+    version: "Invoices v1.0.11 · CRM v1.0.11",
+    area: "Parent invoices and consolidated child packages",
+    platform: "Admin, CRM, customer portal, invoice email, and scanner workflows",
+    summary: "Consolidated child packages are no longer treated as standalone customer invoices. Parent invoice previews and customer-facing invoices retain child tracking numbers, include stored child charges in the combined subtotal, tax, and total, and show parent box dimensions. The CRM preview retains the formatted port name without adding a Port label, capitalizes customer names, and removes misleading zero-consolidation summaries. Direct child invoice sends and portal access are blocked while shipment records and parent links remain unchanged. TypeScript, repository tests, and the production build passed. This records committed source only; no production database changes, invoice deletion, payment changes, email sends, or deployment verification were performed.",
+    reference: "this commit: Consolidate child charges into parent invoices",
+  },
+  {
+    date: "2026-12-22",
     version: "Ferry v1.0.12 · Updates v1.0.7",
     area: "Booking-number password confirmation loop",
     platform: "Admin and authorized Staff ferry booking edits",

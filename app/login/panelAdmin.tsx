@@ -1776,7 +1776,7 @@ const App = () => {
         ? await Promise.all([
             supabase.from("contenedor_paquetes").select("paquete_id, contenedor_id").in("paquete_id", packageIds),
             supabase.from("contenedores").select("id, codigo"),
-            supabase.from("paquetes_checkin").select("paquete_id, problema, problema_notas, cargos_adicionales, creado_en").in("paquete_id", packageIds).order("creado_en", { ascending: false }),
+            supabase.from("paquetes_checkin").select("paquete_id, parent_box_id, problema, problema_notas, cargos_adicionales, creado_en").in("paquete_id", packageIds).order("creado_en", { ascending: false }),
           ])
         : [{ data: [] }, { data: [] }, { data: [] }];
       const containerById = new Map((containers || []).map((container: any) => [container.id, container.codigo]));
@@ -1787,13 +1787,13 @@ const App = () => {
         current.labels.push(containerById.get(link.contenedor_id) || link.contenedor_id);
         containersByPackage.set(link.paquete_id, current);
       });
-      const checkinByPackage = new Map<string, { problema?: boolean | null; problema_notas?: string | null; cargos_adicionales?: string | null }>();
+      const checkinByPackage = new Map<string, { parent_box_id?: string | null; problema?: boolean | null; problema_notas?: string | null; cargos_adicionales?: string | null }>();
       (checkins || []).forEach((checkin: any) => {
         if (!checkinByPackage.has(checkin.paquete_id)) {
           checkinByPackage.set(checkin.paquete_id, checkin);
         }
       });
-      const mapped = visibleData.map((row: any) => ({
+      const mapped = visibleData.filter((row: any) => !checkinByPackage.get(row.id)?.parent_box_id).map((row: any) => ({
         id: row.id as string,
         tracking: (row.tracking as string) || "-",
         invoice_number: (row.invoice_number as string | null) ?? null,

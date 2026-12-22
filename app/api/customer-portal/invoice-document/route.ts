@@ -31,6 +31,10 @@ export async function GET(request: Request) {
       .not("billing_total", "is", null).maybeSingle();
     if (invoiceError) throw invoiceError;
     if (!invoice) return NextResponse.json({ error: "Invoice not found for this customer" }, { status: 404 });
+    const { data: invoiceCheckin, error: invoiceCheckinError } = await supabase.from("paquetes_checkin")
+      .select("parent_box_id").eq("paquete_id", invoice.id).order("creado_en", { ascending: false }).limit(1).maybeSingle();
+    if (invoiceCheckinError) throw invoiceCheckinError;
+    if (invoiceCheckin?.parent_box_id) return NextResponse.json({ error: "This package is included on its parent box invoice" }, { status: 404 });
 
     // The send-invoice route persists the same invoice number on its grouped rows.
     // Unsent/unnumbered invoices remain individual; never guess or mix customers.

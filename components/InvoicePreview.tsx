@@ -19,7 +19,7 @@ export type InvoicePreviewProps = {
   extraCharges?: string[];
   isConsolidationBox?: boolean;
   consolidatedPackagesCount?: number;
-  consolidatedPackages?: { id: string; tracking: string; typeLabel?: string }[];
+  consolidatedPackages?: { id: string; tracking: string; typeLabel?: string; subtotal?: number | null; tax?: number | null; total?: number | null }[];
   billingSubtotal?: number | null;
   billingTax?: number | null;
   billingTotal?: number | null;
@@ -203,6 +203,12 @@ const InvoicePreview: React.FC<InvoicePreviewProps> = ({
     const childType = child.typeLabel?.trim().replace(/\s+/g, " ").toLowerCase();
     return !childType || childType === "package" || childType === "consolidated package";
   });
+  const consolidatedSubtotal = actualConsolidatedPackages.reduce((sum, child) => sum + (Number.isFinite(Number(child.subtotal)) ? Number(child.subtotal) : 0), 0);
+  const consolidatedTax = actualConsolidatedPackages.reduce((sum, child) => sum + (Number.isFinite(Number(child.tax)) ? Number(child.tax) : 0), 0);
+  const consolidatedTotal = actualConsolidatedPackages.reduce((sum, child) => sum + (Number.isFinite(Number(child.total)) ? Number(child.total) : 0), 0);
+  const displayedSubtotal = subtotal + consolidatedSubtotal;
+  const displayedTax = tax + consolidatedTax;
+  const displayedTotal = total + consolidatedTotal;
 
   return (
     <div
@@ -278,7 +284,7 @@ const InvoicePreview: React.FC<InvoicePreviewProps> = ({
           <div>{safeClientName}</div>
           <div>{safeClientNumber}</div>
           {clientEmail && <div>{clientEmail}</div>}
-          {port && <div>Port: {port}</div>}
+          {port && <div>{port}</div>}
           {safeContainers && <div>Container: {safeContainers}</div>}
         </div>
 
@@ -378,18 +384,18 @@ const InvoicePreview: React.FC<InvoicePreviewProps> = ({
               );
             })}
 
-            {isBoxItem && actualConsolidatedPackages.length > 0
+            {actualConsolidatedPackages.length > 0
               ? actualConsolidatedPackages.map((child) => (
                 <tr key={`consolidated-${child.id}`} style={{ borderBottom: "1px solid #e5e7eb" }}>
                   <td style={{ padding: "8px 0" }}>
                     <div>Consolidated package</div>
                     <div style={{ fontSize: 11, color: "#6b7280" }}>Tracking: {child.tracking}</div>
                   </td>
-                  <td style={{ textAlign: "right" }}></td>
-                  <td style={{ textAlign: "right" }}></td>
+                  <td style={{ textAlign: "right" }}>${Number(child.subtotal || 0).toFixed(2)}</td>
+                  <td style={{ textAlign: "right" }}>${Number(child.subtotal || 0).toFixed(2)}</td>
                 </tr>
               ))
-              : isConsolidationBox && typeof consolidatedPackagesCount === "number" && (
+              : isConsolidationBox && typeof consolidatedPackagesCount === "number" && consolidatedPackagesCount > 0 && (
                 <tr style={{ borderBottom: "1px solid #e5e7eb" }}>
                   <td style={{ padding: "8px 0" }}>
                     <div>
@@ -422,7 +428,7 @@ const InvoicePreview: React.FC<InvoicePreviewProps> = ({
             }}
           >
             <span>Subtotal</span>
-            <span>${subtotal.toFixed(2)}</span>
+            <span>${displayedSubtotal.toFixed(2)}</span>
           </div>
           <div
             style={{
@@ -433,7 +439,7 @@ const InvoicePreview: React.FC<InvoicePreviewProps> = ({
             }}
           >
             <span>{tax > 0 ? "Handling fee (15%)" : "Handling fee (not applied)"}</span>
-            <span>${tax.toFixed(2)}</span>
+            <span>${displayedTax.toFixed(2)}</span>
           </div>
           <div
             style={{
@@ -445,7 +451,7 @@ const InvoicePreview: React.FC<InvoicePreviewProps> = ({
             }}
           >
             <span>Total Due</span>
-            <span>${total.toFixed(2)}</span>
+            <span>${displayedTotal.toFixed(2)}</span>
           </div>
         </div>
       </section>

@@ -5,6 +5,9 @@ export type ConsolidatedInvoicePackage = {
   id: string;
   tracking: string;
   typeLabel: string;
+  subtotal?: number | null;
+  tax?: number | null;
+  total?: number | null;
 };
 
 export function invoiceShipmentTypeLabel(rawType: unknown, parentBoxId: unknown): string {
@@ -35,7 +38,7 @@ export async function loadConsolidatedInvoicePackages(
     const latest = new Map<string, any>();
     for (let offset = 0; ; offset += pageSize) {
       const { data, error } = await supabase.from("paquetes_checkin")
-        .select("paquete_id, parent_box_id, creado_en, paquetes_registro:paquete_id (id, tracking, tipo_paquete, estado)")
+        .select("paquete_id, parent_box_id, creado_en, paquetes_registro:paquete_id (id, tracking, tipo_paquete, estado, billing_subtotal, billing_tax, billing_total)")
         .in("paquete_id", ids.slice(start, start + 100))
         .order("creado_en", { ascending: false })
         .order("id", { ascending: false })
@@ -48,7 +51,14 @@ export async function loadConsolidatedInvoicePackages(
       const shipment = Array.isArray(row.paquetes_registro) ? row.paquetes_registro[0] : row.paquetes_registro;
       if (String(row.parent_box_id || "") !== parentId || !shipment || !isVisibleShipment(shipment)) continue;
       if (String(shipment.tipo_paquete || "").trim().toUpperCase() !== "PACKAGE") continue;
-      packages.push({ id: String(shipment.id), tracking: String(shipment.tracking || ""), typeLabel: "Consolidated package" });
+      packages.push({
+        id: String(shipment.id),
+        tracking: String(shipment.tracking || ""),
+        typeLabel: "Consolidated package",
+        subtotal: Number.isFinite(Number(shipment.billing_subtotal)) ? Number(shipment.billing_subtotal) : null,
+        tax: Number.isFinite(Number(shipment.billing_tax)) ? Number(shipment.billing_tax) : null,
+        total: Number.isFinite(Number(shipment.billing_total)) ? Number(shipment.billing_total) : null,
+      });
     }
   }
   return packages.sort((left, right) => left.tracking.localeCompare(right.tracking));

@@ -133,6 +133,9 @@ export async function POST(request: Request) {
           .limit(1)
           .maybeSingle(),
       ]);
+      if (currentCheckin?.parent_box_id) {
+        return NextResponse.json({ error: "Consolidated child packages must be included on the parent box invoice." }, { status: 409 });
+      }
       persistedExtraCharges = String(currentCheckin?.cargos_adicionales || "")
         .split(",")
         .map((value) => value.trim())

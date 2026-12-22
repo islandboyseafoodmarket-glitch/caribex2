@@ -637,13 +637,14 @@ export async function POST(request: Request) {
         }
       }
       await supabase.from("paquetes_registro").update({ approval_status: approvalStatus }).eq("id", shipment.id);
+      if (checkin?.parent_box_id) invoice = { sent: false, reason: "Consolidated child packages are included on the parent box invoice." };
       const invoiceReadiness = await getContainerInvoiceReadiness(supabase, shipment);
-      if (!invoiceReadiness.ready) invoice = { sent: false, reason: `Invoice held until all items for this customer in the container are unloaded. Pending: ${invoiceReadiness.pending.join(", ")}` };
-      else if (shipment.invoice_status === "SENT") invoice = { sent: false, reason: "Invoice was already sent." };
-      else if (approvalStatus !== "APPROVED") invoice = { sent: false, reason: "Invoice requires review because the shipment has an internal note or photo." };
-      else if (!customer?.email) invoice = { sent: false, reason: "Customer has no email address." };
-      else if (!Number.isFinite(total) || total <= 0) invoice = { sent: false, reason: "Shipment has no valid billing total." };
-      else {
+      if (!checkin?.parent_box_id && !invoiceReadiness.ready) invoice = { sent: false, reason: `Invoice held until all items for this customer in the container are unloaded. Pending: ${invoiceReadiness.pending.join(", ")}` };
+      else if (!checkin?.parent_box_id && shipment.invoice_status === "SENT") invoice = { sent: false, reason: "Invoice was already sent." };
+      else if (!checkin?.parent_box_id && approvalStatus !== "APPROVED") invoice = { sent: false, reason: "Invoice requires review because the shipment has an internal note or photo." };
+      else if (!checkin?.parent_box_id && !customer?.email) invoice = { sent: false, reason: "Customer has no email address." };
+      else if (!checkin?.parent_box_id && (!Number.isFinite(total) || total <= 0)) invoice = { sent: false, reason: "Shipment has no valid billing total." };
+      else if (!checkin?.parent_box_id) {
         const invoiceResponse = await fetch(new URL("/api/send-invoice", request.url), {
           method: "POST",
           headers: {

@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { formatPortName } from "../../lib/port-format";
 import { formatStaffDateTime } from "../../lib/staff-date-format";
+import { loadConsolidatedInvoicePackages } from "../../lib/invoice-consolidation";
 import { createCrmSearchTerms, hasCrmSearchTerms, matchesCrmSearch, resolveCrmInvoiceCustomerId, summarizeOpenCrmFollowUps } from "../../lib/crm-data";
 import InvoicePreview, { type InvoicePreviewProps } from "../../components/InvoicePreview";
 import PaymentLedgerDialog from "../../components/PaymentLedgerDialog";
@@ -954,10 +955,9 @@ export default function CrmAdmin({
         .limit(1)
         .maybeSingle();
       if (error) throw error;
-      const consolidated = checkin?.consolidacion
-        ? await supabase.from("paquetes_checkin").select("paquete_id").eq("parent_box_id", invoice.id).limit(1000)
-        : { data: [] as Array<{ paquete_id: string }>, error: null };
-      if (consolidated.error) throw consolidated.error;
+      const consolidatedPackages = checkin?.consolidacion
+        ? await loadConsolidatedInvoicePackages(supabase, invoice.id)
+        : [];
       const dimensions = [checkin?.largo, checkin?.ancho, checkin?.alto].map(Number);
       const shipment = pedidos.find((item) => item.id === invoice.id);
       const extraCharges = String(checkin?.cargos_adicionales || "").split(",").map((charge) => charge.trim()).filter(Boolean);
@@ -975,7 +975,8 @@ export default function CrmAdmin({
         contents: invoice.contenido || shipment?.contenido || null,
         extraCharges,
         isConsolidationBox: Boolean(checkin?.consolidacion),
-        consolidatedPackagesCount: consolidated.data?.length || 0,
+        consolidatedPackagesCount: consolidatedPackages.length,
+        consolidatedPackages,
         billingSubtotal: invoice.subtotal,
         billingTax: invoice.tax,
         billingTotal: invoice.total,
