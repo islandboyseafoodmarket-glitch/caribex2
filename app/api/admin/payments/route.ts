@@ -11,6 +11,7 @@ import {
   type PaymentLedgerEntry,
   type PaymentSummary,
 } from "@/lib/payment-ledger";
+import { applyShipmentVisibility } from "@/lib/shipment-visibility";
 
 export const dynamic = "force-dynamic";
 
@@ -179,6 +180,55 @@ async function assertLedgerReady(supabase: SupabaseClient) {
   if (error) throw error;
 }
 
+async function addReportCustomerDetails(supabase: SupabaseClient, entries: Record<string, unknown>[]) {
+  const invoiceIds = Array.from(new Set(entries.map((entry) => String(entry.invoice_id))));
+  const invoices = new Map<string, { invoiceNumber: string | null; customerId: string | null }>();
+  // Bound lookups to avoid oversized URLs and PostgREST row-limit truncation.
+  const batchSize = 200;
+  for (let offset = 0; offset < invoiceIds.length; offset += batchSize) {
+    const batch = invoiceIds.slice(offset, offset + batchSize);
+    const { data, error } = await applyShipmentVisibility(supabase
+      .from("paquetes_registro")
+      .select("id, invoice_number, numero_cliente_id")
+      .in("id", batch))
+      .limit(batch.length);
+    if (error) throw error;
+    for (const invoice of data || []) {
+      invoices.set(String(invoice.id), {
+        invoiceNumber: invoice.invoice_number == null ? null : String(invoice.invoice_number),
+        customerId: invoice.numero_cliente_id == null ? null : String(invoice.numero_cliente_id),
+      });
+    }
+  }
+  const customerIds = Array.from(new Set(Array.from(invoices.values()).flatMap((invoice) => invoice.customerId ? [invoice.customerId] : [])));
+  const customers = new Map<string, { name: string | null; accountNumber: string | null }>();
+  for (let offset = 0; offset < customerIds.length; offset += batchSize) {
+    const batch = customerIds.slice(offset, offset + batchSize);
+    const { data, error } = await supabase
+      .from("numero_cliente")
+      .select("id, nombre, numero_cliente")
+      .in("id", batch)
+      .limit(batch.length);
+    if (error) throw error;
+    for (const customer of data || []) {
+      customers.set(String(customer.id), {
+        name: String(customer.nombre ?? "").trim() || null,
+        accountNumber: customer.numero_cliente == null ? null : String(customer.numero_cliente),
+      });
+    }
+  }
+  return entries.map((entry) => {
+    const invoice = invoices.get(String(entry.invoice_id));
+    const customer = invoice?.customerId ? customers.get(invoice.customerId) : undefined;
+    return {
+      ...normalizeEntry(entry),
+      invoice_number: invoice?.invoiceNumber ?? null,
+      customer_name: customer?.name ?? null,
+      customer_number: customer?.accountNumber ?? null,
+    };
+  });
+}
+
 export async function GET(request: Request) {
   try {
     const supabase = adminClient();
@@ -190,8 +240,11 @@ export async function GET(request: Request) {
       const fromDate = url.searchParams.get("from")?.trim() || "";
       const toDate = url.searchParams.get("to")?.trim() || "";
       const status = url.searchParams.get("status")?.trim().toUpperCase() || "ALL";
-      if (fromDate && !/^\d{4}-\d{2}-\d{2}$/.test(fromDate)) throw new HttpError(400, "INVALID_FROM_DATE", "from must be an ISO date (YYYY-MM-DD)");
-      if (toDate && !/^\d{4}-\d{2}-\d{2}$/.test(toDate)) throw new HttpError(400, "INVALID_TO_DATE", "to must be an ISO date (YYYY-MM-DD)");
+      for (const [value, field, code] of [[fromDate, "from", "INVALID_FROM_DATE"], [toDate, "to", "INVALID_TO_DATE"]]) {
+        if (!value) continue;
+        try { parsePaymentDate(value, field, false); }
+        catch { throw new HttpError(400, code, `${field} must be a valid ISO date (YYYY-MM-DD)`); }
+      }
       if (fromDate && toDate && fromDate > toDate) throw new HttpError(400, "INVALID_DATE_RANGE", "from must be on or before to");
       if (!["ALL", "PAYMENT", "REVERSAL"].includes(status)) throw new HttpError(400, "INVALID_PAYMENT_STATUS", "status must be ALL, PAYMENT, or REVERSAL");
       let entriesQuery = supabase
@@ -204,7 +257,7 @@ export async function GET(request: Request) {
       if (status !== "ALL") entriesQuery = entriesQuery.eq("entry_type", status);
       const { data: entries, error: entriesError } = await entriesQuery;
       if (entriesError) throw entriesError;
-      return NextResponse.json({ entries: (entries || []).map((entry) => normalizeEntry(entry as Record<string, unknown>)) });
+      return NextResponse.json({ entries: await addReportCustomerDetails(supabase, entries || []) });
     }
     const invoiceIdValue = url.searchParams.get("invoice_id")?.trim() || "";
     const invoiceIdsValue = url.searchParams.get("invoice_ids")?.trim() || "";

@@ -10,6 +10,14 @@ export type AdminUpdate = {
 export const RECENT_ADMIN_UPDATES: AdminUpdate[] = [
   {
     date: "2026-12-21",
+    version: "CRM v1.0.9",
+    area: "CRM contact alignment and payment report client identification",
+    platform: "CRM client header and all-active-payments PDF, CSV, and Excel",
+    summary: "Placed email and phone on separate single-line rows aligned with their icons. Added client name, account number, and readable invoice number to all three manual payment report formats while retaining internal invoice IDs. Added admin-only, batched read-only invoice/customer lookups with existing purged-invoice visibility, explicit missing-client fallbacks, safe HTML/CSV output, and unchanged ledger rows, amounts, reversal signs, balances and permissions. Removed the requested print sentence about deleted or audit records. Invalid calendar dates are rejected using the existing validator. Fourteen API checks and twelve actual export-callback checks passed twice, including reopened Excel output; seven repository tests and TypeScript passed twice, with Chromium print and responsive contact-layout verification. This records committed source, not a verified deployment. No production database, payment record, Android, or TV audio changes; Customer TV remains v1.0.5.",
+    reference: "this commit: Fix CRM contact alignment and payment report client details",
+  },
+  {
+    date: "2026-12-21",
     version: "Customer TV v1.0.5",
     area: "Restore the screenshot's three-beep buzzer alert",
     platform: "Customer TV screen",
