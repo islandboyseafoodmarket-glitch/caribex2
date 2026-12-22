@@ -954,8 +954,25 @@ export default function GestionAlmacen() {
   };
 
   const handlePrintInvoice = async (pkg: Package) => {
+    const printWindow = window.open("", "_blank", "width=900,height=900");
+    if (!printWindow) {
+      alert(isEs ? "Permita las ventanas emergentes para imprimir la factura." : "Please allow pop-ups to print the invoice.");
+      return;
+    }
+    printWindow.document.write("<p style='font-family:system-ui;padding:32px'>Preparing invoice…</p>");
     await handleOpenInvoiceModal(pkg);
-    window.setTimeout(() => window.print(), 250);
+    window.setTimeout(() => {
+      const template = document.getElementById("warehouse-invoice-print-template");
+      if (!template) {
+        printWindow.close();
+        alert(isEs ? "No se pudo preparar la factura para imprimir." : "Could not prepare the invoice for printing.");
+        return;
+      }
+      printWindow.document.open();
+      printWindow.document.write(`<!doctype html><html><head><title>Caribex Invoice ${pkg.tracking}</title><style>@page{size:auto;margin:14mm}body{font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#111827;margin:0;background:#fff}#invoice{width:820px;max-width:100%;box-sizing:border-box;margin:0 auto;padding:12px}img{max-width:100%}table{width:100%;border-collapse:collapse}th,td{padding:6px 0}tr{break-inside:avoid;page-break-inside:avoid}button{display:none}</style></head><body><main id="invoice">${template.innerHTML}</main><script>window.onload=function(){window.focus();window.print();}</script></body></html>`);
+      printWindow.document.close();
+      setIsInvoiceModalOpen(false);
+    }, 300);
   };
 
   const handleSaveInvoiceAdjustment = async () => {
@@ -4765,7 +4782,7 @@ const handlePackageCreated = (pkg: Package) => {
                   </div>
                 </div>
               )}
-              <div className="ga-invoice-printable">
+              <div id="warehouse-invoice-print-template" className="ga-invoice-printable">
                 <InvoicePreview
                   clientName={invoicePackage.clienteNombre}
                 clientNumber={invoicePackage.numeroCliente ?? undefined}

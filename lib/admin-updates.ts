@@ -10,6 +10,14 @@ export type AdminUpdate = {
 export const RECENT_ADMIN_UPDATES: AdminUpdate[] = [
   {
     date: "2026-12-22",
+    version: "Warehouse Invoices v1.0.1",
+    area: "Invoice printing",
+    platform: "Warehouse/Admin web",
+    summary: "Invoice printing now opens a dedicated print window containing only the invoice template, instead of printing the surrounding warehouse modal and page. This prevents duplicate invoice pages while preserving the invoice preview, billing data, permissions, and existing workflow. TypeScript, diff checks, and the production build passed. This records committed source only; no production database, payment, invoice, or deployment changes were made.",
+    reference: "this commit: Print only the warehouse invoice template",
+  },
+  {
+    date: "2026-12-22",
     version: "Invoices v1.0.11 · CRM v1.0.11",
     area: "Parent invoices and consolidated child packages",
     platform: "Admin, CRM, customer portal, invoice email, and scanner workflows",
