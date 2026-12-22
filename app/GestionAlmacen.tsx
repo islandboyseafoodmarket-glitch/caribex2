@@ -4045,7 +4045,7 @@ const handlePackageCreated = (pkg: Package) => {
         </nav>
       </header>
 
-      <main className={"ga-main" + (activeWarehouseTab === "stages" && activeStage === "FACTURAS" ? " ga-main--invoices" : "")}>
+      <main className={"ga-main" + (activeWarehouseTab === "stages" && activeStage === "FACTURAS" ? " ga-main--invoices" : "") + (activeWarehouseTab === "ferry" ? " ga-main--ferry" : "")}>
         {activeWarehouseTab === "dispatches" ? (
           <section className="ga-state-card ga-ferry-workspace">
             <DispatchesAdmin />
@@ -4055,7 +4055,7 @@ const handlePackageCreated = (pkg: Package) => {
             <FerryManifestAdmin />
           </section>
         ) : activeWarehouseTab === "labels" ? (
-          <section className="ga-state-card" style={{ padding: "1.5rem" }}>
+          <section className="ga-state-card ga-labels-workspace" style={{ padding: "1.5rem", background: "#ffffff" }}>
             <div style={{ display: "inline-flex", alignItems: "center", border: "1px solid #bfdbfe", borderRadius: "999px", background: "#eff6ff", color: "#1d4ed8", padding: "0.3rem 0.65rem", fontSize: "0.74rem", fontWeight: 800, marginBottom: "0.75rem" }}>
               {isEs ? `Versión de etiquetas Caribex ${CARIBEX_LABEL_TAB_VERSION}` : `Caribex Labels v${CARIBEX_LABEL_TAB_VERSION}`}
             </div>
@@ -4610,7 +4610,7 @@ const handlePackageCreated = (pkg: Package) => {
                 clientNumber={invoicePackage.numeroCliente ?? undefined}
                 tracking={invoicePackage.tracking}
                 carrier={invoicePackage.carrier}
-                typeLabel={getCategoryLabel(invoicePackage.type, false)}
+                typeLabel={invoicePackage.type === "PACKAGE" && invoicePackage.consolidatedIntoBoxTracking ? "Consolidated package" : getCategoryLabel(invoicePackage.type, false)}
                 boxSize={invoiceBoxSize}
                 contents={invoicePackage.dims}
                 extraCharges={invoiceExtraCharges}

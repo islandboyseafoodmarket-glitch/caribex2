@@ -33,6 +33,7 @@ import { CARIBEX_LABEL_TAB_VERSION } from "../../lib/caribex-label-version";
 import { CLIENT360_TAB_VERSION } from "../../lib/client360-version";
 import { CRM_TAB_VERSION } from "../../lib/crm-version";
 import { SHIPMENTS_TAB_VERSION } from "../../lib/shipments-version";
+import { INVOICES_TAB_VERSION, FERRY_MANIFEST_TAB_VERSION, CONTAINERS_TAB_VERSION, ADMIN_UPDATES_TAB_VERSION } from "../../lib/operations-versions";
 import { RECENT_ADMIN_UPDATES } from "../../lib/admin-updates";
 import ShipmentDetailsModal from "../../components/ShipmentDetailsModal";
 import { adminAccountTypeLabel, adminPackageTypeLabel, adminShipmentStatusLabel } from "../../lib/admin-ui-labels";
@@ -193,9 +194,9 @@ const WEB_TAB_VERSIONS: Record<string, string> = {
   activityLogs: WEB_ADMIN_VERSION,
   finanzas: "1.0.4",
   expenses: "1.0.4",
-  ferry: "1.0.10",
+  ferry: FERRY_MANIFEST_TAB_VERSION,
   dispatches: "1.0.7",
-  facturas: "1.0.7",
+  facturas: INVOICES_TAB_VERSION,
   track: "1.0.3",
 	  client360: CLIENT360_TAB_VERSION,
 	  crm: CRM_TAB_VERSION,
@@ -204,9 +205,9 @@ const WEB_TAB_VERSIONS: Record<string, string> = {
 	  prepaid: "1.0.4",
   reports: "1.2.7",
   labels: CARIBEX_LABEL_TAB_VERSION,
-  containers: "1.0.7",
+  containers: CONTAINERS_TAB_VERSION,
   personal: "1.0.4",
-  updates: "1.0.4",
+  updates: ADMIN_UPDATES_TAB_VERSION,
   scannerDevices: "1.0.2",
   leads: "1.0.3",
   portal: "1.0.3",
@@ -2127,7 +2128,7 @@ const App = () => {
     printWindow.document.write("<p style='font-family:system-ui;padding:32px'>Preparing invoice…</p>");
     const { data: checkin } = await supabase
       .from("paquetes_checkin")
-      .select("cargos_adicionales, consolidacion")
+      .select("cargos_adicionales, consolidacion, parent_box_id")
       .eq("paquete_id", factura.id)
       .order("creado_en", { ascending: false })
       .limit(1)
@@ -2141,10 +2142,10 @@ const App = () => {
       clientNumber: factura.clienteNumero,
       tracking: factura.tracking,
       carrier: factura.carrier,
-      typeLabel: factura.tipo_paquete || "Shipment",
+      typeLabel: checkin?.parent_box_id && String(factura.tipo_paquete || "").toUpperCase() === "PACKAGE" ? "Consolidated package" : factura.tipo_paquete || "Shipment",
       contents: factura.contenido,
       extraCharges: String(checkin?.cargos_adicionales || "").split(",").map((item) => item.trim()).filter(Boolean),
-      isConsolidationBox: Boolean(checkin?.consolidacion),
+      isConsolidationBox: Boolean(checkin?.consolidacion) && !checkin?.parent_box_id,
       consolidatedPackagesCount: consolidated?.length || 0,
       billingSubtotal: factura.subtotal,
       billingTax: factura.tax,
@@ -2161,10 +2162,10 @@ const App = () => {
   const openActualInvoice = async (factura: Factura) => {
     setActualInvoicePreviewLoading(true);
     setActualInvoicePreview({ clientName: factura.clienteNombre, clientNumber: factura.clienteNumero, invoiceNumber: factura.invoice_number, clientEmail: factura.clienteEmail, tracking: factura.tracking, carrier: factura.carrier, typeLabel: factura.tipo_paquete || "Shipment", contents: factura.contenido, billingSubtotal: factura.subtotal, billingTax: factura.tax, billingTotal: factura.total, serviceDate: factura.creado_en, invoiceStatus: factura.invoice_status });
-    const { data: checkin } = await supabase.from("paquetes_checkin").select("alto, ancho, largo, cargos_adicionales, consolidacion").eq("paquete_id", factura.id).order("creado_en", { ascending: false }).limit(1).maybeSingle();
+    const { data: checkin } = await supabase.from("paquetes_checkin").select("alto, ancho, largo, cargos_adicionales, consolidacion, parent_box_id").eq("paquete_id", factura.id).order("creado_en", { ascending: false }).limit(1).maybeSingle();
     const { data: consolidated } = checkin?.consolidacion ? await supabase.from("paquetes_checkin").select("paquete_id").eq("parent_box_id", factura.id) : { data: [] as { paquete_id: string }[] };
     const dimensions = [checkin?.largo, checkin?.ancho, checkin?.alto].map(Number);
-    setActualInvoicePreview({ clientName: factura.clienteNombre, clientNumber: factura.clienteNumero, invoiceNumber: factura.invoice_number, clientEmail: factura.clienteEmail, tracking: factura.tracking, carrier: factura.carrier, typeLabel: factura.tipo_paquete || "Shipment", boxSize: dimensions.every((value) => Number.isFinite(value) && value > 0) ? dimensions.join(" x ") : null, contents: factura.contenido, extraCharges: String(checkin?.cargos_adicionales || "").split(",").map((item) => item.trim()).filter(Boolean), isConsolidationBox: Boolean(checkin?.consolidacion), consolidatedPackagesCount: consolidated?.length || 0, billingSubtotal: factura.subtotal, billingTax: factura.tax, billingTotal: factura.total, serviceDate: factura.creado_en, invoiceStatus: factura.invoice_status, paymentMethod: factura.payment_method, paymentNotes: factura.payment_notes, paymentReference: factura.payment_reference, paymentDate: factura.payment_date, invoiceSentAt: factura.invoice_sent_at, lateFeeApplied: factura.late_fee_applied });
+    setActualInvoicePreview({ clientName: factura.clienteNombre, clientNumber: factura.clienteNumero, invoiceNumber: factura.invoice_number, clientEmail: factura.clienteEmail, tracking: factura.tracking, carrier: factura.carrier, typeLabel: checkin?.parent_box_id && String(factura.tipo_paquete || "").toUpperCase() === "PACKAGE" ? "Consolidated package" : factura.tipo_paquete || "Shipment", boxSize: dimensions.every((value) => Number.isFinite(value) && value > 0) ? dimensions.join(" x ") : null, contents: factura.contenido, extraCharges: String(checkin?.cargos_adicionales || "").split(",").map((item) => item.trim()).filter(Boolean), isConsolidationBox: Boolean(checkin?.consolidacion) && !checkin?.parent_box_id, consolidatedPackagesCount: consolidated?.length || 0, billingSubtotal: factura.subtotal, billingTax: factura.tax, billingTotal: factura.total, serviceDate: factura.creado_en, invoiceStatus: factura.invoice_status, paymentMethod: factura.payment_method, paymentNotes: factura.payment_notes, paymentReference: factura.payment_reference, paymentDate: factura.payment_date, invoiceSentAt: factura.invoice_sent_at, lateFeeApplied: factura.late_fee_applied });
     setActualInvoicePreviewLoading(false);
   };
 
@@ -3086,7 +3087,7 @@ const App = () => {
       </aside>
 
       {/* Card de Visualización de Datos */}
-        <div className={`data-card ${activeTab === 'facturas' ? 'data-card--invoices' : ''} ${activeTab === 'finanzas' ? 'data-card--payments' : ''} ${activeTab === 'expenses' ? 'data-card--expenses' : ''} ${activeTab === 'activityLogs' ? 'data-card--activity' : ''} ${activeTab === 'ferry' ? 'data-card--ferry' : ''} ${activeTab === 'scannerDevices' ? 'data-card--scanner-devices' : ''}`}>
+        <div className={`data-card ${activeTab === 'facturas' ? 'data-card--invoices' : ''} ${activeTab === 'finanzas' ? 'data-card--payments' : ''} ${activeTab === 'expenses' ? 'data-card--expenses' : ''} ${activeTab === 'activityLogs' ? 'data-card--activity' : ''} ${activeTab === 'ferry' ? 'data-card--ferry' : ''} ${activeTab === 'scannerDevices' ? 'data-card--scanner-devices' : ''} ${activeTab === 'labels' ? 'data-card--labels' : ''}`}>
         {activeTab === 'pedidos' && <section aria-labelledby="shipments-overview-heading" style={{ width: '100%', marginBottom: '2rem', padding: '1.25rem', border: '1px solid #e2e8f0', borderRadius: '1rem', background: '#fff' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
             <div><h3 id="shipments-overview-heading" style={{ margin: 0, color: '#0f172a' }}>Operations overview</h3><p style={{ margin: '0.35rem 0 0', color: '#64748b', fontSize: '0.82rem' }}>Physical shipment counts only. PURGED and invoice-only records are excluded.</p></div>
@@ -3209,41 +3210,6 @@ const App = () => {
             </a>
           )}
 
-          {activeTab === 'labels' && (
-            <div style={{ width: '100%', maxWidth: 1100, boxSizing: 'border-box', margin: '0 auto', padding: '1.5rem', border: '1px solid #e2e8f0', borderRadius: '1rem', background: '#f8fafc' }}>
-              <div style={{ display: 'inline-flex', alignItems: 'center', border: '1px solid #bfdbfe', borderRadius: '999px', background: '#eff6ff', color: '#1d4ed8', padding: '0.3rem 0.65rem', fontSize: '0.74rem', fontWeight: 800, marginBottom: '0.75rem' }}>Caribex Labels v{CARIBEX_LABEL_TAB_VERSION}</div>
-              <h4 style={{ margin: 0, color: '#0f172a' }}>Generate labels for new boxes</h4>
-              <p style={{ color: '#64748b', margin: '0.5rem 0 1.25rem' }}>Manual labels are shared with Staff. Once a label is registered to a shipment, it is permanently used and disappears from both available-label lists.</p>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-                <label htmlFor="standalone-new-box-label-count" style={{ fontWeight: 600, color: '#475569' }}>Quantity</label>
-                <input id="standalone-new-box-label-count" type="number" min={1} max={100} value={newBoxLabelCount} onChange={(e) => setNewBoxLabelCount(Math.min(100, Math.max(1, Number(e.target.value) || 1)))} style={{ width: 80, padding: '0.55rem 0.65rem', border: '1px solid #cbd5e1', borderRadius: '0.6rem' }} />
-                <label htmlFor="standalone-label-destination" style={{ fontWeight: 600, color: '#475569' }}>Ferry destination</label>
-                <select id="standalone-label-destination" value={manualLabelDestinationPort} onChange={(event) => setManualLabelDestinationPort(event.target.value)} style={{ padding: '0.55rem 0.65rem', border: '1px solid #cbd5e1', borderRadius: '0.6rem', background: '#fff' }}>
-                  <option value="">Generic label</option>
-                  {FERRY_PORT_ORDER.map((port) => <option key={port} value={port}>{FERRY_PORT_LABELS[port]}</option>)}
-                </select>
-                <label htmlFor="standalone-label-account-number" style={{ fontWeight: 600, color: '#475569' }}>Customer account #</label>
-                <input id="standalone-label-account-number" type="text" inputMode="numeric" pattern="[0-9]*" maxLength={30} value={manualLabelAccountNumber} onChange={(event) => setManualLabelAccountNumber(event.target.value.replace(/\D/g, ""))} style={{ width: 130, padding: '0.55rem 0.65rem', border: '1px solid #cbd5e1', borderRadius: '0.6rem' }} />
-                <label htmlFor="standalone-label-size" style={{ fontWeight: 600, color: '#475569' }}>Label size</label>
-                <select id="standalone-label-size" value={labelSize} onChange={(event) => setLabelSize(event.target.value as CaribexLabelSize)} style={{ padding: '0.55rem 0.65rem', border: '1px solid #cbd5e1', borderRadius: '0.6rem', background: '#fff' }}>
-                  <option value="4x6">4 × 6 in — standard</option>
-                  <option value="2x3">2 × 3 in</option>
-                  <option value="2x2">2 × 2 in</option>
-                  <option value="1.5x2.25">1.5 × 2.25 in</option>
-                  <option value="40x60mm">40 × 60 mm</option>
-                  <option value="a4-12">A4 paper — 12 per sheet</option>
-                </select>
-                <button type="button" className="pa-primary-btn" disabled={manualLabelsSaving || Boolean(manualLabelAccountNumber.trim()) !== Boolean(manualLabelDestinationPort)} onClick={() => void generateNewBoxLabels()}>{manualLabelsSaving ? "Generating…" : "Generate Caribex labels"}</button>
-              </div>
-              <p style={{ color: '#64748b', margin: '0.6rem 0 0', fontSize: '0.82rem' }}>Choose both the destination and account number to print the port color and formatted account (for example, L-1042). Leave both blank for generic labels.</p>
-              {manualLabelsError && <p role="alert" style={{ color: '#b91c1c', margin: '0.75rem 0 0' }}>{manualLabelsError}</p>}
-              <div style={{ marginTop: '1rem' }}>
-                <strong style={{ color: '#334155' }}>Available manual labels — shared with Staff</strong>
-                {manualLabelsLoading ? <p style={{ color: '#64748b' }}>Loading shared labels…</p> : issuedLabelHistory.length > 0 ? <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: '0.45rem', marginTop: '0.45rem' }}>{issuedLabelHistory.map((label) => <button key={label.id} type="button" className="pa-secondary-btn" style={{ textAlign: 'left' }} onClick={() => setBatchNewBoxLabels([label])}>{label.boxCode}</button>)}</div> : <p style={{ color: '#64748b' }}>No unused Caribex labels are currently available.</p>}
-              </div>
-            </div>
-          )}
-
           {activeTab === 'reports' && (
             <div>
               <div role="tablist" aria-label="Report types" style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", margin: "0 0 0.75rem" }}>
@@ -3338,6 +3304,42 @@ const App = () => {
             </button>
           )}
         </div>
+
+          {activeTab === 'labels' && (
+            <div style={{ width: '100%', maxWidth: 1100, boxSizing: 'border-box', margin: '0 auto', padding: '1.5rem', border: '1px solid #e2e8f0', borderRadius: '1rem', background: '#ffffff' }}>
+              <div style={{ display: 'inline-flex', alignItems: 'center', border: '1px solid #bfdbfe', borderRadius: '999px', background: '#eff6ff', color: '#1d4ed8', padding: '0.3rem 0.65rem', fontSize: '0.74rem', fontWeight: 800, marginBottom: '0.75rem' }}>Caribex Labels v{CARIBEX_LABEL_TAB_VERSION}</div>
+              <h4 style={{ margin: 0, color: '#0f172a' }}>Generate labels for new boxes</h4>
+              <p style={{ color: '#64748b', margin: '0.5rem 0 1.25rem' }}>Manual labels are shared with Staff. Once a label is registered to a shipment, it is permanently used and disappears from both available-label lists.</p>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                <label htmlFor="standalone-new-box-label-count" style={{ fontWeight: 600, color: '#475569' }}>Quantity</label>
+                <input id="standalone-new-box-label-count" type="number" min={1} max={100} value={newBoxLabelCount} onChange={(e) => setNewBoxLabelCount(Math.min(100, Math.max(1, Number(e.target.value) || 1)))} style={{ width: 80, padding: '0.55rem 0.65rem', border: '1px solid #cbd5e1', borderRadius: '0.6rem' }} />
+                <label htmlFor="standalone-label-destination" style={{ fontWeight: 600, color: '#475569' }}>Ferry destination</label>
+                <select id="standalone-label-destination" value={manualLabelDestinationPort} onChange={(event) => setManualLabelDestinationPort(event.target.value)} style={{ padding: '0.55rem 0.65rem', border: '1px solid #cbd5e1', borderRadius: '0.6rem', background: '#fff' }}>
+                  <option value="">Generic label</option>
+                  {FERRY_PORT_ORDER.map((port) => <option key={port} value={port}>{FERRY_PORT_LABELS[port]}</option>)}
+                </select>
+                <label htmlFor="standalone-label-account-number" style={{ fontWeight: 600, color: '#475569' }}>Customer account #</label>
+                <input id="standalone-label-account-number" type="text" inputMode="numeric" pattern="[0-9]*" maxLength={30} value={manualLabelAccountNumber} onChange={(event) => setManualLabelAccountNumber(event.target.value.replace(/\D/g, ""))} style={{ width: 130, padding: '0.55rem 0.65rem', border: '1px solid #cbd5e1', borderRadius: '0.6rem' }} />
+                <label htmlFor="standalone-label-size" style={{ fontWeight: 600, color: '#475569' }}>Label size</label>
+                <select id="standalone-label-size" value={labelSize} onChange={(event) => setLabelSize(event.target.value as CaribexLabelSize)} style={{ padding: '0.55rem 0.65rem', border: '1px solid #cbd5e1', borderRadius: '0.6rem', background: '#fff' }}>
+                  <option value="4x6">4 × 6 in — standard</option>
+                  <option value="2x3">2 × 3 in</option>
+                  <option value="2x2">2 × 2 in</option>
+                  <option value="1.5x2.25">1.5 × 2.25 in</option>
+                  <option value="40x60mm">40 × 60 mm</option>
+                  <option value="a4-12">A4 paper — 12 per sheet</option>
+                </select>
+                <button type="button" className="pa-primary-btn" disabled={manualLabelsSaving || Boolean(manualLabelAccountNumber.trim()) !== Boolean(manualLabelDestinationPort)} onClick={() => void generateNewBoxLabels()}>{manualLabelsSaving ? "Generating…" : "Generate Caribex labels"}</button>
+              </div>
+              <p style={{ color: '#64748b', margin: '0.6rem 0 0', fontSize: '0.82rem' }}>Choose both the destination and account number to print the port color and formatted account (for example, L-1042). Leave both blank for generic labels.</p>
+              {manualLabelsError && <p role="alert" style={{ color: '#b91c1c', margin: '0.75rem 0 0' }}>{manualLabelsError}</p>}
+              <div style={{ marginTop: '1rem' }}>
+                <strong style={{ color: '#334155' }}>Available manual labels — shared with Staff</strong>
+                {manualLabelsLoading ? <p style={{ color: '#64748b' }}>Loading shared labels…</p> : issuedLabelHistory.length > 0 ? <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: '0.45rem', marginTop: '0.45rem' }}>{issuedLabelHistory.map((label) => <button key={label.id} type="button" className="pa-secondary-btn" style={{ textAlign: 'left' }} onClick={() => setBatchNewBoxLabels([label])}>{label.boxCode}</button>)}</div> : <p style={{ color: '#64748b' }}>No unused Caribex labels are currently available.</p>}
+              </div>
+            </div>
+          )}
+
 
         <div className="divider"></div>
 

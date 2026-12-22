@@ -8,6 +8,7 @@ import { downloadFerryManifestExcel, FERRY_PORT_STYLES, formatFerryAccountNumber
 import { FERRY_PORT_LABELS, FERRY_PORT_ORDER, type FerryPort } from "../../lib/shipping-rules";
 import { formatCustomerName } from "../../lib/customer-format";
 import { adminShipmentStatusLabel } from "../../lib/admin-ui-labels";
+import { FERRY_MANIFEST_TAB_VERSION } from "../../lib/operations-versions";
 
 type Container = { id: string; codigo: string | null; creado_en?: string | null };
 type Manifest = {
@@ -364,7 +365,7 @@ export default function FerryManifestAdmin({ showBanner = true }: { showBanner?:
         <span className="ferry-manifest-brand-mark" aria-hidden="true"><Ship size={22} /></span>
         <div className="ferry-manifest-heading">
           <h2>Ferry manifests</h2>
-          <p>Create, manage, and share shipment manifests.</p>
+          <p>Create, manage, and share shipment manifests. · v{FERRY_MANIFEST_TAB_VERSION}</p>
         </div>
       </header>}
 

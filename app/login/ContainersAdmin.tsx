@@ -323,7 +323,9 @@ export default function ContainersAdmin() {
               const subtotal = Number(shipment.billing_subtotal || 0);
               const tax = Number(shipment.billing_tax || 0);
               const total = Number(shipment.billing_total ?? (subtotal + tax)) + additional;
-              return <tr key={shipment.id}><td><strong>{shipment.tracking || "—"}</strong></td><td>{shipment.tipo_paquete || shipment.contenido || "Package"}</td><td>{money(subtotal)}</td><td>{additional ? money(additional) : "—"}</td><td>{money(tax)}</td><td><strong>{money(total)}</strong></td></tr>;
+              const rawType = shipment.tipo_paquete || shipment.contenido || "Package";
+              const typeLabel = shipment.checkin?.parent_box_id && rawType === "PACKAGE" ? "Consolidated package" : rawType;
+              return <tr key={shipment.id}><td><strong>{shipment.tracking || "—"}</strong></td><td>{typeLabel}</td><td>{money(subtotal)}</td><td>{additional ? money(additional) : "—"}</td><td>{money(tax)}</td><td><strong>{money(total)}</strong></td></tr>;
             })}
           </tbody></table>
           <div className="container-invoice-totals"><div className="container-invoice-total-row"><span>Subtotal</span><strong>{money(invoiceTotals.subtotal)}</strong></div><div className="container-invoice-total-row"><span>Additional charges</span><strong>{money(invoiceTotals.additional)}</strong></div><div className="container-invoice-total-row"><span>Handling fee</span><strong>{money(invoiceTotals.tax)}</strong></div><div className="container-invoice-total-row final"><span>Invoice total</span><strong>{money(invoiceTotals.total)}</strong></div></div>

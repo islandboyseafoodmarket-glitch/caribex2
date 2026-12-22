@@ -36,15 +36,15 @@
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  min-height: 70px;
-  padding: 8px 5px;
+  min-height: 38px;
+  padding: 0.5rem 1rem;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
   gap: 5px;
   border: 1px solid var(--tab-border, #cbd5e1);
-  border-radius: 12px;
+  border-radius: 999px;
   background: var(--tab-tint, #ffffff);
   color: var(--tab-color, #475569);
   font-size: 0.8rem;
@@ -100,11 +100,13 @@
   z-index: 20;
   width: fit-content;
   max-width: 100%;
+  margin-left: auto;
+  margin-right: auto;
   box-sizing: border-box;
   padding: 0.4rem;
   border: 1px solid #c9deee;
   border-radius: 14px;
-  background: rgba(234, 244, 252, 0.97);
+  background: #eaf4fc;
   box-shadow: 0 8px 22px rgba(15, 23, 42, 0.14);
 }
 .invoice-workspace .invoice-status-tabs .tab-pill { white-space: nowrap; }
@@ -122,7 +124,7 @@
 @media (max-width: 640px) {
   .invoice-workspace { padding: 18px; }
   .ga-state-card.invoice-workspace { padding: 18px; }
-  .invoice-workspace .invoice-status-tabs .tab-pill { min-height: 62px; }
+  .invoice-workspace .invoice-status-tabs .tab-pill { min-height: 38px; }
   .invoice-workspace .invoice-panel-actions { width: 100%; justify-content: flex-start; }
 }
 

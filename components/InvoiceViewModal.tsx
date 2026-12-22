@@ -64,6 +64,10 @@ export default function InvoiceViewModal({ invoice, onClose, actions, onOpenShip
         ...row.paquetes_registro,
         parent_box_id: row.parent_box_id,
       }));
+      const currentShipment = rows.filter((row: any) => String(row.id) === String(invoice.id)).at(-1);
+      const typeLabel = currentShipment?.parent_box_id && String(currentShipment.tipo_paquete || "").toUpperCase() === "PACKAGE"
+        ? "Consolidated package"
+        : invoice.typeLabel;
       const childIds = new Set(
         rows
           .filter((row: any) => String(row.parent_box_id || "") === String(invoice.id))
@@ -72,7 +76,7 @@ export default function InvoiceViewModal({ invoice, onClose, actions, onOpenShip
       // Consolidated children are represented by the parent shipment and a
       // count, not as separate invoice package lines or exposed child tracks.
       setConsolidationCount(childIds.size);
-      setPackages([{ id: invoice.id, tracking: invoice.tracking, typeLabel: invoice.typeLabel, status: "-" }]);
+      setPackages([{ id: invoice.id, tracking: invoice.tracking, typeLabel, status: "-" }]);
       if (error) {
         setConsolidationCount(0);
         setPackages([{ id: invoice.id, tracking: invoice.tracking, typeLabel: invoice.typeLabel, status: "-" }]);

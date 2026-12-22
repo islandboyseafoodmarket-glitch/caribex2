@@ -6,6 +6,7 @@ import { BILLABLE_INVOICE_ITEMS, INVOICE_ADDITIONAL_CHARGE_OPTIONS, formatCatalo
 import InvoiceStatusTabs from "../components/InvoiceStatusTabs";
 import AdminInvoiceActions from "../components/AdminInvoiceActions";
 import { supabase } from "../lib/supabaseClient";
+import { INVOICES_TAB_VERSION } from "../lib/operations-versions";
 
 // Este tipo refleja el tipo Package definido en GestionAlmacen,
 // pero solo con los campos que necesitamos para facturas.
@@ -235,7 +236,7 @@ const InvoicesStage: React.FC<InvoicesStageProps> = ({
       <header className="invoice-panel-header">
         <div>
           <h3 className="invoice-panel-heading"><FileText size={20} />{isEs ? "Facturas" : "Invoices"}</h3>
-          <p className="invoice-panel-count">{isEs ? `${filtered.length} de ${invoiceReady.length} facturas` : `${filtered.length} of ${invoiceReady.length} invoices`}</p>
+          <p className="invoice-panel-count">{isEs ? `${filtered.length} de ${invoiceReady.length} facturas` : `${filtered.length} of ${invoiceReady.length} invoices`} · v{INVOICES_TAB_VERSION}</p>
         </div>
         <div className="invoice-panel-actions">
           {onBulkGenerate && (

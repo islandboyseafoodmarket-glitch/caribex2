@@ -1,1 +1,1 @@
-export const SHIPMENTS_TAB_VERSION = "1.0.12";
+export const SHIPMENTS_TAB_VERSION = "1.0.13";

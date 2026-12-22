@@ -9,6 +9,22 @@ export type AdminUpdate = {
 
 export const RECENT_ADMIN_UPDATES: AdminUpdate[] = [
   {
+    date: "2026-12-22",
+    version: "Labels v1.0.16 · Shipments v1.0.13 · Client 360 v1.0.9 · Invoices v1.0.8 · Ferry v1.0.11 · Containers v1.0.8 · Updates v1.0.5",
+    area: "Approved label, ferry, invoice, and container layouts",
+    platform: "Admin and authorized Staff web",
+    summary: "Applied the user-approved solid label cards, moved Admin label controls below the card header so all information remains visible, and widened only the Staff ferry workspace. Centered the compact Admin-style invoice status pills while preserving sticky positioning and horizontal scrolling. Scoped the nested container table so complete tracking and consolidation descriptions remain readable with inner horizontal scrolling on narrow screens. Actual PACKAGE children with a parent-box relationship now read Consolidated package in the affected invoice views; ordinary packages and parent boxes retain their names. Fifteen focused source and mocked invoice-callback regressions, twelve actual-source Chromium layout checks at desktop/768px/390px, seven retained repository tests, and TypeScript checks passed. Preserved upstream CRM fixes, stored billing amounts, fee arithmetic, shipment history, PURGED visibility, permissions, audits, workflow handlers, physical label sizes, Android, and the exact Customer TV three-beep sound. Separate source investigations identified inconsistent consolidation-fee paths and Staff history missing check-in-linked logs; neither billing nor history fixes are included. This records committed source only, not a verified deployment or physical-device test; no production database changes or new Android build.",
+    reference: "this commit: Apply approved label, ferry, invoice and container layouts",
+  },
+  {
+    date: "2026-12-22",
+    version: "CRM v1.0.10 — preserved upstream fixes",
+    area: "CRM contact wrapping and invoice-table width",
+    platform: "Admin CRM web",
+    summary: "Recorded four newer upstream source commits preserved before applying the approved layouts. They fix contact-detail wrapping, repair invoice clipping and responsive width, restore the original invoice table, and widen that table without horizontal sliding. No CRM version bump or deployment verification is claimed by this history entry.",
+    reference: "1cc21af, 256e285, fd628f8, 304c1f1",
+  },
+  {
     date: "2026-12-21",
     version: "CRM v1.0.10",
     area: "Wider Caribex label-generator area",

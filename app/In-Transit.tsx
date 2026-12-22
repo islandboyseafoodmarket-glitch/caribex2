@@ -324,7 +324,7 @@ const InTransitStage: React.FC<InTransitProps> = ({
               style={{ width: "100%", maxWidth: 460, minHeight: 40, padding: "0.6rem 0.75rem", border: "1px solid #cbd5e1", borderRadius: "0.65rem" }}
             />
           </div>
-          <table className="ga-table">
+          <table className="ga-table ga-containers-table">
             <thead>
               <tr>
                 <th style={{ width: "40px" }}></th>
@@ -413,13 +413,13 @@ const InTransitStage: React.FC<InTransitProps> = ({
                           </>
                         ) : (
                           <div
-                            className="ga-table-card"
+                            className="ga-table-card ga-container-shipment-scroll"
                             style={{ boxShadow: "none", marginTop: "0.5rem" }}
                           >
                             <div style={{ padding: "0.5rem 0.75rem", color: "#64748b", fontSize: "0.8rem" }}>
                               {filteredContainerShipments.length} {isEs ? "envío(s) mostrado(s)" : "shipment(s) shown"}
                             </div>
-                            <table className="ga-table">
+                            <table className="ga-table ga-container-shipments-table">
                               <thead>
                                 <tr>
                                   <th>{isEs ? "Cliente" : "Customer"}</th>
@@ -431,7 +431,7 @@ const InTransitStage: React.FC<InTransitProps> = ({
                                   <th>{isEs ? "Consolidación" : "Consolidation"}</th>
                                   <th>{isEs ? "Estado" : "Status"}</th>
                                   <th>{isEs ? "Tiempo de escaneo" : "Scan time"}</th>
-                                  <th className="ga-table-col-actions">Acciones</th>
+                                  <th className="ga-table-col-actions">{isEs ? "Acciones" : "Actions"}</th>
                                 </tr>
                               </thead>
                               <tbody>
