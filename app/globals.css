@@ -3956,7 +3956,11 @@ main {
 .caribex-crm-table { width: 100%; min-width: 760px; border-collapse: collapse; font-size: .78rem; }
 .caribex-crm-table th, .caribex-crm-table td { padding: .65rem .5rem; border-bottom: 1px solid #f1f5f9; text-align: left; white-space: nowrap; }
 .caribex-crm-table th { color: #64748b; font-weight: 800; }
-.caribex-crm-invoices-panel { width: 100%; padding: .75rem; }
+.caribex-crm-invoices-panel { width: 100%; padding: .5rem; }
+.caribex-crm-invoices-panel .caribex-crm-table { width: 100%; min-width: 0; table-layout: fixed; }
+.caribex-crm-invoices-panel .caribex-crm-table th, .caribex-crm-invoices-panel .caribex-crm-table td { padding: .65rem .35rem; white-space: normal; overflow-wrap: anywhere; vertical-align: top; line-height: 1.45; }
+.caribex-crm-invoices-panel .caribex-crm-link { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.caribex-crm-invoices-panel .caribex-crm-status { max-width: 100%; overflow-wrap: anywhere; }
 .caribex-crm-link { border: 0; padding: 0; background: transparent; color: #2563eb; font-weight: 800; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .caribex-crm-status { display: inline-block; padding: .2rem .45rem; border-radius: 999px; background: #f1f5f9; color: #475569; font-size: .7rem; font-weight: 700; }
 .caribex-crm-status.is-approved { background: #dcfce7; color: #166534; }

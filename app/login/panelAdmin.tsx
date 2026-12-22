@@ -2326,7 +2326,17 @@ const App = () => {
           width: 100%;
           min-width: 0;
           max-width: none;
-          padding: 14px;
+          padding: 14px 0;
+        }
+        .dashboard-root--crm .caribex-crm-main {
+          padding-left: .5rem;
+          padding-right: .5rem;
+        }
+        @media (min-width: 801px) {
+          .dashboard-root--crm {
+            padding-left: 278px;
+            padding-right: 14px;
+          }
         }
         .dashboard-root--leads {
           max-width: 1900px;
