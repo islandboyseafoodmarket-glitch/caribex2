@@ -10,6 +10,14 @@ export type AdminUpdate = {
 export const RECENT_ADMIN_UPDATES: AdminUpdate[] = [
   {
     date: "2026-12-22",
+    version: "Warehouse Invoices v1.0.2",
+    area: "Staff consolidated invoice charges",
+    platform: "Warehouse/Admin web",
+    summary: "The Staff/Warehouse invoice preview now passes each parent-linked child package's stored subtotal, handling amount, and total into the shared invoice renderer. Consolidated tracking rows therefore display their actual charges and are included in the parent invoice subtotal, tax, and total instead of appearing unbilled. Shipment records, parent links, permissions, and payment data remain unchanged. TypeScript and production build checks are required before release; this source entry does not claim deployment until verified.",
+    reference: "this commit: Include child charges in warehouse invoice previews",
+  },
+  {
+    date: "2026-12-22",
     version: "Warehouse Invoices v1.0.1",
     area: "Invoice printing",
     platform: "Warehouse/Admin web",

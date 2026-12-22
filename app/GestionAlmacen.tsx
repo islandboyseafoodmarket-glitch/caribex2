@@ -4797,7 +4797,14 @@ const handlePackageCreated = (pkg: Package) => {
                 consolidatedPackages={invoiceIsConsolidationBox
                   ? packages
                       .filter((candidate) => candidate.id !== invoicePackage.id && candidate.consolidatedIntoBoxTracking === invoicePackage.tracking)
-                      .map((candidate) => ({ id: candidate.id, tracking: candidate.tracking, typeLabel: getCategoryLabel(candidate.type, false) }))
+                      .map((candidate) => ({
+                        id: candidate.id,
+                        tracking: candidate.tracking,
+                        typeLabel: getCategoryLabel(candidate.type, false),
+                        subtotal: candidate.billing_subtotal ?? null,
+                        tax: candidate.billing_tax ?? null,
+                        total: candidate.billing_total ?? null,
+                      }))
                   : undefined}
                 billingSubtotal={invoicePackage.billing_subtotal ?? null}
                 billingTax={invoicePackage.billing_tax ?? null}
