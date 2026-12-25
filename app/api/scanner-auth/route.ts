@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "crypto";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { approvedWorkflowRoles, resolveScannerPermissions, WORKFLOW_ROLES, type WorkflowRole } from "../../../lib/scanner-permissions";
+import { isScannerSessionExpired, SCANNER_SESSION_EXPIRED_MESSAGE } from "../../../lib/scanner-session";
 
 export const dynamic = "force-dynamic";
 
@@ -48,6 +49,23 @@ export async function POST(request: Request) {
       supabase.from("personal").select("id, nombre, nombre_personal, rol, permissions").eq("id", userId).maybeSingle(),
     ]);
     if (!admin && !staff) return NextResponse.json({ error: "This account is not authorized for warehouse workflow access" }, { status: 403 });
+
+    if (refreshToken) {
+      const { data: priorSession, error: priorSessionError } = await supabase
+        .from("scanner_active_sessions")
+        .select("last_seen_at, revoked_at")
+        .eq("user_id", userId)
+        .maybeSingle();
+      if (priorSessionError) throw priorSessionError;
+      if (priorSession?.revoked_at || isScannerSessionExpired(priorSession?.last_seen_at)) {
+        await supabase
+          .from("scanner_active_sessions")
+          .update({ revoked_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+          .eq("user_id", userId)
+          .is("revoked_at", null);
+        return NextResponse.json({ error: SCANNER_SESSION_EXPIRED_MESSAGE }, { status: 401 });
+      }
+    }
 
     // One active scanner per account: upserting replaces the previous phone's
     // session hash, so its next authenticated request is rejected.

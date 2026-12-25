@@ -9,6 +9,14 @@ export type AdminUpdate = {
 
 export const RECENT_ADMIN_UPDATES: AdminUpdate[] = [
   {
+    date: "2026-12-25",
+    version: "Scanner Security v1.0.1",
+    area: "Server-side scanner inactivity expiry",
+    platform: "Scanner API and authorized Staff/Admin workflows",
+    summary: "Scanner sessions are now rejected and revoked after three hours without an authenticated request. The server enforces the limit in scanner authentication refreshes, workflow authorization, and shared scanner permission checks, preventing an old refresh token from silently reviving an inactive session. Existing last_seen_at tracking, one-device-per-account behavior, permissions, audit paths, and shipment data remain unchanged. New boundary regression tests, the full TypeScript test set, typecheck, production build, and diff checks passed. No production database migration or data change was performed; deployment status is verified separately.",
+    reference: "this commit: Enforce three-hour scanner session expiry",
+  },
+  {
     date: "2026-12-22",
     version: "Warehouse Invoices v1.0.2",
     area: "Staff consolidated invoice charges",

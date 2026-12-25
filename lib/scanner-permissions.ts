@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createHash } from "crypto";
+import { isScannerSessionExpired, SCANNER_SESSION_EXPIRED_MESSAGE } from "./scanner-session";
 
 export const WORKFLOW_ROLES = ["Receiving", "Check In", "Container Unloading", "Client Pickup"] as const;
 export type WorkflowRole = (typeof WORKFLOW_ROLES)[number];
@@ -106,11 +107,19 @@ export async function requireScannerActor(request: Request, supabase: SupabaseCl
     if (!sessionToken) throw new Error("Scanner session is missing. Sign in again.");
     const { data: activeSession, error: sessionError } = await supabase
       .from("scanner_active_sessions")
-      .select("session_hash, revoked_at")
+      .select("session_hash, last_seen_at, revoked_at")
       .eq("user_id", authData.user.id)
       .maybeSingle();
     if (sessionError || activeSession?.revoked_at || activeSession?.session_hash !== createHash("sha256").update(sessionToken).digest("hex")) {
       throw new Error("This scanner session was replaced by a newer sign-in. Please sign in again.");
+    }
+    if (isScannerSessionExpired(activeSession?.last_seen_at)) {
+      await supabase
+        .from("scanner_active_sessions")
+        .update({ revoked_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+        .eq("user_id", authData.user.id)
+        .is("revoked_at", null);
+      throw new Error(SCANNER_SESSION_EXPIRED_MESSAGE);
     }
     await supabase
       .from("scanner_active_sessions")
