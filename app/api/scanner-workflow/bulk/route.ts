@@ -1,9 +1,8 @@
 import { NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { calculateWorkflowBilling, isBox } from "@/lib/workflow-billing";
+import { isBox } from "@/lib/workflow-billing";
 import { CHECK_IN_STAGE_QUERY, DATABASE_STATUS, IN_TRANSIT_STAGE_QUERY, RECEIVING_STAGE_QUERY } from "@/lib/shipping-rules";
 import { centralAmericaDateParts } from "@/lib/staff-date-format";
-import { getInvoicePricingSettings } from "@/lib/invoice-settings-server";
 import { applyShipmentVisibility } from "@/lib/shipment-visibility";
 
 export const dynamic = "force-dynamic";
@@ -105,7 +104,7 @@ export async function POST(request: Request) {
     }
     const { data: rows, error: listError } = await applyShipmentVisibility(supabase
       .from("paquetes_registro")
-      .select("id, tracking, numero_cliente_id, tipo_paquete, billing_subtotal, billing_tax, billing_total, invoice_status"))
+      .select("id, tracking, numero_cliente_id, tipo_paquete, billing_subtotal, billing_tax, billing_total, billing_base_snapshot, billing_extras_snapshot, handling_enabled, handling_rate_snapshot, billing_calculation_version, billing_calculated_at, billing_lines, invoice_status"))
       .in("estado", IN_TRANSIT_STAGE_QUERY)
       .limit(500);
     if (listError) throw listError;
@@ -122,25 +121,16 @@ export async function POST(request: Request) {
     }
     const ids = candidates.map((row) => row.id);
     if (!ids.length) return NextResponse.json({ ok: true, moved: 0, blocked: [] });
-    const pricing = await getInvoicePricingSettings(supabase);
-    const customerIds = Array.from(new Set(candidates.map((row) => row.numero_cliente_id).filter(Boolean)));
-    const { data: customers, error: customerError } = customerIds.length
-      ? await supabase.from("numero_cliente").select("id, tipo_cuenta, prepaid_rate_per_cubic_foot").in("id", customerIds)
-      : { data: [], error: null };
-    if (customerError) throw customerError;
-    const customerById = new Map((customers || []).map((customer) => [String(customer.id), customer]));
-
     const { data: checkins, error: checkinError } = await supabase
       .from("paquetes_checkin")
-      .select("paquete_id, alto, ancho, largo, peso, cargos_adicionales, parent_box_id, creado_en")
+      .select("paquete_id, alto, ancho, largo, creado_en")
       .in("paquete_id", ids)
-      .order("creado_en", { ascending: false });
+      .order("creado_en", { ascending: false })
+      .limit(5000);
     if (checkinError) throw checkinError;
     const latestCheckin = new Map<string, any>();
-    for (const row of checkins || []) latestCheckin.set(String(row.paquete_id), row);
-
+    for (const row of checkins || []) if (!latestCheckin.has(String(row.paquete_id))) latestCheckin.set(String(row.paquete_id), row);
     const blocked: Array<{ id: string; tracking: string; reason: string }> = [];
-    const billingUpdates: Array<{ id: string; billing_subtotal: number; billing_tax: number; billing_total: number; invoice_status: string }> = [];
     for (const row of candidates) {
       if (!isBox(row)) continue;
       const checkin = latestCheckin.get(String(row.id));
@@ -152,29 +142,13 @@ export async function POST(request: Request) {
       }
       const existingTotal = Number(row.billing_total);
       if (!Number.isFinite(existingTotal) || existingTotal <= 0) {
-        const customer = customerById.get(String(row.numero_cliente_id));
-        const billing = calculateWorkflowBilling({
-          ...row,
-          ...checkin,
-          tipo_cuenta: customer?.tipo_cuenta,
-          prepaid_rate_per_cubic_foot: customer?.prepaid_rate_per_cubic_foot,
-          parent_box_id: checkin?.parent_box_id || null,
-          pricing,
-        });
-        if (!billing) {
-          blocked.push({ id: row.id, tracking: row.tracking, reason: "Billing total could not be calculated" });
-          continue;
-        }
-        billingUpdates.push({ id: row.id, billing_subtotal: billing.subtotal, billing_tax: billing.tax, billing_total: billing.total, invoice_status: row.invoice_status || "PENDING" });
+        blocked.push({ id: row.id, tracking: row.tracking, reason: "Billing review is required before In-Transit; legacy rows are not repriced automatically" });
       }
     }
     if (blocked.length) {
-      return NextResponse.json({ error: "Bulk move blocked: one or more BOX shipments need measurements or billing", code: "BILLING_VALIDATION_REQUIRED", blocked }, { status: 422 });
+      return NextResponse.json({ error: "Bulk move blocked: one or more BOX shipments need measurements or explicit billing review", code: "BILLING_VALIDATION_REQUIRED", blocked }, { status: 422 });
     }
-    for (const update of billingUpdates) {
-      const { error } = await supabase.from("paquetes_registro").update({ billing_subtotal: update.billing_subtotal, billing_tax: update.billing_tax, billing_total: update.billing_total, invoice_status: update.invoice_status }).eq("id", update.id);
-      if (error) throw error;
-    }
+
     const now = new Date();
     // Match the Admin display format. The container UUID remains the unique
     // identifier, so multiple operational containers may share this daily code.
@@ -204,10 +178,10 @@ export async function POST(request: Request) {
       entity_type: "paquetes_registro",
       entity_id: null,
       success: true,
-      details: { from_status: DATABASE_STATUS.CHECK_IN, to_status: DATABASE_STATUS.IN_TRANSIT, moved: ids.length, container_code: container.codigo, recalculated_billing: billingUpdates.length, source: "scanner_workflow_app" },
+      details: { from_status: DATABASE_STATUS.CHECK_IN, to_status: DATABASE_STATUS.IN_TRANSIT, moved: ids.length, container_code: container.codigo, recalculated_billing: 0, source: "scanner_workflow_app" },
       user_agent: request.headers.get("user-agent") || null,
     });
-    return NextResponse.json({ ok: true, moved: ids.length, blocked: [], recalculated_billing: billingUpdates.length, container });
+    return NextResponse.json({ ok: true, moved: ids.length, blocked: [], recalculated_billing: 0, container });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unexpected error";
     return NextResponse.json({ error: message }, { status: /authentication|token|access|required/i.test(message) ? 401 : 500 });

@@ -4,9 +4,11 @@ import React from "react";
 import { parseInvoiceChargeLine } from "../lib/invoice-pricing";
 import { formatCustomerName } from "../lib/customer-name";
 import { sumSavedInvoiceAmounts } from "../lib/invoice-saved-totals";
+import type { InvoiceDisplayItem } from "../lib/invoice-display";
 
 export type InvoicePreviewProps = {
   clientName?: string | null;
+  invoiceItems?: InvoiceDisplayItem[];
   clientNumber?: number | null;
   invoiceNumber?: string | null;
   clientEmail?: string | null;
@@ -96,6 +98,7 @@ const InvoicePreview: React.FC<InvoicePreviewProps> = ({
   clientName,
   clientNumber,
   invoiceNumber,
+  invoiceItems,
   clientEmail,
   port,
   containerLabels,
@@ -171,7 +174,7 @@ const InvoicePreview: React.FC<InvoicePreviewProps> = ({
     return !childType || childType === "package" || childType === "consolidated package";
   });
   const { subtotal: displayedSubtotal, tax: displayedTax, total: displayedTotal } =
-    sumSavedInvoiceAmounts([{ subtotal, tax, total }, ...actualConsolidatedPackages]);
+    sumSavedInvoiceAmounts(invoiceItems?.length ? invoiceItems : [{ subtotal, tax, total }, ...actualConsolidatedPackages]);
 
   return (
     <div
@@ -295,6 +298,16 @@ const InvoicePreview: React.FC<InvoicePreviewProps> = ({
             </tr>
           </thead>
           <tbody>
+            {invoiceItems && invoiceItems.length > 1 ? invoiceItems.map(item => (
+              <tr key={item.id} style={{ borderBottom: "1px solid #e5e7eb" }}>
+                <td style={{ padding: "8px 0" }}>
+                  <div>{item.isManualInvoice ? item.contents || "Billed service" : item.dimensions ? `${item.typeLabel} — ${item.dimensions}` : item.typeLabel}</div>
+                  {!item.isManualInvoice && <div style={{ fontSize: 11, color: "#6b7280" }}>Tracking: {item.tracking}</div>}
+                </td>
+                <td style={{ textAlign: "right" }}>${item.subtotal.toFixed(2)}</td>
+                <td style={{ textAlign: "right" }}>${item.subtotal.toFixed(2)}</td>
+              </tr>
+            )) : <>
             {isManualInvoice && extrasList.length > 0 ? <tr style={{ borderBottom: "1px solid #e5e7eb" }}>
               <td style={{ padding: "8px 0" }}>
                 <div>{itemLabel}</div>
@@ -371,6 +384,7 @@ const InvoicePreview: React.FC<InvoicePreviewProps> = ({
                   <td style={{ textAlign: "right" }}>$0.00</td>
                 </tr>
               )}
+            </>}
           </tbody>
         </table>
       </section>

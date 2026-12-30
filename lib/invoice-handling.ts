@@ -31,6 +31,21 @@ export function currencyCents(value: number): number {
   return centsFromRatio(ratio.numerator, ratio.denominator);
 }
 
+/** Sum decimal saved values exactly, then round once; never round each member. */
+export function sumCurrencyAmounts(values: readonly number[]): number {
+  let numerator = BigInt(0);
+  let denominator = BigInt(1);
+  for (const value of values) {
+    const ratio = decimalRatio(value);
+    if (ratio.denominator > denominator) {
+      numerator *= ratio.denominator / denominator;
+      denominator = ratio.denominator;
+    }
+    numerator += ratio.numerator * (denominator / ratio.denominator);
+  }
+  return centsFromRatio(numerator, denominator) / 100;
+}
+
 export type BaseHandlingInput = {
   base: number;
   extras?: number;

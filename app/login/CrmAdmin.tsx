@@ -27,6 +27,8 @@ import {
 import { formatPortName } from "../../lib/port-format";
 import { formatStaffDateTime } from "../../lib/staff-date-format";
 import { loadConsolidatedInvoicePackages } from "../../lib/invoice-consolidation";
+import { fetchInvoiceDisplayGroups } from "../../lib/invoice-display-client";
+import { invoiceDisplayAmounts, type InvoiceDisplaySummary } from "../../lib/invoice-display";
 import { createCrmSearchTerms, hasCrmSearchTerms, matchesCrmSearch, resolveCrmInvoiceCustomerId, summarizeOpenCrmFollowUps } from "../../lib/crm-data";
 import InvoicePreview, { type InvoicePreviewProps } from "../../components/InvoicePreview";
 import PaymentLedgerDialog from "../../components/PaymentLedgerDialog";
@@ -108,6 +110,7 @@ type Invoice = {
   payment_date?: string | null;
   customer_invoice_note?: string | null;
   late_fee_applied?: boolean;
+  displaySummary?: InvoiceDisplaySummary | null;
 };
 
 type CrmTab = "invoices" | "packages" | "payments" | "contact" | "notes" | "message";
@@ -438,6 +441,7 @@ export default function CrmAdmin({
   const requestGeneration = useRef(0);
   const messageAttemptIdRef = useRef<string | null>(null);
   const mountedRef = useRef(true);
+  const invoiceDetailRequestRef = useRef(0);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -545,7 +549,7 @@ export default function CrmAdmin({
 
   const invoiceBalance = (invoice: Invoice) => {
     const ledger = paymentBalances[invoice.id];
-    const total = Number(invoice.total || 0);
+    const total = invoiceDisplayAmounts(invoice).total;
     if (ledger && Number.isFinite(ledger.paid) && Number.isFinite(ledger.balance)) return { paid: Number(ledger.paid), balance: Math.max(0, Number(ledger.balance)), total };
     if (!paymentBalancesReady || paymentBalancesError) return { paid: null, balance: null, total };
     const paid = String(invoice.invoice_status || "").toLowerCase() === "paid" ? total : 0;
@@ -939,6 +943,7 @@ export default function CrmAdmin({
   };
 
   const openInvoiceDetails = async (invoice: Invoice) => {
+    const requestId = ++invoiceDetailRequestRef.current;
     setInvoiceDetailInvoice(invoice);
     setInvoiceDetailPreview(null);
     setInvoiceDetailLoading(true);
@@ -958,11 +963,18 @@ export default function CrmAdmin({
       const consolidatedPackages = checkin?.consolidacion
         ? await loadConsolidatedInvoicePackages(supabase, invoice.id)
         : [];
+      const displayGroups = await fetchInvoiceDisplayGroups([invoice.id]);
+      const invoiceItems = displayGroups.invoiceItems[invoice.id];
+      if (!Array.isArray(invoiceItems) || invoiceItems.length === 0) {
+        throw new Error("The server returned no canonical invoice items");
+      }
+      if (requestId !== invoiceDetailRequestRef.current) return;
       const dimensions = [checkin?.largo, checkin?.ancho, checkin?.alto].map(Number);
       const shipment = pedidos.find((item) => item.id === invoice.id);
       const extraCharges = String(checkin?.cargos_adicionales || "").split(",").map((charge) => charge.trim()).filter(Boolean);
       setInvoiceDetailPreview({
         clientName: invoice.clienteNombre || selected?.nombre,
+        invoiceItems,
         clientNumber: invoice.clienteNumero || selected?.numero_cliente,
         invoiceNumber: invoice.invoice_number,
         clientEmail: invoice.clienteEmail,
@@ -990,9 +1002,11 @@ export default function CrmAdmin({
         lateFeeApplied: invoice.late_fee_applied,
       });
     } catch (error) {
-      setInvoiceActionError(error instanceof Error ? error.message : "Saved invoice details could not be loaded.");
+      if (requestId === invoiceDetailRequestRef.current) {
+        setInvoiceActionError(error instanceof Error ? error.message : "Saved invoice details could not be loaded.");
+      }
     } finally {
-      setInvoiceDetailLoading(false);
+      if (requestId === invoiceDetailRequestRef.current) setInvoiceDetailLoading(false);
     }
   };
 
@@ -1344,7 +1358,7 @@ export default function CrmAdmin({
         </div>}
       </main>}
     </div>
-    {paymentHistoryInvoice && <PaymentLedgerDialog invoice={{ id: paymentHistoryInvoice.id, tracking: paymentHistoryInvoice.invoice_number || paymentHistoryInvoice.tracking, total: paymentHistoryInvoice.total, clienteNombre: paymentHistoryInvoice.clienteNombre, clienteNumero: paymentHistoryInvoice.clienteNumero }} mode="history" onClose={() => setPaymentHistoryInvoice(null)} onChanged={() => undefined} canReverse={false} />}
-    {invoiceDetailInvoice && <div className="caribex-crm-modal-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) setInvoiceDetailInvoice(null); }}><section className="caribex-crm-invoice-dialog" role="dialog" aria-modal="true" aria-label="Invoice details"><header className="caribex-crm-invoice-dialog-header"><div><h2>Invoice details</h2><p>{invoiceDetailInvoice.invoice_number || `Shipment ${invoiceDetailInvoice.tracking}`} · {invoiceDetailInvoice.clienteNombre || selected?.nombre || "Customer"}</p></div><button type="button" className="pa-close-btn" onClick={() => setInvoiceDetailInvoice(null)} aria-label="Close invoice details">×</button></header><div className="caribex-crm-invoice-dialog-actions"><button type="button" className="pa-primary-btn" onClick={() => void resendInvoice()} disabled={invoiceResending || !invoiceDetailInvoice.clienteEmail || String(invoiceDetailInvoice.invoice_status || "").toUpperCase() === "PAID"}><Send size={15} /> {invoiceResending ? "Sending…" : "Resend invoice"}</button>{isAdmin && !showDeleteInvoicePassword && <button type="button" className="pa-secondary-btn is-danger" onClick={() => { setInvoiceActionError(null); setShowDeleteInvoicePassword(true); }}><Trash2 size={15} /> Delete invoice</button>}</div><section className="caribex-crm-invoice-staff-notes" aria-label="Staff notes"><div className="caribex-crm-invoice-staff-notes-heading"><strong>Staff notes</strong><span>Staff only · never shown to the customer</span></div>{invoiceStaffNotes.length > 0 ? <div className="caribex-crm-invoice-staff-notes-list">{invoiceStaffNotes.map((note, index) => <p className={note.source === "Customer account" ? "is-account-note" : "is-shipment-note"} key={`${note.source}-${index}`}><span>{note.source}</span>{note.body}</p>)}</div> : <p className="caribex-crm-invoice-staff-notes-empty">No staff notes on this account or on any package in this invoice.</p>}</section>{invoiceActionError && <div className="caribex-crm-feedback is-error" role="alert"><AlertCircle size={16} /> {invoiceActionError}</div>}{invoiceActionNotice && <div className="caribex-crm-feedback is-success" role="status"><CheckCircle2 size={16} /> {invoiceActionNotice}</div>}{showDeleteInvoicePassword && isAdmin && <form className="caribex-crm-delete-invoice-form" onSubmit={(event) => void deleteInvoice(event)}><div><strong>Admin confirmation required</strong><p>This clears the invoice from the shipment but keeps the shipment record. Invoices with payment history cannot be deleted.</p></div><label>Enter your administrator password<input required type="password" autoComplete="current-password" value={deleteInvoicePassword} onChange={(event) => setDeleteInvoicePassword(event.target.value)} /></label><div className="caribex-crm-invoice-dialog-actions"><button type="button" className="pa-secondary-btn" onClick={() => { setShowDeleteInvoicePassword(false); setDeleteInvoicePassword(""); setInvoiceActionError(null); }}>Cancel</button><button type="submit" className="pa-secondary-btn is-danger" disabled={deleteInvoiceBusy || !deleteInvoicePassword}>{deleteInvoiceBusy ? "Verifying…" : "Confirm delete"}</button></div></form>}{invoiceDetailLoading && <p className="caribex-crm-loading" role="status">Loading saved invoice details…</p>}{invoiceDetailPreview && <div className="caribex-crm-invoice-preview"><InvoicePreview {...invoiceDetailPreview} /></div>}</section></div>}
+    {paymentHistoryInvoice && <PaymentLedgerDialog invoice={{ id: paymentHistoryInvoice.id, tracking: paymentHistoryInvoice.invoice_number || paymentHistoryInvoice.tracking, total: invoiceDisplayAmounts(paymentHistoryInvoice).total, clienteNombre: paymentHistoryInvoice.clienteNombre, clienteNumero: paymentHistoryInvoice.clienteNumero }} mode="history" onClose={() => setPaymentHistoryInvoice(null)} onChanged={() => undefined} canReverse={false} />}
+    {invoiceDetailInvoice && <div className="caribex-crm-modal-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) setInvoiceDetailInvoice(null); }}><section className="caribex-crm-invoice-dialog" role="dialog" aria-modal="true" aria-label="Invoice details"><header className="caribex-crm-invoice-dialog-header"><div><h2>Invoice details</h2><p>{invoiceDetailInvoice.invoice_number || `Shipment ${invoiceDetailInvoice.tracking}`} · {invoiceDetailInvoice.clienteNombre || selected?.nombre || "Customer"}</p></div><button type="button" className="pa-close-btn" onClick={() => setInvoiceDetailInvoice(null)} aria-label="Close invoice details">×</button></header><div className="caribex-crm-invoice-dialog-actions"><button type="button" className="pa-primary-btn" onClick={() => void resendInvoice()} disabled={invoiceResending || !invoiceDetailInvoice.clienteEmail || String(invoiceDetailInvoice.invoice_status || "").toUpperCase() === "PAID"}><Send size={15} /> {invoiceResending ? "Sending…" : "Resend invoice"}</button>{isAdmin && !showDeleteInvoicePassword && <button type="button" className="pa-secondary-btn is-danger" onClick={() => { setInvoiceActionError(null); setShowDeleteInvoicePassword(true); }}><Trash2 size={15} /> Delete invoice</button>}</div><section className="caribex-crm-invoice-staff-notes" aria-label="Staff notes"><div className="caribex-crm-invoice-staff-notes-heading"><strong>Staff notes</strong><span>Staff only · never shown to the customer</span></div>{invoiceStaffNotes.length > 0 ? <div className="caribex-crm-invoice-staff-notes-list">{invoiceStaffNotes.map((note, index) => <p className={note.source === "Customer account" ? "is-account-note" : "is-shipment-note"} key={`${note.source}-${index}`}><span>{note.source}</span>{note.body}</p>)}</div> : <p className="caribex-crm-invoice-staff-notes-empty">No staff notes on this account or on any package in this invoice.</p>}</section>{invoiceActionError && <div className="caribex-crm-feedback is-error" role="alert"><AlertCircle size={16} /> {invoiceActionError}</div>}{invoiceActionNotice && <div className="caribex-crm-feedback is-success" role="status"><CheckCircle2 size={16} /> {invoiceActionNotice}</div>}{showDeleteInvoicePassword && isAdmin && <form className="caribex-crm-delete-invoice-form" onSubmit={(event) => void deleteInvoice(event)}><div><strong>Admin confirmation required</strong><p>This clears the invoice from the shipment but keeps the shipment record. Invoices with payment history cannot be deleted.</p></div><label>Enter your administrator password<input required type="password" autoComplete="current-password" value={deleteInvoicePassword} onChange={(event) => setDeleteInvoicePassword(event.target.value)} /></label><div className="caribex-crm-invoice-dialog-actions"><button type="button" className="pa-secondary-btn" onClick={() => { setShowDeleteInvoicePassword(false); setDeleteInvoicePassword(""); setInvoiceActionError(null); }}>Cancel</button><button type="submit" className="pa-secondary-btn is-danger" disabled={deleteInvoiceBusy || !deleteInvoicePassword}>{deleteInvoiceBusy ? "Verifying…" : "Confirm delete"}</button></div></form>}{invoiceDetailLoading && <p className="caribex-crm-loading" role="status">Loading saved invoice details…</p>}{!invoiceDetailLoading && !invoiceActionError && invoiceDetailPreview && <div className="caribex-crm-invoice-preview"><InvoicePreview {...invoiceDetailPreview} /></div>}</section></div>}
   </section>;
 }

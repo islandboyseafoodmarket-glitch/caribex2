@@ -18,11 +18,12 @@ export const FALLBACK_INVOICE_PRICING_SETTINGS: InvoicePricingSettings = {
 };
 
 export async function getInvoicePricingSettings(supabase: SupabaseClient): Promise<InvoicePricingSettings> {
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("invoice_pricing_settings")
     .select("handling_fee_percent, business_cubic_foot_rate, prepaid_cubic_foot_rate, fragile_cubic_foot_rate, consolidation_fee")
     .eq("id", true)
     .maybeSingle();
+  if (error) throw error;
   if (!data) return FALLBACK_INVOICE_PRICING_SETTINGS;
   const rawConsolidationFee = data.consolidation_fee;
   const parsedConsolidationFee = rawConsolidationFee === null || rawConsolidationFee === undefined
@@ -30,8 +31,13 @@ export async function getInvoicePricingSettings(supabase: SupabaseClient): Promi
     : typeof rawConsolidationFee === "string"
     ? rawConsolidationFee.trim() === "" ? Number.NaN : Number(rawConsolidationFee)
     : Number(rawConsolidationFee);
+  const rawHandlingPercent = data.handling_fee_percent;
+  const handlingPercent = rawHandlingPercent == null || String(rawHandlingPercent).trim() === ""
+    ? Number.NaN : Number(rawHandlingPercent);
   return {
-    handlingFeeRate: Number(data.handling_fee_percent) / 100 || FALLBACK_INVOICE_PRICING_SETTINGS.handlingFeeRate,
+    handlingFeeRate: Number.isFinite(handlingPercent) && handlingPercent >= 0 && handlingPercent <= 100
+      ? handlingPercent / 100
+      : FALLBACK_INVOICE_PRICING_SETTINGS.handlingFeeRate,
     businessCubicFootRate: Number(data.business_cubic_foot_rate) || FALLBACK_INVOICE_PRICING_SETTINGS.businessCubicFootRate,
     prepaidCubicFootRate: Number(data.prepaid_cubic_foot_rate) || FALLBACK_INVOICE_PRICING_SETTINGS.prepaidCubicFootRate,
     fragileCubicFootRate: Number(data.fragile_cubic_foot_rate) || FALLBACK_INVOICE_PRICING_SETTINGS.fragileCubicFootRate,

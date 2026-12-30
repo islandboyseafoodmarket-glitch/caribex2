@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { CHECK_IN_STAGE_QUERY, RECEIVING_STAGE_QUERY } from "@/lib/shipping-rules";
-import { calculateWorkflowBilling } from "@/lib/workflow-billing";
 import { getInvoicePricingSettings } from "@/lib/invoice-settings-server";
+import { buildWorkflowBillingSnapshot } from "@/lib/workflow-billing-snapshot";
 import { formatCustomerName } from "@/lib/customer-format";
 import { caribexManualLabelOwnerMatches, caribexManualLabelOwnerMismatchMessage } from "@/lib/caribex-manual-label-owner";
 import { requireScannerPermission, requireScannerActor, scannerPermissionErrorStatus } from "@/lib/scanner-permissions";
@@ -63,6 +63,9 @@ function errorResponse(error: unknown) {
   }
   if (databaseError.code === "23514" && /This Caribex label is assigned to/i.test(message)) {
     return NextResponse.json({ error: message, code: "MANUAL_LABEL_CUSTOMER_MISMATCH" }, { status: 409 });
+  }
+  if (/INVOICE_PAYMENT_LOCKED|INVOICE_PAYMENT_GROUP_MEMBERSHIP_LOCKED|INVOICE_CONCURRENT_CHANGE|INVOICE_BILLING_REVIEW_REQUIRED|INVOICE_ISSUED_LOCKED|INVOICE_LATE_FEE_LOCKED/i.test(message)) {
+    return NextResponse.json({ error: message, code: message.match(/INVOICE_[A-Z_]+/)?.[0] || "INVOICE_BILLING_LOCKED" }, { status: 409 });
   }
   return NextResponse.json({ error: message }, { status: scannerPermissionErrorStatus(message) });
 }
@@ -224,7 +227,7 @@ export async function GET(request: Request) {
     await requireScannerPermission(request, supabase, stage === "check_in" ? "workflow_check_in" : "workflow_receiving");
     const statuses = stage === "check_in" ? CHECK_IN_STAGE_QUERY : RECEIVING_STAGE_QUERY;
     const searchOr = search ? `tracking.ilike.%${search}%,nombre_paqueteria.ilike.%${search}%,contenido.ilike.%${search}%` : undefined;
-    let query = applyShipmentVisibility(supabase.from("paquetes_registro").select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, notas_imagenes, registro, estado, hora_fecha, creado_en, numero_cliente_id, billing_subtotal, billing_tax, billing_total, invoice_status, approval_status, numero_cliente:numero_cliente_id (id, numero_cliente, nombre)").in("estado", statuses), searchOr).order("creado_en", { ascending: false }).limit(1000);
+    let query = applyShipmentVisibility(supabase.from("paquetes_registro").select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, notas_imagenes, registro, estado, hora_fecha, creado_en, numero_cliente_id, billing_subtotal, billing_tax, billing_total, billing_base_snapshot, billing_extras_snapshot, handling_enabled, handling_rate_snapshot, billing_calculation_version, billing_calculated_at, billing_lines, invoice_status, approval_status, numero_cliente:numero_cliente_id (id, numero_cliente, nombre)").in("estado", statuses), searchOr).order("creado_en", { ascending: false }).limit(1000);
     const { data, error } = await query;
     if (error) throw error;
     const ids = (data || []).map((row) => row.id);
@@ -268,6 +271,12 @@ export async function POST(request: Request) {
         : [];
     const requestedCarrier = value("carrier").trim();
     const requestedCharges = value("cargos_adicionales").trim();
+    const requestedHandling = isMultipart
+      ? value("handling_enabled").trim().toLowerCase()
+      : typeof body?.handling_enabled === "boolean" ? body.handling_enabled : "";
+    // New physical invoices default to handling enabled. Only an administrator
+    // may persist an explicit waiver; staff input cannot silently waive it.
+    const handlingEnabled = actor.role === "admin" && (requestedHandling === false || requestedHandling === "false") ? false : true;
     const problemCategoryKey = value("problem_category").trim();
     if (problemCategoryKey && !PROBLEM_CATEGORY_LABELS[problemCategoryKey]) return NextResponse.json({ error: "Select a valid problem category" }, { status: 400 });
     if (requestedCharges && actor.role !== "admin") await requireScannerPermission(request, supabase, "shipment_add_operational_fee");
@@ -299,7 +308,7 @@ export async function POST(request: Request) {
         const match = existingMatches[0];
         const { data: existingPackage, error: readError } = await supabase
           .from("paquetes_registro")
-          .select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, notas_imagenes, registro, estado, hora_fecha, cubic_feet, prepaid_review_required, prepaid_review_status, billing_subtotal, billing_tax, billing_total")
+          .select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, notas_imagenes, registro, estado, hora_fecha, cubic_feet, prepaid_review_required, prepaid_review_status, billing_subtotal, billing_tax, billing_total, billing_base_snapshot, billing_extras_snapshot, handling_enabled, handling_rate_snapshot, billing_calculation_version, billing_calculated_at, billing_lines")
           .eq("id", match.id)
           .maybeSingle();
         if (readError) throw readError;
@@ -311,7 +320,7 @@ export async function POST(request: Request) {
             .from("paquetes_registro")
             .update({ notas_imagenes: mergedUrls })
             .eq("id", existingPackage.id)
-            .select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, notas_imagenes, registro, estado, hora_fecha, cubic_feet, prepaid_review_required, prepaid_review_status, billing_subtotal, billing_tax, billing_total")
+            .select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, notas_imagenes, registro, estado, hora_fecha, cubic_feet, prepaid_review_required, prepaid_review_status, billing_subtotal, billing_tax, billing_total, billing_base_snapshot, billing_extras_snapshot, handling_enabled, handling_rate_snapshot, billing_calculation_version, billing_calculated_at, billing_lines")
             .single();
           if (updateError) {
             const { error: cleanupError } = await supabase.storage.from("notas-imagenes").remove(uploaded.storagePaths);
@@ -352,7 +361,7 @@ export async function POST(request: Request) {
       ? await supabase.from("numero_cliente").select("id, nombre, email, tipo_cuenta, prepaid_rate_per_cubic_foot, prepaid_allowance_cubic_feet, prepaid_used_cubic_feet, prepaid_notice_level").eq("id", customerId).maybeSingle()
       : { data: null };
     const pricing = await getInvoicePricingSettings(supabase);
-    const billing = calculateWorkflowBilling({
+    const billing = buildWorkflowBillingSnapshot({
       tipo_paquete: type,
       tipo_cuenta: allowanceCustomer?.tipo_cuenta,
       prepaid_rate_per_cubic_foot: allowanceCustomer?.prepaid_rate_per_cubic_foot,
@@ -360,6 +369,7 @@ export async function POST(request: Request) {
       parent_box_id: null,
       ...dimensions,
       cargos_adicionales: value("cargos_adicionales"),
+      handlingEnabled,
     });
     const allowance = Number(allowanceCustomer?.prepaid_allowance_cubic_feet || 0);
     const used = Number(allowanceCustomer?.prepaid_used_cubic_feet || 0);
@@ -367,7 +377,7 @@ export async function POST(request: Request) {
     const isPrepaidDeveloper = allowanceCustomer?.tipo_cuenta === "Developer / Builder — Prepaid";
     const reviewRequired = isPrepaidDeveloper ? allowance <= 0 || projected > allowance : allowance > 0 && projected > allowance;
     const note = [ownerUnknown ? "UNKNOWN OWNER - pending customer identification" : "", noteText].filter(Boolean).join("\n") || null;
-    const { data, error } = await supabase.from("paquetes_registro").insert({ tracking, nombre_paqueteria: carrier, tipo_paquete: type, contenido: value("contents").trim() || null, notas: note, numero_cliente_id: customerId, registro: actor.name, estado: "Recibido", cubic_feet: cubicFeet, prepaid_review_required: reviewRequired, prepaid_review_status: reviewRequired ? "PENDING_ADMIN" : "NOT_REQUIRED", ...(billing ? { billing_subtotal: billing.subtotal, billing_tax: billing.tax, billing_total: billing.total } : {}) }).select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, notas_imagenes, registro, estado, hora_fecha, cubic_feet, prepaid_review_required, prepaid_review_status, billing_subtotal, billing_tax, billing_total").single();
+    const { data, error } = await supabase.from("paquetes_registro").insert({ tracking, nombre_paqueteria: carrier, tipo_paquete: type, contenido: value("contents").trim() || null, notas: note, numero_cliente_id: customerId, registro: actor.name, estado: "Recibido", cubic_feet: cubicFeet, prepaid_review_required: reviewRequired, prepaid_review_status: reviewRequired ? "PENDING_ADMIN" : "NOT_REQUIRED", ...(billing || {}) }).select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, notas_imagenes, registro, estado, hora_fecha, cubic_feet, prepaid_review_required, prepaid_review_status, billing_subtotal, billing_tax, billing_total, billing_base_snapshot, billing_extras_snapshot, handling_enabled, handling_rate_snapshot, billing_calculation_version, billing_calculated_at, billing_lines").single();
     if (error) throw error;
     let savedPackage = data;
     if (Object.values(dimensions).some((dimension) => dimension !== null)) {
@@ -392,7 +402,7 @@ export async function POST(request: Request) {
     }
     if (photos.length > 0) {
       const uploaded = await uploadPhotoFiles(supabase, String(data.id), photos);
-      const { data: updated, error: imageError } = await supabase.from("paquetes_registro").update({ notas_imagenes: uploaded.imageUrls }).eq("id", data.id).select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, notas_imagenes, registro, estado, hora_fecha, cubic_feet, prepaid_review_required, prepaid_review_status, billing_subtotal, billing_tax, billing_total").single();
+      const { data: updated, error: imageError } = await supabase.from("paquetes_registro").update({ notas_imagenes: uploaded.imageUrls }).eq("id", data.id).select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, notas_imagenes, registro, estado, hora_fecha, cubic_feet, prepaid_review_required, prepaid_review_status, billing_subtotal, billing_tax, billing_total, billing_base_snapshot, billing_extras_snapshot, handling_enabled, handling_rate_snapshot, billing_calculation_version, billing_calculated_at, billing_lines").single();
       if (imageError) throw imageError;
       savedPackage = updated;
     }
@@ -414,11 +424,20 @@ export async function PATCH(request: Request) {
     if (problemCategoryKey && !PROBLEM_CATEGORY_LABELS[problemCategoryKey]) return NextResponse.json({ error: "Select a valid problem category" }, { status: 400 });
     const updateTracking = normalizeUspsTracking(String(body?.tracking || ""));
     const updateCarrier = isCaribexManualTracking(updateTracking) ? "Caribex" : carrier;
-    const update = { tracking: updateTracking, nombre_paqueteria: updateCarrier, tipo_paquete: body?.type === "BOX" ? "BOX" : "PACKAGE", contenido: String(body?.contents || "").trim() || null, notas: removeUnknownOwnerMarker(String(body?.note || "").trim() || null, customerId), numero_cliente_id: customerId };
+    const update = {
+      tracking: updateTracking,
+      nombre_paqueteria: updateCarrier,
+      tipo_paquete: body?.type === "BOX" ? "BOX" : "PACKAGE",
+      contenido: String(body?.contents || "").trim() || null,
+      notas: removeUnknownOwnerMarker(String(body?.note || "").trim() || null, customerId),
+      numero_cliente_id: customerId,
+      ...(Array.isArray(body?.notas_imagenes) ? { notas_imagenes: body.notas_imagenes } : {}),
+      ...(body?.problem === true ? { issue_status: "OPEN" } : {}),
+    };
     if (!update.tracking) return NextResponse.json({ error: "Tracking number is required" }, { status: 400 });
     const { data: existingPackage, error: existingPackageError } = await supabase
       .from("paquetes_registro")
-      .select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, numero_cliente_id")
+      .select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, notas_imagenes, issue_status, numero_cliente_id, billing_subtotal, billing_tax, billing_total, billing_base_snapshot, billing_extras_snapshot, handling_enabled, handling_rate_snapshot, billing_calculation_version, invoice_status, invoice_sent_at, late_fee_applied")
       .eq("id", id)
       .maybeSingle();
     if (existingPackageError) throw existingPackageError;
@@ -449,42 +468,69 @@ export async function PATCH(request: Request) {
       const nextCharges = String(body?.cargos_adicionales || "").trim();
       if (nextCharges !== priorCharges) await requireScannerPermission(request, supabase, "shipment_add_operational_fee");
     }
+    const measurementValue = (key: "alto" | "ancho" | "largo" | "peso") => {
+      if (body?.[key] === undefined) return existingCheckin?.[key] ?? null;
+      return body[key] === "" || body[key] == null ? null : Number(body[key]);
+    };
     const checkinUpdate = hasCheckinFields ? {
-      alto: body?.alto === "" || body?.alto == null ? null : Number(body.alto),
-      ancho: body?.ancho === "" || body?.ancho == null ? null : Number(body.ancho),
-      largo: body?.largo === "" || body?.largo == null ? null : Number(body.largo),
-      peso: body?.peso === "" || body?.peso == null ? null : Number(body.peso),
-      cargos_adicionales: String(body?.cargos_adicionales || "").trim() || null,
+      alto: measurementValue("alto"),
+      ancho: measurementValue("ancho"),
+      largo: measurementValue("largo"),
+      peso: measurementValue("peso"),
+      cargos_adicionales: body?.cargos_adicionales === undefined
+        ? existingCheckin?.cargos_adicionales || null
+        : String(body.cargos_adicionales || "").trim() || null,
       problema: problemCategoryKey ? true : Boolean(existingCheckin?.problema),
       problema_categoria: problemCategoryKey || existingCheckin?.problema_categoria || null,
       problema_notas: problemCategoryKey ? `Problem category: ${PROBLEM_CATEGORY_LABELS[problemCategoryKey]}` : existingCheckin?.problema_notas || null,
       parent_box_id: existingCheckin?.parent_box_id || null,
     } : null;
-    const { data: billingCustomer } = checkinUpdate && customerId
-      ? await supabase.from("numero_cliente").select("tipo_cuenta, prepaid_rate_per_cubic_foot").eq("id", customerId).maybeSingle()
-      : { data: null };
-    const pricing = checkinUpdate ? await getInvoicePricingSettings(supabase) : null;
-    const billing = checkinUpdate ? calculateWorkflowBilling({
-      tipo_paquete: update.tipo_paquete,
-      tipo_cuenta: billingCustomer?.tipo_cuenta,
-      prepaid_rate_per_cubic_foot: billingCustomer?.prepaid_rate_per_cubic_foot,
-      pricing: pricing || undefined,
+    const dimensionsComplete = [checkinUpdate?.alto, checkinUpdate?.ancho, checkinUpdate?.largo]
+      .every((value) => Number.isFinite(Number(value)) && Number(value) > 0);
+    const hadCompleteDimensions = [existingCheckin?.alto, existingCheckin?.ancho, existingCheckin?.largo]
+      .every((value) => Number.isFinite(Number(value)) && Number(value) > 0);
+    const measurementFieldsPresent = ["alto", "ancho", "largo", "peso", "cargos_adicionales"]
+      .some((field) => body?.[field] !== undefined);
+    const hasSavedBilling = [existingPackage.billing_subtotal, existingPackage.billing_tax, existingPackage.billing_total]
+      .some((value) => value !== null && value !== undefined);
+    const hasCompleteSnapshot = existingPackage.billing_calculation_version === "base-v2"
+      && existingPackage.billing_base_snapshot != null
+      && existingPackage.billing_extras_snapshot != null
+      && existingPackage.handling_enabled != null
+      && existingPackage.handling_rate_snapshot != null;
+    const checkinPayload = checkinUpdate ? {
+      paquete_id: id,
+      numero_cliente_id: customerId,
       ...checkinUpdate,
-    }) : null;
-    const billingFields = billing ? { billing_subtotal: billing.subtotal, billing_tax: billing.tax, billing_total: billing.total } : {};
+    } : null;
+    const legacySavedBillingEdit = measurementFieldsPresent && !hasCompleteSnapshot && hasSavedBilling;
+    const shouldApplyMeasurementRpc = measurementFieldsPresent && (
+      hasCompleteSnapshot || (!hasSavedBilling && dimensionsComplete)
+    );
+    if (legacySavedBillingEdit) {
+      return NextResponse.json({ error: "This legacy invoice requires explicit billing review before first measurement pricing.", code: "INVOICE_BILLING_REVIEW_REQUIRED" }, { status: 409 });
+    }
+    let measurementApplied = false;
+    if (shouldApplyMeasurementRpc && checkinPayload) {
+      const { error: measurementError } = await supabase.rpc("apply_workflow_invoice_measurements", {
+        p_actor_id: actor.user.id,
+        p_invoice_id: id,
+        p_checkin: checkinPayload,
+        p_expected_total: existingPackage.billing_total ?? null,
+      });
+      if (measurementError) throw measurementError;
+      measurementApplied = true;
+    }
+    // Operational edits preserve historical billing. New or complete base-v2
+    // physical/charge changes are the sole exception and use the atomic RPC.
     if (checkinUpdate) {
       (Object.keys(checkinUpdate) as Array<keyof typeof checkinUpdate>).forEach((field) => {
         if (String(existingCheckin?.[field] ?? "") !== String(checkinUpdate[field] ?? "")) changedFields.push(`checkin.${field}`);
       });
     }
-    const { data, error } = await supabase.from("paquetes_registro").update({ ...update, ...billingFields }).eq("id", id).select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, registro, estado, hora_fecha, numero_cliente_id, billing_subtotal, billing_tax, billing_total").single();
+    const { data, error } = await supabase.from("paquetes_registro").update({ ...update }).eq("id", id).select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, registro, estado, hora_fecha, numero_cliente_id, billing_subtotal, billing_tax, billing_total, billing_base_snapshot, billing_extras_snapshot, handling_enabled, handling_rate_snapshot, billing_calculation_version, billing_calculated_at, billing_lines").single();
     if (error) throw error;
-    if (hasCheckinFields) {
-      const checkinPayload = {
-        paquete_id: id,
-        numero_cliente_id: customerId,
-        ...checkinUpdate,
-      };
+    if (hasCheckinFields && !measurementApplied && checkinPayload) {
       const checkinResult = existingCheckin?.id
         ? await supabase.from("paquetes_checkin").update(checkinPayload).eq("id", existingCheckin.id)
         : await supabase.from("paquetes_checkin").insert(checkinPayload);

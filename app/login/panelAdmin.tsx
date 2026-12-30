@@ -24,7 +24,9 @@ import ExpensesAdmin from "./ExpensesAdmin";
 import { formatStaffDateTime } from "../../lib/staff-date-format";
 import InvoicePreview, { type InvoicePreviewProps } from "../../components/InvoicePreview";
 import InvoiceViewModal, { type InvoiceViewData } from "../../components/InvoiceViewModal";
-import { INVOICE_ADDITIONAL_CHARGE_OPTIONS, INVOICE_DISCOUNTS, SALES_TAX_RATE, formatCatalogCharge, roundMoney } from "../../lib/invoice-pricing";
+import { INVOICE_ADDITIONAL_CHARGE_OPTIONS, INVOICE_DISCOUNTS, formatCatalogCharge, roundMoney } from "../../lib/invoice-pricing";
+import { invoiceDisplayAmounts, type InvoiceDisplaySummary } from "../../lib/invoice-display";
+import { fetchInvoiceDisplayGroups } from "../../lib/invoice-display-client";
 import { getConfiguredBillableInvoiceItems } from "../../lib/invoice-catalog-pricing";
 import { INVOICE_FILTER_COLORS, tabColorStyle } from "../../lib/shipment-colors";
 import { FERRY_PORT_LABELS, FERRY_PORT_ORDER } from "../../lib/shipping-rules";
@@ -392,6 +394,7 @@ const App = () => {
     prepaid_review_status?: string | null;
     containerIds: string[];
     containerLabels: string[];
+    displaySummary?: InvoiceDisplaySummary;
   };
 
   const [facturas, setFacturas] = useState<Factura[]>([]);
@@ -642,9 +645,9 @@ const App = () => {
     return customerMatches && (financePort === "ALL" || (invoice.puerto || "Unknown") === financePort) && (financeContainer === "ALL" || invoice.containerIds.includes(financeContainer)) && hasPaymentDateInRange;
   }), [facturas, financeCustomer, financePort, financeContainer, financeDateFrom, financeDateTo]);
   const financeTotals = useMemo(() => ({
-    invoiced: financeRows.reduce((sum, invoice) => sum + Number(invoice.total || 0), 0),
-    paid: financeRows.filter((invoice) => invoice.invoice_status === "PAID").reduce((sum, invoice) => sum + Number(invoice.total || 0), 0),
-    outstanding: financeRows.filter((invoice) => invoice.invoice_status !== "PAID").reduce((sum, invoice) => sum + Number(invoice.total || 0), 0),
+    invoiced: financeRows.reduce((sum, invoice) => sum + invoiceDisplayAmounts(invoice).total, 0),
+    paid: financeRows.reduce((sum, invoice) => sum + (invoice.displaySummary?.paid ?? 0), 0),
+    outstanding: financeRows.reduce((sum, invoice) => sum + (invoice.displaySummary?.balance ?? invoiceDisplayAmounts(invoice).total), 0),
   }), [financeRows]);
   const financeDisplayedRows = useMemo(
     () => financeRows.filter((invoice) => financeStatusFilter === "ALL" || (financeStatusFilter === "PAID" ? invoice.invoice_status === "PAID" : invoice.invoice_status !== "PAID")),
@@ -658,9 +661,9 @@ const App = () => {
   const [paymentReload, setPaymentReload] = useState(0);
   const [paymentDialogInvoice, setPaymentDialogInvoice] = useState<Factura | null>(null);
   const [paymentDialogMode, setPaymentDialogMode] = useState<"record" | "history">("record");
-  const paymentRows = useMemo(() => financeRows.map((invoice) => ({ ...invoice, contenido: invoice.contenido || pedidos.find((shipment) => shipment.id === invoice.id)?.contenido || null })), [financeRows, pedidos]);
+  const paymentRows = useMemo(() => financeRows.map((invoice) => ({ ...invoice, ...invoiceDisplayAmounts(invoice), contenido: invoice.contenido || pedidos.find((shipment) => shipment.id === invoice.id)?.contenido || null })), [financeRows, pedidos]);
   const paymentTotals = useMemo(() => ({
-    invoiced: roundMoney(financeRows.reduce((sum, invoice) => sum + Number(invoice.total || 0), 0)),
+    invoiced: roundMoney(financeRows.reduce((sum, invoice) => sum + invoiceDisplayAmounts(invoice).total, 0)),
     paid: roundMoney(financeRows.reduce((sum, invoice) => sum + (paymentBalances[invoice.id]?.paid ?? 0), 0)),
     outstanding: roundMoney(financeRows.reduce((sum, invoice) => sum + (paymentBalances[invoice.id]?.balance ?? 0), 0)),
   }), [financeRows, paymentBalances]);
@@ -1777,6 +1780,7 @@ const App = () => {
         "id, tracking, estado, invoice_number, nombre_paqueteria, tipo_paquete, contenido, notas, notas_imagenes, issue_status, billing_subtotal, billing_tax, billing_total, approval_status, invoice_status, payment_method, payment_notes, payment_reference, payment_date, invoice_sent_at, customer_invoice_note, cubic_feet, prepaid_review_required, prepaid_review_status, creado_en, numero_cliente:numero_cliente_id (id, numero_cliente, nombre, email, puerto)",
       )
       .or("estado.ilike.%descargado%,estado.ilike.%entregado%")
+      .not("billing_total", "is", null)
       .order("creado_en", { ascending: false });
 
     if (error) {
@@ -1848,8 +1852,25 @@ const App = () => {
 
       // En el panel admin mostramos todas las facturas posibles para paquetes descargados/entregados,
       // aunque todavía tengan montos en cero.
-      setFacturas(mapped);
-      setFacturasLoadError(null);
+      try {
+        const { summaries } = await fetchInvoiceDisplayGroups(mapped.map(row => row.id));
+        const seen = new Set<string>();
+        const grouped = mapped.filter(row => {
+          const summary = summaries[row.id];
+          const key = summary.group_id || [...summary.member_ids].sort().join(",");
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        }).map(row => {
+          const summary = summaries[row.id];
+          const anchor = mapped.find(candidate => candidate.id === summary.anchor_id) || row;
+          return { ...anchor, invoice_status: summary.invoice_status, displaySummary: summary };
+        });
+        setFacturas(grouped);
+        setFacturasLoadError(null);
+      } catch (error) {
+        setFacturasLoadError(error instanceof Error ? error.message : "Invoice totals could not be verified.");
+      }
       setFacturasLoaded(true);
     }
   }, []);
@@ -2128,26 +2149,58 @@ const App = () => {
       if (!response.ok) { alert(payload.error || "Could not apply the discount."); return; }
       updateFacturaEnEstado(editingInvoiceAddOns.id, { subtotal: Number(payload.subtotal), tax: Number(payload.tax), total: Number(payload.total) });
       setEditingInvoiceAddOns(null);
+      await cargarFacturas();
+      setPaymentReload(current => current + 1);
       return;
     }
     const amount = Number(invoiceAddOnAmount);
     if (!Number.isFinite(amount) || amount <= 0) { alert("Enter an amount greater than zero."); return; }
-    const { data: checkin } = await supabase.from("paquetes_checkin").select("id, cargos_adicionales").eq("paquete_id", editingInvoiceAddOns.id).order("creado_en", { ascending: false }).limit(1).maybeSingle();
-    if (!checkin) { alert("No check-in record exists for this invoice yet."); return; }
     const isReduction = invoiceAddOnType === "Customer credit";
-    const subtotal = roundMoney(Math.max(0, Number(editingInvoiceAddOns.subtotal || 0) + (isReduction ? -amount : amount)));
-    const taxEnabled = editingInvoiceAddOns.tax == null ? true : Number(editingInvoiceAddOns.tax) > 0;
-    const tax = taxEnabled ? roundMoney(subtotal * SALES_TAX_RATE) : 0;
-    const total = roundMoney(subtotal + tax);
-    const prior = String(checkin.cargos_adicionales || "").split(",").map((item) => item.trim()).filter(Boolean);
-    const charge = `${invoiceAddOnType} (${isReduction ? "-" : "+"}$${amount.toFixed(2)})`;
-    const [invoiceUpdate, checkinUpdate] = await Promise.all([
-      supabase.from("paquetes_registro").update({ billing_subtotal: subtotal, billing_tax: tax, billing_total: total }).eq("id", editingInvoiceAddOns.id),
-      supabase.from("paquetes_checkin").update({ cargos_adicionales: [...prior, charge].join(", ") }).eq("id", checkin.id),
-    ]);
-    if (invoiceUpdate.error || checkinUpdate.error) { alert(invoiceUpdate.error?.message || checkinUpdate.error?.message || "Could not update invoice add-on"); return; }
-    updateFacturaEnEstado(editingInvoiceAddOns.id, { subtotal, tax, total });
+    const { data: sessionData } = await supabase.auth.getSession();
+    const response = await fetch("/api/invoice-catalog", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${sessionData.session?.access_token || ""}` },
+      body: JSON.stringify({ shipment_id: editingInvoiceAddOns.id, adjustment_amount: isReduction ? -amount : amount, adjustment_description: invoiceAddOnType, expected_total: editingInvoiceAddOns.total }),
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) { alert(payload.error || "Could not update invoice add-on"); return; }
     setEditingInvoiceAddOns(null);
+    await cargarFacturas();
+    setPaymentReload(current => current + 1);
+  };
+
+  const reviewAdminInvoiceHandling = async (factura: Factura) => {
+    if (!isAdmin) return;
+    try {
+      const canonical = await fetchInvoiceDisplayGroups([factura.id]);
+      if (canonical.summaries[factura.id].paid > 0) { alert("A paid or partially paid invoice cannot be changed."); return; }
+      const items = canonical.invoiceItems[factura.id];
+      if (items.length > 1) {
+        const selection = window.prompt(`Choose the shipment number to review. Only the selected shipment will change.\n${items.map((item, index) => `${index + 1}. ${item.tracking} — ${item.typeLabel}`).join("\n")}`);
+        if (selection == null) return;
+        const index = Number(selection) - 1;
+        if (!Number.isInteger(index) || !items[index]) { alert("Choose a shipment number from the list."); return; }
+        const item = items[index];
+        factura = { ...factura, id: item.id, tracking: item.tracking, subtotal: item.subtotal, tax: item.tax, total: item.total };
+      }
+    } catch (error) { alert(error instanceof Error ? error.message : "Invoice membership could not be verified"); return; }
+    const baseText = window.prompt("Enter the verified base charge for this shipment only, excluding fixed extras. This is an explicit historical billing review, not a group total.");
+    if (baseText == null || !baseText.trim()) return;
+    const rateText = window.prompt("Handling percentage for this invoice", String(invoicePricingSettings.handling_fee_percent));
+    if (rateText == null || !rateText.trim()) return;
+    const enabledText = window.prompt("Apply handling? Enter yes to apply or no for an explicit administrator waiver.");
+    if (enabledText == null) return;
+    const base = Number(baseText);
+    const percent = Number(rateText);
+    const decision = enabledText.trim().toLowerCase();
+    if (!Number.isFinite(base) || base < 0 || !Number.isFinite(percent) || percent < 0 || percent > 100 || !["yes", "no"].includes(decision)) { alert("Enter a valid base, percentage from 0 to 100, and yes or no."); return; }
+    if (!window.confirm(`Review ${factura.invoice_number || factura.tracking}: base $${base.toFixed(2)}, handling ${decision === "yes" ? `${percent}%` : "waived"}. Existing extras remain unchanged. This changes the selected unpaid shipment only. Continue?`)) return;
+    const { data } = await supabase.auth.getSession();
+    const response = await fetch("/api/invoice-catalog", { method: "PATCH", headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session?.access_token || ""}` }, body: JSON.stringify({ shipment_id: factura.id, expected_total: factura.total, billing_review: { base, rate: percent / 100, handling_enabled: decision === "yes" } }) });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) { alert(payload.error || "The invoice review could not be saved"); return; }
+    await cargarFacturas();
+    setPaymentReload(current => current + 1);
   };
 
   const handleAdminApplyLateFee = async (factura: Factura) => {
@@ -2166,6 +2219,7 @@ const App = () => {
       late_fee_applied: true,
     });
     setPaymentReload((current) => current + 1);
+    await cargarFacturas();
     alert(`Late fee applied: $${Number(updated.late_fee_amount || 0).toFixed(2)}`);
   };
 
@@ -2177,7 +2231,8 @@ const App = () => {
     const response = await fetch("/api/send-invoice", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${sessionData.session?.access_token || ""}` }, body: JSON.stringify({ to: factura.clienteEmail, subject: `Invoice for ${factura.clienteNombre || factura.tracking}`, clientName: factura.clienteNombre, clientNumber: factura.clienteNumero, tracking: factura.tracking, typeLabel: factura.tipo_paquete || "Shipment", contents: factura.contenido, customerInvoiceNote: factura.customer_invoice_note, subtotal: factura.subtotal || 0, tax: factura.tax || 0, total: factura.total || 0, extraCharges, isConsolidationBox: Boolean(checkin?.consolidacion) }) });
     const body = await response.json().catch(() => ({}));
     if (!response.ok) { alert(body.error || "Could not send invoice"); return; }
-    await handleAdminChangeInvoiceStatus(factura, "SENT");
+    await cargarFacturas();
+    setPaymentReload(current => current + 1);
     alert("Invoice emailed successfully.");
   };
   useEffect(() => {
@@ -2196,6 +2251,9 @@ const App = () => {
     const printWindow = window.open("", "_blank", "width=900,height=900");
     if (!printWindow) { alert("Please allow pop-ups to print the invoice."); return; }
     printWindow.document.write("<p style='font-family:system-ui;padding:32px'>Preparing invoice…</p>");
+    let canonical;
+    try { canonical = await fetchInvoiceDisplayGroups([factura.id]); }
+    catch (error) { printWindow.close(); alert(error instanceof Error ? error.message : "Invoice totals could not be verified"); return; }
     const { data: checkin } = await supabase
       .from("paquetes_checkin")
       .select("cargos_adicionales, consolidacion, parent_box_id")
@@ -2208,6 +2266,8 @@ const App = () => {
       : [];
     invoicePrintWindowRef.current = printWindow;
     setInvoicePrintData({
+      invoiceItems: canonical.invoiceItems[factura.id],
+      invoiceNumber: canonical.summaries[factura.id].invoice_number,
       clientName: factura.clienteNombre,
       clientNumber: factura.clienteNumero,
       tracking: factura.tracking,
@@ -2233,11 +2293,14 @@ const App = () => {
   const openActualInvoice = async (factura: Factura) => {
     setActualInvoicePreviewLoading(true);
     setActualInvoicePreview({ clientName: factura.clienteNombre, clientNumber: factura.clienteNumero, invoiceNumber: factura.invoice_number, clientEmail: factura.clienteEmail, tracking: factura.tracking, carrier: factura.carrier, typeLabel: factura.tipo_paquete || "Shipment", contents: factura.contenido, billingSubtotal: factura.subtotal, billingTax: factura.tax, billingTotal: factura.total, serviceDate: factura.creado_en, invoiceStatus: factura.invoice_status });
+    try {
+    const canonical = await fetchInvoiceDisplayGroups([factura.id]);
     const { data: checkin } = await supabase.from("paquetes_checkin").select("alto, ancho, largo, cargos_adicionales, consolidacion, parent_box_id").eq("paquete_id", factura.id).order("creado_en", { ascending: false }).limit(1).maybeSingle();
     const consolidated = !checkin?.parent_box_id && /\b(box|caja)\b/i.test(factura.tipo_paquete || "") ? await loadConsolidatedInvoicePackages(supabase, factura.id) : [];
     const dimensions = [checkin?.largo, checkin?.ancho, checkin?.alto].map(Number);
-    setActualInvoicePreview({ clientName: factura.clienteNombre, clientNumber: factura.clienteNumero, invoiceNumber: factura.invoice_number, clientEmail: factura.clienteEmail, tracking: factura.tracking, carrier: factura.carrier, typeLabel: checkin?.parent_box_id && String(factura.tipo_paquete || "").toUpperCase() === "PACKAGE" ? "Consolidated package" : factura.tipo_paquete || "Shipment", boxSize: dimensions.every((value) => Number.isFinite(value) && value > 0) ? dimensions.join(" x ") : null, contents: factura.contenido, extraCharges: String(checkin?.cargos_adicionales || "").split(",").map((item) => item.trim()).filter(Boolean), isConsolidationBox: Boolean(checkin?.consolidacion) && !checkin?.parent_box_id, consolidatedPackagesCount: consolidated?.length || 0, consolidatedPackages: consolidated, billingSubtotal: factura.subtotal, billingTax: factura.tax, billingTotal: factura.total, serviceDate: factura.creado_en, invoiceStatus: factura.invoice_status, paymentMethod: factura.payment_method, paymentNotes: factura.payment_notes, paymentReference: factura.payment_reference, paymentDate: factura.payment_date, invoiceSentAt: factura.invoice_sent_at, lateFeeApplied: factura.late_fee_applied });
-    setActualInvoicePreviewLoading(false);
+    setActualInvoicePreview({ invoiceItems: canonical.invoiceItems[factura.id], clientName: factura.clienteNombre, clientNumber: factura.clienteNumero, invoiceNumber: canonical.summaries[factura.id].invoice_number, clientEmail: factura.clienteEmail, tracking: factura.tracking, carrier: factura.carrier, typeLabel: checkin?.parent_box_id && String(factura.tipo_paquete || "").toUpperCase() === "PACKAGE" ? "Consolidated package" : factura.tipo_paquete || "Shipment", boxSize: dimensions.every((value) => Number.isFinite(value) && value > 0) ? dimensions.join(" x ") : null, contents: factura.contenido, extraCharges: String(checkin?.cargos_adicionales || "").split(",").map((item) => item.trim()).filter(Boolean), isConsolidationBox: Boolean(checkin?.consolidacion) && !checkin?.parent_box_id, consolidatedPackagesCount: consolidated?.length || 0, consolidatedPackages: consolidated, billingSubtotal: factura.subtotal, billingTax: factura.tax, billingTotal: factura.total, serviceDate: factura.creado_en, invoiceStatus: canonical.summaries[factura.id].invoice_status, paymentMethod: factura.payment_method, paymentNotes: factura.payment_notes, paymentReference: factura.payment_reference, paymentDate: factura.payment_date, invoiceSentAt: factura.invoice_sent_at, lateFeeApplied: factura.late_fee_applied });
+    } catch (error) { setActualInvoicePreview(null); alert(error instanceof Error ? error.message : "Invoice totals could not be verified"); }
+    finally { setActualInvoicePreviewLoading(false); }
   };
 
   const openConfirmPayInvoice = (factura: Factura) => {
@@ -3827,6 +3890,7 @@ const App = () => {
                   { id: 'edit-add-ons', label: 'Edit invoice add-ons', group: 'Invoice', onSelect: () => handleAdminEditInvoiceAddOns(f) },
                   { id: 'print-invoice', label: 'PDF / Print invoice', group: 'Invoice', onSelect: () => printInvoice(f) },
                 ];
+                if (isAdmin && !isPaid && !(f.displaySummary?.paid)) invoiceActions.push({ id: 'review-handling', label: 'Review base / handling', group: 'Invoice', onSelect: () => void reviewAdminInvoiceHandling(f) });
 
                 return (
                   <li
@@ -3880,7 +3944,7 @@ const App = () => {
                       {f.carrier || '-'}
                     </span>
                     <span style={{ fontFeatureSettings: '"tnum" on', minWidth: 90 }}>
-                      {formatMoney(f.total)}
+                      {formatMoney(invoiceDisplayAmounts(f).total)}
                     </span>
                     <span
                       style={{
@@ -4801,7 +4865,7 @@ const App = () => {
 
       {paymentDialogInvoice && <PaymentLedgerDialog key={`${paymentDialogInvoice.id}-${paymentDialogMode}`} invoice={paymentDialogInvoice} mode={paymentDialogMode} onClose={() => setPaymentDialogInvoice(null)} onChanged={handlePaymentChanged} />}
       {trackInvoiceSummary && <InvoiceViewModal invoice={trackInvoiceSummary} onClose={() => setTrackInvoiceSummary(null)} onOpenShipment={(shipmentId) => { setTrackInvoiceSummary(null); void abrirDetallePedido(shipmentId); }} actions={<button type="button" className="pa-secondary-btn" onClick={() => setTrackInvoiceSummary(null)}>Close</button>} />}
-      {actualInvoicePreview && <div className="pa-modal-overlay" style={{ zIndex: 10050 }} onClick={() => setActualInvoicePreview(null)}><div className="pa-modal" role="dialog" aria-modal="true" aria-label="Actual invoice" onClick={(event) => event.stopPropagation()} style={{ width: "min(900px, 96vw)", maxHeight: "92vh", overflowY: "auto", padding: "1.5rem" }}><div className="pa-modal-header"><h2 className="pa-modal-title">Invoice</h2><button type="button" className="pa-close-btn" onClick={() => setActualInvoicePreview(null)} aria-label="Close invoice">×</button></div>{actualInvoicePreviewLoading && <p role="status" style={{ color: "#64748b" }}>Loading invoice details…</p>}<InvoicePreview {...actualInvoicePreview} /></div></div>}
+      {actualInvoicePreview && <div className="pa-modal-overlay" style={{ zIndex: 10050 }} onClick={() => setActualInvoicePreview(null)}><div className="pa-modal" role="dialog" aria-modal="true" aria-label="Actual invoice" onClick={(event) => event.stopPropagation()} style={{ width: "min(900px, 96vw)", maxHeight: "92vh", overflowY: "auto", padding: "1.5rem" }}><div className="pa-modal-header"><h2 className="pa-modal-title">Invoice</h2><button type="button" className="pa-close-btn" onClick={() => setActualInvoicePreview(null)} aria-label="Close invoice">×</button></div>{actualInvoicePreviewLoading ? <p role="status" style={{ color: "#64748b" }}>Loading invoice details…</p> : <InvoicePreview {...actualInvoicePreview} />}</div></div>}
 
       {customerSummary && (() => {
         const customerShipments = pedidos.filter((shipment) => shipment.numero_cliente_id === customerSummary.id || shipment.clienteNumero === customerSummary.numero_cliente);

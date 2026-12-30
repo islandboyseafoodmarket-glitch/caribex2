@@ -51,12 +51,14 @@ import PickupStage from "./Pickup";
 import InvoicesStage from "./InvoicesStage";
 import InvoicePreview from "../components/InvoicePreview";
 import InvoiceViewModal, { type InvoiceViewData } from "../components/InvoiceViewModal";
+import { fetchInvoiceDisplayGroups } from "../lib/invoice-display-client";
+import type { InvoiceDisplayItem } from "../lib/invoice-display";
 import CaribexLabelPrint, { type CaribexLabelSize } from "../components/CaribexLabelPrint";
 import CaribexBatchLabelPrint, { BatchBoxLabel } from "../components/CaribexBatchLabelPrint";
 import { createCaribexManualLabels, listAvailableCaribexManualLabels, type CaribexManualLabel } from "../lib/caribex-manual-labels-client";
 import FerryManifestAdmin from "./login/FerryManifestAdmin";
 import DispatchesAdmin from "./login/DispatchesAdmin";
-import { calculateWorkflowBilling, isBox } from "../lib/workflow-billing";
+import { isBox } from "../lib/workflow-billing";
 import { DATABASE_STATUS, FERRY_PORT_LABELS, FERRY_PORT_ORDER } from "../lib/shipping-rules";
 import { CLIENT360_TAB_VERSION } from "../lib/client360-version";
 import { CARIBEX_LABEL_TAB_VERSION } from "../lib/caribex-label-version";
@@ -163,6 +165,11 @@ type Package = {
   billing_subtotal?: number | null;
   billing_tax?: number | null;
   billing_total?: number | null;
+  billing_base_snapshot?: number | null;
+  billing_extras_snapshot?: number | null;
+  handling_enabled?: boolean | null;
+  handling_rate_snapshot?: number | null;
+  billing_calculation_version?: string | null;
   approval_status?: string | null;
   invoice_status?: string | null;
   invoice_sent_at?: string | null;
@@ -413,11 +420,6 @@ const extraChargeOptionFromStoredValue = (value: string) => {
   const description = normalizedChargeDescription(value);
   return EXTRA_CHARGE_OPTIONS.find((option) => normalizedChargeDescription(option) === description) || value;
 };
-
-const workflowBillingCharges = (checkin: any) =>
-  checkin?.parent_box_id
-    ? withoutConsolidationCharges(checkin.cargos_adicionales)
-    : checkin?.cargos_adicionales;
 
 const isTransitStatus = (status?: string | null) => {
   if (!status) return false;
@@ -674,6 +676,9 @@ export default function GestionAlmacen() {
   // Factura virtual
   const [invoicePackage, setInvoicePackage] = useState<Package | null>(null);
   const [isInvoiceModalOpen, setIsInvoiceModalOpen] = useState(false);
+  const [invoiceDisplayItems, setInvoiceDisplayItems] = useState<InvoiceDisplayItem[] | null>(null);
+  const [invoiceDisplayLoading, setInvoiceDisplayLoading] = useState(false);
+  const [invoiceDisplayError, setInvoiceDisplayError] = useState<string | null>(null);
   const [invoiceExtraCharges, setInvoiceExtraCharges] = useState<string[]>([]);
   const [invoiceBoxSize, setInvoiceBoxSize] = useState<string | null>(null);
   const [invoiceCustomChargeLabel, setInvoiceCustomChargeLabel] = useState("");
@@ -869,6 +874,24 @@ export default function GestionAlmacen() {
     });
   };
 
+  const loadCanonicalInvoiceDisplay = async (invoiceId: string) => {
+    setInvoiceDisplayItems(null);
+    setInvoiceDisplayError(null);
+    setInvoiceDisplayLoading(true);
+    try {
+      const result = await fetchInvoiceDisplayGroups([invoiceId]);
+      const items = result.invoiceItems[invoiceId];
+      if (!Array.isArray(items) || items.length === 0) throw new Error("The server returned no invoice items");
+      setInvoiceDisplayItems(items);
+      return items;
+    } catch (error) {
+      setInvoiceDisplayError(error instanceof Error ? error.message : "Invoice totals could not be verified");
+      return null;
+    } finally {
+      setInvoiceDisplayLoading(false);
+    }
+  };
+
   const handleOpenInvoiceModal = async (pkg: Package) => {
     setInvoicePackage(pkg);
     setInvoiceCustomChargeLabel("");
@@ -877,6 +900,7 @@ export default function GestionAlmacen() {
     setInvoiceCatalogQuantity("1");
     setInvoiceTaxEnabled(pkg.billing_tax == null ? true : Number(pkg.billing_tax) > 0);
     setIsInvoiceModalOpen(true);
+    await loadCanonicalInvoiceDisplay(pkg.id);
 
     try {
       const { data, error } = await supabase
@@ -942,6 +966,9 @@ export default function GestionAlmacen() {
 
   const handleCloseInvoiceModal = () => {
     setInvoicePackage(null);
+    setInvoiceDisplayItems(null);
+    setInvoiceDisplayLoading(false);
+    setInvoiceDisplayError(null);
     setInvoiceExtraCharges([]);
     setInvoiceBoxSize(null);
     setInvoiceCustomChargeLabel("");
@@ -992,55 +1019,33 @@ export default function GestionAlmacen() {
       return;
     }
 
-    const currentSubtotal = Number(invoicePackage.billing_subtotal ?? 0) || 0;
-    const subtotal = roundMoney(currentSubtotal + amount);
-    const taxEnabled = isAdmin ? invoiceTaxEnabled : invoicePackage.billing_tax == null ? true : Number(invoicePackage.billing_tax) > 0;
-    const tax = taxEnabled ? roundMoney(subtotal * HANDLING_FEE_RATE) : 0;
-    const total = roundMoney(subtotal + tax);
     const chargeLabel = isConsolidationCharge
       ? consolidationChargeLabel(configuredConsolidationFee)
       : `${invoiceCustomChargeLabel.trim()} ($${amount.toFixed(2)})`;
-
-    const { error } = await supabase
-      .from("paquetes_registro")
-      .update({ billing_subtotal: subtotal, billing_tax: tax, billing_total: total })
-      .eq("id", invoicePackage.id);
-
-    if (error) {
-      setMessageModal({ title: "Error", message: error.message });
-      return;
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const response = await fetch("/api/invoice-catalog", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${sessionData.session?.access_token || ""}` },
+        body: JSON.stringify({
+          shipment_id: invoicePackage.id,
+          adjustment_amount: amount,
+          adjustment_description: invoiceCustomChargeLabel.trim(),
+          expected_total: invoicePackage.billing_total ?? null,
+        }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || "Could not add the adjustment to this invoice");
+      setInvoicePackage((prev) => prev && prev.id === invoicePackage.id ? { ...prev, billing_subtotal: Number(payload.subtotal), billing_tax: Number(payload.tax), billing_total: Number(payload.total) } : prev);
+      setInvoiceExtraCharges((prev) => [...prev, String(payload.chargeLabel || chargeLabel)]);
+      await loadCanonicalInvoiceDisplay(invoicePackage.id);
+      setInvoiceCustomChargeLabel("");
+      setInvoiceCustomChargeAmount("");
+      await cargarPaquetes();
+      setMessageModal({ title: isEs ? "Factura actualizada" : "Invoice updated", message: isEs ? "El cargo adicional fue guardado." : "The additional charge was saved." });
+    } catch (error) {
+      setMessageModal({ title: isEs ? "Error" : "Error", message: error instanceof Error ? error.message : "Could not add the adjustment to this invoice" });
     }
-
-    const { data: checkInRow } = await supabase
-      .from("paquetes_checkin")
-      .select("id, cargos_adicionales")
-      .eq("paquete_id", invoicePackage.id)
-      .order("creado_en", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    if (checkInRow?.id) {
-      const existing = (checkInRow as any).cargos_adicionales
-        ? String((checkInRow as any).cargos_adicionales).split(",").map((item) => item.trim()).filter(Boolean)
-        : [];
-      await supabase
-        .from("paquetes_checkin")
-        .update({ cargos_adicionales: [...existing, chargeLabel].join(", ") })
-        .eq("id", (checkInRow as any).id);
-    }
-
-    setInvoicePackage((prev) =>
-      prev && prev.id === invoicePackage.id
-        ? { ...prev, billing_subtotal: subtotal, billing_tax: tax, billing_total: total }
-        : prev,
-    );
-    setInvoiceExtraCharges((prev) => [...prev, chargeLabel]);
-    setInvoiceCustomChargeLabel("");
-    setInvoiceCustomChargeAmount("");
-    setMessageModal({
-      title: isEs ? "Factura actualizada" : "Invoice updated",
-      message: isEs ? "El cargo adicional fue guardado." : "The additional charge was saved.",
-    });
   };
 
   const handleSaveInvoiceCatalogItem = async () => {
@@ -1062,6 +1067,7 @@ export default function GestionAlmacen() {
       if (!response.ok) throw new Error(payload.error || "Could not add the item to this invoice");
       setInvoicePackage((prev) => prev && prev.id === invoicePackage.id ? { ...prev, billing_subtotal: Number(payload.subtotal), billing_tax: Number(payload.tax), billing_total: Number(payload.total) } : prev);
       setInvoiceExtraCharges((prev) => [...prev, String(payload.chargeLabel)]);
+      await loadCanonicalInvoiceDisplay(invoicePackage.id);
       setInvoiceCatalogItemId("");
       setInvoiceCatalogQuantity("1");
       await cargarPaquetes();
@@ -1085,6 +1091,7 @@ export default function GestionAlmacen() {
       if (!response.ok) throw new Error(payload.error || "Could not update handling fee");
       setInvoiceTaxEnabled(Boolean(payload.taxEnabled));
       setInvoicePackage((prev) => prev && prev.id === invoicePackage.id ? { ...prev, billing_subtotal: Number(payload.subtotal), billing_tax: Number(payload.tax), billing_total: Number(payload.total) } : prev);
+      await loadCanonicalInvoiceDisplay(invoicePackage.id);
       await cargarPaquetes();
     } catch (error) {
       setMessageModal({ title: isEs ? "Error" : "Error", message: error instanceof Error ? error.message : "Could not update handling fee" });
@@ -1095,6 +1102,13 @@ export default function GestionAlmacen() {
 
   const handleSendInvoiceEmail = async () => {
     if (!invoicePackage) return;
+    if (invoiceDisplayLoading || invoiceDisplayError || !invoiceDisplayItems?.length) {
+      setMessageModal({
+        title: isEs ? "Factura no verificada" : "Invoice not verified",
+        message: invoiceDisplayError || (isEs ? "Espere a que se cargue el desglose oficial de la factura." : "Wait for the official invoice breakdown to finish loading."),
+      });
+      return;
+    }
     const approval = (invoicePackage.approval_status || "").toUpperCase();
     if (approval !== "APPROVED") {
       alert(
@@ -1135,7 +1149,7 @@ export default function GestionAlmacen() {
       typeof invoicePackage.billing_tax === "number" &&
       !Number.isNaN(invoicePackage.billing_tax)
         ? invoicePackage.billing_tax
-        : roundMoney(subtotal * Number(workflowPricing.handlingFeeRate || HANDLING_FEE_RATE));
+        : 0;
     const total =
       typeof invoicePackage.billing_total === "number" &&
       !Number.isNaN(invoicePackage.billing_total)
@@ -1277,72 +1291,11 @@ export default function GestionAlmacen() {
     // Determinar si el envío tiene notas de problema para la aprobación automática
     const approvalStatus = invoiceApprovalStatus(row);
 
-    // Determinar / calcular subtotal de facturación según tipo de paquete.
-    // Si ya existe un subtotal válido, se respeta; en caso contrario, se calcula
-    // automáticamente usando la nueva fórmula SOLO para este paquete recién descargado:
-    //
-    // 1) BASE
-    //    - BOX/PACKAGE: max($15 minimum, ((largo * ancho * alto) / 1728) * $18)
-    //    - PACKAGE without dimensions: $15 minimum
-    // 2) EXTRAS (si están marcados en cargos_adicionales en paquetes_checkin)
-    //    - Consolidation fee -> configured per-child amount
-    //    - Forklift charge ($100)   -> + 100
-    //    - Miscellaneous fee ($10)  -> + 10
-    // 3) Manejo de carga (Handling fees)
-    //    - 15% de la BASE (no del subtotal con extras): base * 0.15
-    // 4) Subtotal
-    //    - subtotal = base + extras + manejo
-    // 5) Cargo de manejo general 15%
-    //    - billing_tax   = the configured handling charge when selected in Check In
-    //    - billing_total = subtotal + billing_tax
-    let safeSubtotal: number | null = null;
-    let calculatedBilling: ReturnType<typeof calculateWorkflowBilling> = null;
-    const existingSubtotal = row.billing_subtotal as number | null | undefined;
-
-    if (typeof existingSubtotal === "number" && !Number.isNaN(existingSubtotal)) {
-      safeSubtotal = existingSubtotal;
-    } else {
-      const rawType = (row as any).tipo_paquete as string | null | undefined;
-      const normalizedType = rawType ? String(rawType).toUpperCase() : null;
-
-      const isPackage = normalizedType
-        ? normalizedType.includes("PACKAGE") || normalizedType.includes("PAQUETE")
-        : false;
-      const isBox = normalizedType
-        ? normalizedType.includes("BOX") || normalizedType.includes("CAJA")
-        : false;
-
-      try {
-        const { data: checkData } = await supabase
-          .from("paquetes_checkin")
-          .select("alto, ancho, largo, cargos_adicionales, parent_box_id")
-          .eq("paquete_id", row.id)
-          .order("creado_en", { ascending: false })
-          .limit(1)
-          .maybeSingle();
-        const customer = Array.isArray(row.numero_cliente) ? row.numero_cliente[0] : row.numero_cliente;
-        const billing = calculateWorkflowBilling({
-          tipo_paquete: row.tipo_paquete,
-          tipo_cuenta: customer?.tipo_cuenta,
-          prepaid_rate_per_cubic_foot: customer?.prepaid_rate_per_cubic_foot,
-          pricing: workflowPricing,
-          ...checkData,
-          cargos_adicionales: workflowBillingCharges(checkData),
-        });
-        calculatedBilling = billing;
-        safeSubtotal = billing?.subtotal ?? null;
-      } catch {
-        // Si falla el cálculo automático, se deja safeSubtotal en null.
-      }
-    }
-
-    const computedTax = safeSubtotal != null
-      ? calculatedBilling?.tax ?? (Number.isFinite(Number(row.billing_tax)) ? Number(row.billing_tax) : roundMoney(safeSubtotal * Number(workflowPricing.handlingFeeRate || HANDLING_FEE_RATE)))
-      : null;
-    const computedTotal =
-      safeSubtotal != null && computedTax != null
-        ? safeSubtotal + computedTax
-        : null;
+    // Unload is an operational transition, not a repricing event. Preserve
+    // the saved snapshot/amounts; legacy rows without billing remain for review.
+    const safeSubtotal = Number.isFinite(Number(row.billing_subtotal)) ? Number(row.billing_subtotal) : null;
+    const computedTax = Number.isFinite(Number(row.billing_tax)) ? Number(row.billing_tax) : null;
+    const computedTotal = Number.isFinite(Number(row.billing_total)) ? Number(row.billing_total) : null;
 
     const { error: updateError } = await supabase
       .from("paquetes_registro")
@@ -1353,9 +1306,6 @@ export default function GestionAlmacen() {
         hora_descargado: timeStr,
         approval_status: approvalStatus,
         invoice_status: row.invoice_status || "PENDING",
-        billing_subtotal: safeSubtotal,
-        billing_tax: computedTax,
-        billing_total: computedTotal,
       })
       .eq("tracking", row.tracking);
 
@@ -1454,140 +1404,12 @@ export default function GestionAlmacen() {
     setIsUnloadQrMode(false);
   };
 
-  // Generación masiva de facturas: recalcula cargo de manejo y total para todos los
-  // envíos descargados que ya tengan billing_subtotal pero aún no tengan
-  // billing_total. No modifica el subtotal ni los estados básicos.
+  // Historical and paid/partially paid rows are never bulk-repriced. Billing
+  // review is explicit and per-invoice through the catalog/admin API.
   const handleBulkGenerateInvoices = async () => {
-    const confirmText = isEs
-      ? "¿Recalcular subtotal, cargo de manejo y total para todos los envíos descargados?"
-      : "Recalculate subtotal, handling fee and total for all unloaded shipments?";
-
-    if (!window.confirm(confirmText)) return;
-
-    const { data, error } = await supabase
-      .from("paquetes_registro")
-      .select(
-        "id, tracking, estado, tipo_paquete, billing_subtotal, billing_total, billing_tax, approval_status, invoice_status",
-      )
-      .or("estado.ilike.%descargado%,estado.ilike.%entregado%");
-
-    if (error) {
-      alert(
-        error.message ||
-          (isEs
-            ? "No se pudieron cargar los envíos descargados para facturación"
-            : "Could not load unloaded shipments for invoicing"),
-      );
-      return;
-    }
-
-    if (!data || data.length === 0) {
-      alert(
-        isEs
-          ? "No hay envíos descargados ni entregados para recalcular factura"
-          : "There are no unloaded or delivered shipments to recalculate invoices",
-      );
-      return;
-    }
-
-    const updates: {
-      id: string;
-      billing_subtotal: number | null;
-      billing_tax: number | null;
-      billing_total: number | null;
-      invoice_status?: string;
-    }[] = [];
-
-    for (const row of data as any[]) {
-      let safeSubtotal: number | null = null;
-      const existingSubtotal = row.billing_subtotal as number | null | undefined;
-
-      if (
-        typeof existingSubtotal === "number" &&
-        !Number.isNaN(existingSubtotal)
-      ) {
-        // Respetar subtotales ya guardados para no cambiar facturas previas.
-        safeSubtotal = existingSubtotal;
-      } else {
-        try {
-          const { data: checkData } = await supabase
-            .from("paquetes_checkin")
-            .select("alto, ancho, largo, cargos_adicionales, parent_box_id")
-            .eq("paquete_id", row.id)
-            .order("creado_en", { ascending: false })
-            .limit(1)
-            .maybeSingle();
-          const customer = clients.find((item) => String(item.id) === String((row as any).numeroClienteId || (row as any).numero_cliente_id));
-          const billing = calculateWorkflowBilling({
-            tipo_paquete: row.type,
-            tipo_cuenta: customer?.tipo_cuenta,
-            prepaid_rate_per_cubic_foot: (customer as any)?.prepaid_rate_per_cubic_foot,
-            pricing: workflowPricing,
-            ...checkData,
-            cargos_adicionales: workflowBillingCharges(checkData),
-          });
-          safeSubtotal = billing?.subtotal ?? null;
-        } catch {
-          // Si falla el cálculo automático, se deja safeSubtotal en null.
-        }
-      }
-
-      if (safeSubtotal == null) continue;
-
-      const taxEnabled = row.billing_tax == null ? true : Number(row.billing_tax) > 0;
-      const tax = taxEnabled ? roundMoney(safeSubtotal * Number(workflowPricing.handlingFeeRate || HANDLING_FEE_RATE)) : 0;
-      const total = roundMoney(safeSubtotal + tax);
-
-      updates.push({
-        id: String(row.id),
-        billing_subtotal: safeSubtotal,
-        billing_tax: tax,
-        billing_total: total,
-        invoice_status: row.invoice_status || "PENDING",
-      });
-    }
-
-    if (!updates.length) {
-      alert(
-        isEs
-          ? "No se encontró ningún envío con subtotal para calcular"
-          : "No shipments with subtotal were found to calculate",
-      );
-      return;
-    }
-
-    // Actualizar cada envío directamente en paquetes_registro para asegurar que
-    // subtotal, cargo de manejo y total queden guardados.
-    for (const rec of updates) {
-      const { error: updError } = await supabase
-        .from("paquetes_registro")
-        .update({
-          billing_subtotal: rec.billing_subtotal,
-          billing_tax: rec.billing_tax,
-          billing_total: rec.billing_total,
-          invoice_status: rec.invoice_status ?? "PENDING",
-        })
-        .eq("id", rec.id);
-
-      if (updError) {
-        alert(
-          updError.message ||
-            (isEs
-              ? "No se pudieron actualizar algunas facturas en lote"
-              : "Some invoices could not be updated in bulk"),
-        );
-        return;
-      }
-    }
-
-    // Refrescar lista local para reflejar los cambios
-    await cargarPaquetes();
-
-    alert(
-      isEs
-        ? "Facturas recalculadas correctamente para los envíos descargados"
-        : "Invoices recalculated successfully for unloaded shipments",
-    );
+    alert(isEs
+      ? "La recalculación masiva está deshabilitada. Revise cada factura explícitamente desde el panel de facturación."
+      : "Bulk recalculation is disabled. Review each invoice explicitly from the billing panel.");
   };
 
   const handleCreateManualInvoice = async (input: { customer_id: string; tracking: string; description: string; additional_charges: string | null; tax_enabled: boolean }) => {
@@ -2367,7 +2189,7 @@ export default function GestionAlmacen() {
       supabase
         .from("paquetes_registro")
         .select(
-          "id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, notas_imagenes, registro, descargado, entregado_por, estado, hora_fecha, fecha_descargado, fecha_entregado, hora_entregado, numero_cliente_id, billing_subtotal, billing_tax, billing_total, approval_status, invoice_status, invoice_sent_at, payment_method, payment_date, payment_reference, payment_notes, issue_status",
+          "id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, notas_imagenes, registro, descargado, entregado_por, estado, hora_fecha, fecha_descargado, fecha_entregado, hora_entregado, numero_cliente_id, billing_subtotal, billing_tax, billing_total, billing_base_snapshot, billing_extras_snapshot, handling_enabled, handling_rate_snapshot, billing_calculation_version, billing_calculated_at, billing_lines, approval_status, invoice_status, invoice_sent_at, payment_method, payment_date, payment_reference, payment_notes, issue_status",
         ),
     ).order("creado_en", { ascending: false });
 
@@ -2543,6 +2365,11 @@ export default function GestionAlmacen() {
           billing_subtotal: row.billing_subtotal ?? null,
           billing_tax: row.billing_tax ?? null,
           billing_total: row.billing_total ?? null,
+          billing_base_snapshot: row.billing_base_snapshot ?? null,
+          billing_extras_snapshot: row.billing_extras_snapshot ?? null,
+          handling_enabled: row.handling_enabled ?? null,
+          handling_rate_snapshot: row.handling_rate_snapshot ?? null,
+          billing_calculation_version: row.billing_calculation_version ?? null,
           approval_status: row.approval_status ?? null,
           invoice_status: row.invoice_status ?? null,
           invoice_sent_at: row.invoice_sent_at ?? null,
@@ -3500,361 +3327,106 @@ export default function GestionAlmacen() {
       return;
     }
 
-    // Guardar registro de Check In relacionado al paquete y al cliente
-    const { error: insertCheckInError } = await supabase
-      .from("paquetes_checkin")
-      .insert({
-        paquete_id: mainPackageId,
-        // cliente principal seleccionado en el modal de Check In
-        numero_cliente_id: checkInClientId || null,
-        alto: checkInHeight ? Number(checkInHeight) : null,
-        ancho: checkInWidth ? Number(checkInWidth) : null,
-        largo: checkInLength ? Number(checkInLength) : null,
-        peso: checkInRealWeight ? Number(checkInRealWeight) : null,
-        problema: checkInHasProblem,
-        problema_notas: checkInProblemNotes || null,
-        cargos_adicionales: checkInExtraCharges || null,
-        consolidacion: checkInConsolidation,
-      });
-
-    if (insertCheckInError) {
-      setMessageModal({
-        title: isEs ? "Error" : "Error",
-        message:
-          insertCheckInError.message ||
-          (isEs
-            ? "No se pudo guardar la información de Check In"
-            : "Could not save Check In information"),
-      });
-      return;
-    }
-
-    const updatePayload: any = {
-      estado: DATABASE_STATUS.CHECK_IN,
-      // guardar también el cliente seleccionado en paquetes_registro
-      numero_cliente_id: checkInClientId || null,
-      notas: checkInProblemNotes || null,
-      issue_status: checkInHasProblem ? "OPEN" : null,
-    };
-
-    if (checkInImageUrls.length > 0) {
-      updatePayload.notas_imagenes = checkInImageUrls;
-    } else {
-      updatePayload.notas_imagenes = null;
-    }
-
-    const { error } = await supabase
-      .from("paquetes_registro")
-      .update(updatePayload)
-      .eq("tracking", selectedPackage.tracking);
-
-    if (error) {
-      setMessageModal({
-        title: isEs ? "Error" : "Error",
-        message:
-          error.message ||
-          (isEs
-            ? "No se pudo actualizar el estado del envío"
-            : "Could not update shipment status"),
-      });
-      return;
-    }
-
     if (checkInConsolidation) {
-      // Preferimos los hijos enviados desde el componente ConsolidacionPlayground
-      // (modo inline con datos cargados desde la BD). Si por alguna razón no hay,
-      // usamos el mecanismo anterior basado en consolidatedPackages.
-      if (consolidationChildren.length > 0) {
-        for (const child of consolidationChildren) {
-          const childStateForId =
-            consolidationChildState && consolidationChildState[child.id]
-              ? (consolidationChildState[child.id] as any)
-              : null;
-          let childId: string | null = child.id;
-
-          // Si no tenemos id en memoria, lo buscamos por tracking
-          if (!childId && child.tracking) {
-            const { data: childRow } = await supabase
-              .from("paquetes_registro")
-              .select("id")
-              .eq("tracking", child.tracking)
-              .maybeSingle();
-            if (childRow?.id) {
-              childId = childRow.id as string;
-            }
-          }
-
-          if (!childId) {
-            alert(
-              isEs
-                ? `No se encontró el ID interno para el paquete ${child.tracking}.`
-                : `Internal ID not found for package ${child.tracking}.`,
-            );
-            return;
-          }
-
-          const { data: latestChildCheckin } = await supabase
-            .from("paquetes_checkin")
-            .select("alto, ancho, largo, cargos_adicionales, parent_box_id")
-            .eq("paquete_id", childId)
-            .order("creado_en", { ascending: false })
-            .limit(1)
-            .maybeSingle();
-          const childCharges = withExactlyOneConsolidationCharge(
-            latestChildCheckin?.cargos_adicionales,
-            workflowPricing.consolidationFee ?? CONSOLIDATION_UNIT_PRICE,
-          );
-          const childCustomer = clients.find((client) => String(client.id) === String(checkInClientId));
-          const childBilling = calculateWorkflowBilling({
-            tipo_paquete: child.type || "PACKAGE",
-            tipo_cuenta: childCustomer?.tipo_cuenta,
-            prepaid_rate_per_cubic_foot: childCustomer?.prepaid_rate_per_cubic_foot,
-            alto: childStateForId?.height,
-            ancho: childStateForId?.width,
-            largo: childStateForId?.length,
-            cargos_adicionales: withoutConsolidationCharges(childCharges),
-            parent_box_id: mainPackageId,
-            pricing: workflowPricing,
-          });
-
-          const { error: childError } = await supabase
-            .from("paquetes_checkin")
-            .insert({
-              paquete_id: childId,
-              parent_box_id: mainPackageId,
-              // los hijos heredan siempre el mismo cliente que la caja principal
-              numero_cliente_id: checkInClientId || null,
-              alto: childStateForId?.height
-                ? Number(childStateForId.height)
-                : null,
-              ancho: childStateForId?.width
-                ? Number(childStateForId.width)
-                : null,
-              largo: childStateForId?.length
-                ? Number(childStateForId.length)
-                : null,
-              peso: childStateForId?.weight
-                ? Number(childStateForId.weight)
-                : null,
-              problema: !!childStateForId?.hasProblem,
-              problema_notas:
-                childStateForId?.hasProblem && childStateForId?.problemNotes
-                  ? childStateForId.problemNotes
-                  : null,
-              cargos_adicionales: childCharges,
-              consolidacion: true,
-            });
-
-          if (childError) {
-            alert(
-              childError.message ||
-                (isEs
-                  ? "No se pudo guardar el Check In del paquete consolidado"
-                  : "Could not save the consolidated package check-in"),
-            );
-            return;
-          }
-
-          // Preparar payload de actualización para el paquete hijo en paquetes_registro
-          const childUpdatePayload: any = {
-            estado: DATABASE_STATUS.CHECK_IN,
-            // los hijos heredan el mismo cliente que la caja principal
-            numero_cliente_id: checkInClientId || null,
-            issue_status: childStateForId?.hasProblem ? "OPEN" : null,
-            ...(childBilling
-              ? {
-                  billing_subtotal: childBilling.subtotal,
-                  billing_tax: childBilling.tax,
-                  billing_total: childBilling.total,
-                }
-              : {}),
-            // Copiamos también la nota de problema para que se vea en la columna NOTE
-            notas:
-              childStateForId?.hasProblem && childStateForId?.problemNotes
-                ? childStateForId.problemNotes
-                : null,
-          };
-
-          // Si el hijo tiene imágenes de problema cargadas en la consolidación,
-          // las copiamos al campo notas_imagenes del registro principal.
-          if (
-            childStateForId?.imageUrls &&
-            Array.isArray(childStateForId.imageUrls) &&
-            childStateForId.imageUrls.length > 0
-          ) {
-            childUpdatePayload.notas_imagenes = childStateForId.imageUrls;
-          }
-
-          const { error: secondUpdateError } = await supabase
-            .from("paquetes_registro")
-            .update(childUpdatePayload)
-            .eq("tracking", child.tracking);
-
-          if (secondUpdateError) {
-            alert(
-              secondUpdateError.message ||
-                (isEs
-                  ? "No se pudo actualizar el estado de un paquete consolidado"
-                  : "Could not update the state of a consolidated package"),
-            );
-            return;
-          }
-
-          // Reflejar inmediatamente las imágenes de problema en el estado local
-          // para que el modal de "Ver" del paquete hijo las pueda mostrar.
-          if (
-            childStateForId?.imageUrls &&
-            Array.isArray(childStateForId.imageUrls) &&
-            childStateForId.imageUrls.length > 0
-          ) {
-            setPackages((prev) =>
-              prev.map((p) =>
-                p.tracking === child.tracking
-                  ? {
-                      ...p,
-                      notas_imagenes: childStateForId.imageUrls,
-                    }
-                  : p,
-              ),
-            );
-          }
-
-          setPackages((prev) =>
-            prev.map((p) =>
-              p.id === childId
-                ? {
-                    ...p,
-                    numeroClienteId: checkInClientId || p.numeroClienteId,
-                    ...(childBilling
-                      ? {
-                          billing_subtotal: childBilling.subtotal,
-                          billing_tax: childBilling.tax,
-                          billing_total: childBilling.total,
-                        }
-                      : {}),
-                  }
-                : p,
-            ),
-          );
-        }
-      } else if (consolidatedPackages.length > 0) {
-        // Respaldo: comportamiento anterior basado en consolidatedPackages
-        for (const pkg of consolidatedPackages) {
-          const data = childCheckInData[pkg.tracking];
-
-          // Si por alguna razón no tenemos ID interno, no intentamos insertar
-          if (!pkg.id) {
-            alert(
-              isEs
-                ? `No se encontró el ID interno para el paquete ${pkg.tracking}.`
-                : `Internal ID not found for package ${pkg.tracking}.`,
-            );
-            return;
-          }
-
-          const { data: latestChildCheckin } = await supabase
-            .from("paquetes_checkin")
-            .select("alto, ancho, largo, cargos_adicionales, parent_box_id")
-            .eq("paquete_id", pkg.id)
-            .order("creado_en", { ascending: false })
-            .limit(1)
-            .maybeSingle();
-          const childCharges = withExactlyOneConsolidationCharge(
-            latestChildCheckin?.cargos_adicionales,
-            workflowPricing.consolidationFee ?? CONSOLIDATION_UNIT_PRICE,
-          );
-          const childCustomer = clients.find((client) => String(client.id) === String(checkInClientId || (pkg as any)?.numeroClienteId));
-          const childBilling = calculateWorkflowBilling({
-            tipo_paquete: pkg.type || "PACKAGE",
-            tipo_cuenta: childCustomer?.tipo_cuenta,
-            prepaid_rate_per_cubic_foot: childCustomer?.prepaid_rate_per_cubic_foot,
-            alto: (data as any)?.height,
-            ancho: (data as any)?.width,
-            largo: (data as any)?.length,
-            cargos_adicionales: withoutConsolidationCharges(childCharges),
-            parent_box_id: mainPackageId,
-            pricing: workflowPricing,
-          });
-
-          const { error: childError } = await supabase
-            .from("paquetes_checkin")
-            .insert({
-              paquete_id: pkg.id,
-              // relacionar hijo con la caja principal para poder contar consolidación
-              parent_box_id: mainPackageId,
-              // los hijos heredan el mismo cliente que la caja principal
-              numero_cliente_id:
-                checkInClientId || (pkg as any)?.numeroClienteId || null,
-              alto: Number((data as any)?.height) || null,
-              ancho: Number((data as any)?.width) || null,
-              largo: Number((data as any)?.length) || null,
-              peso: Number((data as any)?.weight) || null,
-              problema: (data as any)?.hasProblem || false,
-              problema_notas:
-                (data as any)?.hasProblem && (data as any)?.problemNotes
-                  ? (data as any)?.problemNotes
-                  : null,
-              cargos_adicionales: childCharges,
-              consolidacion: true,
-            });
-
-          if (childError) {
-            alert(
-              childError.message ||
-                (isEs
-                  ? "No se pudo guardar el Check In del paquete consolidado"
-                  : "Could not save the consolidated package check-in"),
-            );
-            return;
-          }
-
-          const { error: secondUpdateError } = await supabase
-            .from("paquetes_registro")
-            .update({
-            estado: DATABASE_STATUS.CHECK_IN,
-            // los hijos heredan el mismo cliente que la caja principal
-            numero_cliente_id:
-              checkInClientId || (pkg as any)?.numeroClienteId || null,
-            issue_status: (data as any)?.hasProblem ? "OPEN" : null,
-            ...(childBilling
-              ? {
-                  billing_subtotal: childBilling.subtotal,
-                  billing_tax: childBilling.tax,
-                  billing_total: childBilling.total,
-                }
-              : {}),
-            })
-            .eq("tracking", pkg.tracking);
-
-          if (secondUpdateError) {
-            alert(
-              secondUpdateError.message ||
-                (isEs
-                  ? "No se pudo actualizar el estado de un paquete consolidado"
-                  : "Could not update the state of a consolidated package"),
-            );
-            return;
-          }
-
-          setPackages((prev) =>
-            prev.map((p) =>
-              p.id === pkg.id
-                ? {
-                    ...p,
-                    numeroClienteId: checkInClientId || p.numeroClienteId,
-                    ...(childBilling
-                      ? {
-                          billing_subtotal: childBilling.subtotal,
-                          billing_tax: childBilling.tax,
-                          billing_total: childBilling.total,
-                        }
-                      : {}),
-                  }
-                : p,
-            ),
-          );
-        }
+      // Relationship, consolidation charges, status, and child base-v2 billing
+      // must commit together. Do not fall back to sequential client writes.
+      const sourceChildren = consolidationChildren.length > 0 ? consolidationChildren : consolidatedPackages;
+      const childBillingPayload = sourceChildren.map((child: any) => {
+        const state = consolidationChildState?.[child.id] || childCheckInData[child.tracking] || {};
+        const persistedChild = packages.find((candidate) => candidate.id === String(child.id)) || child;
+        return {
+          id: String(child.id || "").trim(),
+          height: state.height || null,
+          width: state.width || null,
+          length: state.length || null,
+          weight: state.weight || null,
+          charges: Array.isArray(state.extraCharges) ? state.extraCharges : [],
+          handling_enabled: persistedChild.handling_enabled === false ? false : true,
+          handling_rate_snapshot: Number.isFinite(Number(persistedChild.handling_rate_snapshot)) ? Number(persistedChild.handling_rate_snapshot) : null,
+          billing_calculation_version: persistedChild.billing_calculation_version || null,
+          lines: [],
+        };
+      });
+      if (childBillingPayload.some((child: any) => !child.id)) {
+        setMessageModal({ title: isEs ? "Error" : "Error", message: isEs ? "No se encontraron los IDs internos para consolidar." : "Internal child IDs were not found for consolidation." });
+        return;
       }
+      try {
+        const { data: sessionData } = await supabase.auth.getSession();
+        const scannerSession = typeof window !== "undefined" ? window.sessionStorage.getItem("caribex_scanner_session") || "" : "";
+        const response = await fetch("/api/scanner-workflow/consolidate", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${sessionData.session?.access_token || ""}`,
+            "x-scanner-session": scannerSession,
+          },
+          body: JSON.stringify({
+            box_id: mainPackageId,
+            child_ids: childBillingPayload.map((child: any) => child.id),
+            customer_id: checkInClientId,
+            children: childBillingPayload,
+            expected_totals: sourceChildren.map((child: any) => ({ id: child.id, total: child.billing_total ?? null })),
+          }),
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.error || "Could not consolidate shipments atomically");
+        await cargarPaquetes();
+        handleCloseNextModal();
+        return;
+      } catch (error) {
+        setMessageModal({ title: isEs ? "Error" : "Error", message: error instanceof Error ? error.message : "Could not consolidate shipments atomically" });
+        return;
+      }
+    }
+
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token || "";
+      const scannerSession = typeof window !== "undefined" ? window.sessionStorage.getItem("caribex_scanner_session") || "" : "";
+      const headers = {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+        "x-scanner-session": scannerSession,
+      };
+      const receivingResponse = await fetch("/api/scanner-workflow/receiving", {
+        method: "PATCH",
+        headers,
+        body: JSON.stringify({
+          id: mainPackageId,
+          stage: "check_in",
+          tracking: selectedPackage.tracking,
+          carrier: selectedPackage.carrier || "",
+          type: selectedPackage.type || "PACKAGE",
+          contents: selectedPackage.dims === "-" ? "" : selectedPackage.dims,
+          note: checkInProblemNotes || "",
+          problem: checkInHasProblem,
+          customer_id: checkInClientId || null,
+          alto: checkInHeight,
+          ancho: checkInWidth,
+          largo: checkInLength,
+          peso: checkInRealWeight,
+          cargos_adicionales: checkInExtraCharges,
+          notas_imagenes: checkInImageUrls,
+        }),
+      });
+      const receivingPayload = await receivingResponse.json().catch(() => ({}));
+      if (!receivingResponse.ok) throw new Error(receivingPayload.error || "Could not save Check In information");
+      const workflowResponse = await fetch("/api/scanner-workflow", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          shipment_id: mainPackageId,
+          next_key: "CHECK_IN",
+          expected_customer_id: checkInClientId,
+          operation_id: crypto.randomUUID(),
+        }),
+      });
+      const workflowPayload = await workflowResponse.json().catch(() => ({}));
+      if (!workflowResponse.ok) throw new Error(workflowPayload.error || "Could not move the shipment to Check In");
+    } catch (error) {
+      setMessageModal({ title: isEs ? "Error" : "Error", message: error instanceof Error ? error.message : (isEs ? "No se pudo guardar la información de Check In" : "Could not save Check In information") });
+      return;
     }
 
     setPackages((prev) =>
@@ -3868,25 +3440,6 @@ export default function GestionAlmacen() {
       ),
     );
 
-    if (checkInConsolidation) {
-      const childTrackings =
-        consolidationChildren.length > 0
-          ? consolidationChildren.map((c) => c.tracking)
-          : consolidatedTrackings;
-
-      if (childTrackings.length > 0) {
-        setPackages((prev) =>
-          prev.map((p) =>
-            childTrackings.includes(p.tracking)
-              ? {
-                  ...p,
-                  estado: DATABASE_STATUS.CHECK_IN,
-                }
-              : p,
-          ),
-        );
-      }
-    }
 
     handleCloseNextModal();
   };
@@ -3962,142 +3515,31 @@ const handlePackageCreated = (pkg: Package) => {
   const handleBulkTransitFromCheckIn = async () => {
     const checkInPackages = packagesByStage.REGISTRO;
     if (!checkInPackages.length) {
-      alert(
-        isEs
-          ? "No hay envíos en Check In para mover a En tránsito."
-          : "There are no Check In shipments to move to In-Transit.",
-      );
+      alert(isEs ? "No hay envíos en Check In para mover a En tránsito." : "There are no Check In shipments to move to In-Transit.");
       return;
     }
-
     const confirmText = isEs
       ? `¿Crear un contenedor y mover ${checkInPackages.length} envío(s) de Check In a En tránsito?`
       : `Create a container and move ${checkInPackages.length} shipment(s) from Check In to In-Transit?`;
-
     if (!window.confirm(confirmText)) return;
-
-    const ids = checkInPackages.map((p) => p.id);
-
-    const boxIds = checkInPackages.filter((pkg) => isBox({ tipo_paquete: pkg.type })).map((pkg) => pkg.id);
-    if (boxIds.length > 0) {
-      const { data: checkins, error: checkinError } = await supabase
-        .from("paquetes_checkin")
-        .select("paquete_id, alto, ancho, largo, peso, cargos_adicionales, parent_box_id, creado_en")
-        .in("paquete_id", boxIds)
-        .order("creado_en", { ascending: false });
-      if (checkinError) {
-        alert(checkinError.message || (isEs ? "No se pudieron validar las medidas" : "Could not validate measurements"));
-        return;
-      }
-      const latestCheckin = new Map<string, any>();
-      for (const row of checkins || []) latestCheckin.set(String(row.paquete_id), row);
-      const blocked = checkInPackages.filter((pkg) => {
-        if (!isBox({ tipo_paquete: pkg.type })) return false;
-        const checkin = latestCheckin.get(String(pkg.id));
-        const hasDimensions = [checkin?.alto, checkin?.ancho, checkin?.largo].every((value) => Number.isFinite(Number(value)) && Number(value) > 0);
-        if (!hasDimensions) return true;
-        const hasBilling = Number.isFinite(Number(pkg.billing_total)) && Number(pkg.billing_total) > 0;
-        return !hasBilling && !calculateWorkflowBilling({ tipo_paquete: pkg.type, ...checkin, cargos_adicionales: workflowBillingCharges(checkin), pricing: workflowPricing });
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const scannerSession = typeof window !== "undefined" ? window.sessionStorage.getItem("caribex_scanner_session") || "" : "";
+      const response = await fetch("/api/scanner-workflow/bulk", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${sessionData.session?.access_token || ""}`,
+          "x-scanner-session": scannerSession,
+        },
+        body: JSON.stringify({ next_key: "IN_TRANSIT" }),
       });
-      if (blocked.length > 0) {
-        alert(isEs
-          ? `No se puede mover ${blocked.length} caja(s): faltan Alto, Ancho, Largo o facturación.`
-          : `${blocked.length} BOX shipment(s) cannot move: Height, Width, Length, or billing is missing.`);
-        return;
-      }
-      for (const pkg of checkInPackages.filter((item) => isBox({ tipo_paquete: item.type }))) {
-        if (Number.isFinite(Number(pkg.billing_total)) && Number(pkg.billing_total) > 0) continue;
-        const checkin = latestCheckin.get(String(pkg.id));
-        const billing = calculateWorkflowBilling({ tipo_paquete: pkg.type, ...checkin, cargos_adicionales: workflowBillingCharges(checkin), pricing: workflowPricing });
-        if (!billing) continue;
-        const { error: billingError } = await supabase.from("paquetes_registro").update({
-          billing_subtotal: billing.subtotal,
-          billing_tax: billing.tax,
-          billing_total: billing.total,
-          invoice_status: pkg.invoice_status || "PENDING",
-        }).eq("id", pkg.id);
-        if (billingError) {
-          alert(billingError.message || (isEs ? "No se pudo calcular la factura" : "Could not calculate the invoice"));
-          return;
-        }
-      }
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || "Could not move shipments to In-Transit");
+      await cargarPaquetes();
+    } catch (error) {
+      alert(error instanceof Error ? error.message : (isEs ? "No se pudieron mover los envíos a En tránsito" : "Could not move shipments to In-Transit"));
     }
-
-    // 1) Crear un contenedor nuevo con un código autogenerado
-    const now = new Date();
-    const { date: datePart } = centralAmericaDateParts(now);
-    const codigoContenedor = `CONT-${datePart}`;
-
-    const { data: contData, error: contError } = await supabase
-      .from("contenedores")
-      .insert({ codigo: codigoContenedor })
-      .select("id, codigo")
-      .single();
-
-    if (contError || !contData) {
-      alert(
-        (contError && contError.message) ||
-          (isEs
-            ? "No se pudo crear el contenedor para En tránsito"
-            : "Could not create container for In-Transit"),
-      );
-      return;
-    }
-
-    const contenedorId = (contData as any).id as string;
-
-    // 2) Relacionar cada paquete con el contenedor
-    const relaciones = checkInPackages.map((p) => ({
-      contenedor_id: contenedorId,
-      paquete_id: p.id,
-    }));
-
-    const { error: relError } = await supabase
-      .from("contenedor_paquetes")
-      .insert(relaciones as any[]);
-
-    if (relError) {
-      alert(
-        relError.message ||
-          (isEs
-            ? "No se pudieron asociar los envíos al contenedor"
-            : "Could not associate shipments to container"),
-      );
-      return;
-    }
-
-    // 3) Actualizar el estado de los paquetes a En transito
-    const { error } = await supabase
-      .from("paquetes_registro")
-      .update({
-        estado: DATABASE_STATUS.IN_TRANSIT,
-        fecha_transito: now.toISOString(),
-      })
-      .in("id", ids as any);
-
-    if (error) {
-      alert(
-        error.message ||
-          (isEs
-            ? "No se pudieron mover los envíos a En tránsito"
-            : "Could not move shipments to In-Transit"),
-      );
-      return;
-    }
-
-    // 4) Reflejar cambio en el estado local
-    setPackages((prev) =>
-      prev.map((p) =>
-        ids.includes(p.id)
-          ? {
-              ...p,
-              estado: DATABASE_STATUS.IN_TRANSIT,
-            }
-          : p,
-      ),
-    );
-
-    // Más adelante podemos usar codigoContenedor para mostrarlo en la etapa En-Transito
   };
 
   return (
@@ -4783,34 +4225,27 @@ const handlePackageCreated = (pkg: Package) => {
                 </div>
               )}
               <div id="warehouse-invoice-print-template" className="ga-invoice-printable">
-                <InvoicePreview
-                  clientName={invoicePackage.clienteNombre}
-                clientNumber={invoicePackage.numeroCliente ?? undefined}
-                tracking={invoicePackage.tracking}
-                carrier={invoicePackage.carrier}
-                typeLabel={isParentLinkedPackage(invoicePackage) ? "Consolidated package" : getCategoryLabel(invoicePackage.type, false)}
-                boxSize={invoiceBoxSize}
-                contents={invoicePackage.dims}
-                extraCharges={invoiceExtraCharges}
-                isConsolidationBox={invoiceIsConsolidationBox}
-                consolidatedPackagesCount={invoicePackage.consolidationCount ?? undefined}
-                consolidatedPackages={invoiceIsConsolidationBox
-                  ? packages
-                      .filter((candidate) => candidate.id !== invoicePackage.id && candidate.consolidatedIntoBoxTracking === invoicePackage.tracking)
-                      .map((candidate) => ({
-                        id: candidate.id,
-                        tracking: candidate.tracking,
-                        typeLabel: getCategoryLabel(candidate.type, false),
-                        subtotal: candidate.billing_subtotal ?? null,
-                        tax: candidate.billing_tax ?? null,
-                        total: candidate.billing_total ?? null,
-                      }))
-                  : undefined}
-                billingSubtotal={invoicePackage.billing_subtotal ?? null}
-                billingTax={invoicePackage.billing_tax ?? null}
-                billingTotal={invoicePackage.billing_total ?? null}
-                  serviceDate={invoicePackage.containerCreatedAt ?? invoicePackage.horaFecha ?? null}
-                />
+                {invoiceDisplayLoading && <p role="status" style={{ margin: 0, color: "#64748b" }}>{isEs ? "Verificando desglose de factura…" : "Verifying invoice breakdown…"}</p>}
+                {invoiceDisplayError && <p role="alert" style={{ margin: 0, color: "#b91c1c" }}>{invoiceDisplayError}</p>}
+                {!invoiceDisplayLoading && !invoiceDisplayError && invoiceDisplayItems && (
+                  <InvoicePreview
+                    invoiceItems={invoiceDisplayItems}
+                    clientName={invoicePackage.clienteNombre}
+                    clientNumber={invoicePackage.numeroCliente ?? undefined}
+                    tracking={invoicePackage.tracking}
+                    carrier={invoicePackage.carrier}
+                    typeLabel={isParentLinkedPackage(invoicePackage) ? "Consolidated package" : getCategoryLabel(invoicePackage.type, false)}
+                    boxSize={invoiceBoxSize}
+                    contents={invoicePackage.dims}
+                    extraCharges={invoiceExtraCharges}
+                    isConsolidationBox={invoiceIsConsolidationBox}
+                    consolidatedPackagesCount={invoicePackage.consolidationCount ?? undefined}
+                    billingSubtotal={invoicePackage.billing_subtotal ?? null}
+                    billingTax={invoicePackage.billing_tax ?? null}
+                    billingTotal={invoicePackage.billing_total ?? null}
+                    serviceDate={invoicePackage.containerCreatedAt ?? invoicePackage.horaFecha ?? null}
+                  />
+                )}
               </div>
             </div>
 

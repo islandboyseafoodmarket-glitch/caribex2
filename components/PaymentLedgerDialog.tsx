@@ -81,7 +81,10 @@ export default function PaymentLedgerDialog({ invoice, mode, onClose, onChanged,
       if (!method) throw new Error(isEs ? "Seleccione un método de pago." : "Select a payment method.");
       if (!date) throw new Error(isEs ? "Seleccione la fecha de pago." : "Select the payment date.");
       setSaving(true);
-      const payload = await requestLedger("/api/admin/payments", { method: "POST", body: JSON.stringify({ invoice_id: invoice.id, amount, method, reference, notes, payment_date: date, customer_invoice_note: customerNote, idempotency_key: paymentKey }) });
+      const payload = await requestLedger("/api/admin/payments", { method: "POST", body: JSON.stringify({
+        ...(summary.group_id ? { action: "group_payment", group_id: summary.group_id } : {}),
+        invoice_id: invoice.id, amount, method, reference, notes, payment_date: date, customer_invoice_note: customerNote, idempotency_key: paymentKey,
+      }) });
       setSummary(payload.invoice);
       onChanged(payload.invoice);
       setNotice(payload.replayed
@@ -101,7 +104,12 @@ export default function PaymentLedgerDialog({ invoice, mode, onClose, onChanged,
     setSaving(true);
     setError(null);
     try {
-      const payload = await requestLedger("/api/admin/payments", { method: "POST", body: JSON.stringify({ action: "reverse", payment_id: reversing.id, reason: reason.trim(), payment_date: date, idempotency_key: reversalKey }) });
+      const payload = await requestLedger("/api/admin/payments", { method: "POST", body: JSON.stringify({
+        ...(reversing.payment_group_id && summary?.group_id
+          ? { action: "group_reverse", group_id: summary.group_id }
+          : { action: "reverse" }),
+        invoice_id: invoice.id, payment_id: reversing.id, reason: reason.trim(), payment_date: date, idempotency_key: reversalKey,
+      }) });
       setSummary(payload.invoice);
       onChanged(payload.invoice);
       setReversing(null);
@@ -115,6 +123,7 @@ export default function PaymentLedgerDialog({ invoice, mode, onClose, onChanged,
 
   const reversed = new Set(entries.filter((entry) => entry.entry_type === "REVERSAL").map((entry) => entry.original_payment_id));
   const outstanding = Number(summary?.balance || 0);
+  const groupedMemberCount = summary?.member_ids?.length || (Array.isArray(summary?.group?.members) ? summary.group.members.length : 0);
   const text = isEs ? {
     record: "Registrar pago", history: "Historial de pagos", close: "Cerrar", customer: "Cliente", invoice: "Factura",
     immutable: "Los pagos registrados no se pueden editar ni eliminar. Para corregir un error, registre una reversión; el pago original permanece en el historial.",
@@ -161,7 +170,7 @@ export default function PaymentLedgerDialog({ invoice, mode, onClose, onChanged,
       {loading && <p role="status">{text.loading}</p>}
       {error && <p role="alert" style={{ padding: ".75rem", background: "#fef2f2", color: "#991b1b", borderRadius: ".5rem" }}>{error}</p>}
       {notice && <p role="status" style={{ padding: ".75rem", background: "#f0fdf4", color: "#166534", borderRadius: ".5rem" }}>{notice}</p>}
-      {summary && <div style={{ display: "flex", gap: "1.5rem", flexWrap: "wrap", padding: ".8rem 0", borderTop: "1px solid #e2e8f0", borderBottom: "1px solid #e2e8f0", marginBottom: "1rem" }}><span>{text.total} <strong>{money(summary.billing_total)}</strong></span><span>{text.paid} <strong style={{ color: "#166534" }}>{money(summary.paid)}</strong></span><span>{text.balance} <strong style={{ color: outstanding > 0 ? "#b45309" : "#166534" }}>{money(summary.balance)}</strong></span></div>}
+      {summary && <div style={{ display: "flex", gap: "1.5rem", flexWrap: "wrap", padding: ".8rem 0", borderTop: "1px solid #e2e8f0", borderBottom: "1px solid #e2e8f0", marginBottom: "1rem" }}><span>{text.total} <strong>{money(summary.billing_total)}</strong></span><span>{text.paid} <strong style={{ color: "#166534" }}>{money(summary.paid)}</strong></span><span>{text.balance} <strong style={{ color: outstanding > 0 ? "#b45309" : "#166534" }}>{money(summary.balance)}</strong></span>{groupedMemberCount > 1 && <span style={{ color: "#475569" }}>{isEs ? "Factura agrupada" : "Grouped invoice"} <strong>{groupedMemberCount}</strong></span>}</div>}
       {currentMode === "record" && summary && outstanding > 0 && <form onSubmit={recordPayment}>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: ".8rem" }}>
           <div className="pa-field"><label htmlFor="ledger-payment-amount">{text.amount}</label><input id="ledger-payment-amount" className="pa-input" type="number" inputMode="decimal" min="0.01" max={outstanding} step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} required disabled={saving} /><small style={{ color: "#64748b" }}>{text.fullOrPartial}</small></div>

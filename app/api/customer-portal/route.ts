@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { formatCustomerName } from "@/lib/customer-format";
 import { applyShipmentVisibility } from "@/lib/shipment-visibility";
+import { InvoiceDisplayError, loadInvoiceDisplayGroup } from "@/lib/invoice-display-server";
+import { InvoiceGroupPaymentError } from "@/lib/invoice-group-payments-server";
 
 export const dynamic = "force-dynamic";
 
@@ -89,8 +91,26 @@ export async function GET(request: Request) {
       } : {}),
     };
 
-    return NextResponse.json({ client, packages: enrichedPackages, invoices: invoices || [], ferry: visibleFerry, announcement: announcement || null }, { headers: { "Cache-Control": "private, no-store" } });
+    // Portal invoice fields are presentation-only aggregates, never billing inputs.
+    // The underlying physical shipment rows and saved amounts remain untouched.
+    const invoiceRows: Record<string, unknown>[] = [];
+    const seenMembers = new Set<string>();
+    for (const invoice of invoices || []) {
+      if (seenMembers.has(invoice.id)) continue;
+      let display;
+      try { display = await loadInvoiceDisplayGroup(supabase, invoice.id); }
+      catch (error) { if (error instanceof InvoiceDisplayError && error.code === "INVOICE_CHILD_REQUIRES_PARENT") continue; throw error; }
+      if (display.rows.some(row => row.numero_cliente_id !== customer.id)) throw new InvoiceDisplayError(404, "INVOICE_NOT_FOUND", "Invoice not found for this customer");
+      display.summary.member_ids.forEach(id => seenMembers.add(id));
+      const anchor = (invoices || []).find(row => row.id === display.summary.anchor_id) || invoice;
+      invoiceRows.push({ ...anchor, id: display.summary.anchor_id, invoice_number: display.summary.invoice_number,
+        billing_subtotal: display.summary.subtotal, billing_tax: display.summary.tax, billing_total: display.summary.total,
+        invoice_status: display.summary.invoice_status,
+      });
+    }
+    return NextResponse.json({ client, packages: enrichedPackages, invoices: invoiceRows, ferry: visibleFerry, announcement: announcement || null }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error: any) {
+    if (error instanceof InvoiceDisplayError || error instanceof InvoiceGroupPaymentError) return NextResponse.json({ error: error.message, code: error.code }, { status: error.status });
     return NextResponse.json({ error: error?.message || "Could not load customer portal" }, { status: 500 });
   }
 }

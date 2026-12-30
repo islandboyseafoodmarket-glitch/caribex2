@@ -12,6 +12,8 @@ import {
   type PaymentSummary,
 } from "@/lib/payment-ledger";
 import { applyShipmentVisibility } from "@/lib/shipment-visibility";
+import { InvoiceDisplayError, loadInvoiceDisplayGroup } from "@/lib/invoice-display-server";
+import { ensureInvoiceGroup } from "@/lib/invoice-group-payments-server";
 
 export const dynamic = "force-dynamic";
 
@@ -76,17 +78,24 @@ function errorCode(error: SupabaseError) {
   if (/ORIGINAL_PAYMENT_NOT_FOUND/i.test(message)) return [404, "ORIGINAL_PAYMENT_NOT_FOUND"] as const;
   if (/INVOICE_NOT_FOUND/i.test(message)) return [404, "INVOICE_NOT_FOUND"] as const;
   if (/INVOICE_TOTAL_REQUIRED/i.test(message)) return [409, "INVOICE_TOTAL_REQUIRED"] as const;
-  if (/ADMIN_ACTOR_REQUIRED/i.test(message)) return [403, "PAYMENT_ACTOR_REQUIRED"] as const;
+  if (/ADMIN_ACTOR_REQUIRED|INVOICE_PAYMENT_ACTOR_REQUIRED/i.test(message)) return [403, "PAYMENT_ACTOR_REQUIRED"] as const;
   if (/IDEMPOTENCY_KEY_REQUIRED/i.test(message)) return [400, "IDEMPOTENCY_KEY_REQUIRED"] as const;
   if (/INVALID_PAYMENT_METHOD/i.test(message)) return [400, "INVALID_PAYMENT_METHOD"] as const;
   if (/INVALID_PAYMENT_AMOUNT/i.test(message)) return [400, "INVALID_PAYMENT_AMOUNT"] as const;
   if (/PAYMENT_DATE_REQUIRED/i.test(message)) return [400, "PAYMENT_DATE_REQUIRED"] as const;
+  if (/INVOICE_PAYMENT_GROUP_NOT_FOUND/i.test(message)) return [404, "INVOICE_PAYMENT_GROUP_NOT_FOUND"] as const;
+  if (/INVOICE_PAYMENT_GROUP_MEMBERSHIP_LOCKED/i.test(message)) return [409, "INVOICE_PAYMENT_GROUP_MEMBERSHIP_LOCKED"] as const;
+  if (/INVOICE_PAYMENT_GROUP_REQUIRED/i.test(message)) return [409, "INVOICE_PAYMENT_GROUP_REQUIRED"] as const;
+  if (/INVOICE_PAYMENT_GROUP_ERROR/i.test(message)) return [500, "INVOICE_PAYMENT_GROUP_ERROR"] as const;
   if (/PAYMENT_ID_REQUIRED/i.test(message)) return [400, "PAYMENT_ID_REQUIRED"] as const;
   if (/REVERSAL_REASON_REQUIRED/i.test(message)) return [400, "REVERSAL_REASON_REQUIRED"] as const;
   return [500, "PAYMENT_LEDGER_ERROR"] as const;
 }
 
 function errorResponse(error: unknown) {
+  if (error instanceof InvoiceDisplayError) {
+    return NextResponse.json({ error: error.message, code: error.code }, { status: error.status });
+  }
   if (error instanceof HttpError) {
     return NextResponse.json({ error: error.message, code: error.code }, { status: error.status });
   }
@@ -127,6 +136,8 @@ function normalizeEntry(row: Record<string, unknown>): PaymentLedgerEntry {
     original_payment_id: (row.original_payment_id as string | null) || null,
     idempotency_key: String(row.idempotency_key),
     is_legacy: Boolean(row.is_legacy),
+    payment_group_id: (row.payment_group_id as string | null) || null,
+    group_payment_operation_id: (row.group_payment_operation_id as string | null) || null,
   };
 }
 
@@ -137,6 +148,8 @@ function normalizeSummary(row: Record<string, unknown>, invoice?: Record<string,
     paid: numberValue(row.paid),
     balance: numberValue(row.balance),
     invoice_status: (row.invoice_status ?? invoice?.invoice_status ?? null) as string | null,
+    group_id: row.group_id == null ? null : String(row.group_id),
+    member_ids: Array.isArray(row.member_ids) ? row.member_ids.map(String) : [String(row.invoice_id || invoice?.id)],
     tracking: invoice?.tracking ?? null,
     payment_method: invoice?.payment_method ?? null,
     payment_reference: invoice?.payment_reference ?? null,
@@ -146,30 +159,33 @@ function normalizeSummary(row: Record<string, unknown>, invoice?: Record<string,
 }
 
 async function getSummaries(supabase: SupabaseClient, invoiceIds: string[]) {
-  const [{ data: invoices, error: invoiceError }, { data: balances, error: balanceError }] = await Promise.all([
-    supabase
-      .from("paquetes_registro")
-      .select("id, tracking, billing_total, invoice_status, payment_method, payment_reference, payment_date, payment_notes")
-      .in("id", invoiceIds),
-    supabase.from("invoice_payment_balances").select("invoice_id, billing_total, paid, balance, invoice_status").in("invoice_id", invoiceIds),
-  ]);
+  const { data: invoices, error: invoiceError } = await supabase
+    .from("paquetes_registro")
+    .select("id, tracking, billing_total, invoice_status, payment_method, payment_reference, payment_date, payment_notes")
+    .in("id", invoiceIds);
   if (invoiceError) throw invoiceError;
-  if (balanceError) throw balanceError;
   const invoiceById = new Map((invoices || []).map((invoice) => [String(invoice.id), invoice as Record<string, unknown>]));
-  const balanceById = new Map((balances || []).map((balance) => [String(balance.invoice_id), balance as Record<string, unknown>]));
   const missing = invoiceIds.find((id) => !invoiceById.has(id));
   if (missing) throw new HttpError(404, "INVOICE_NOT_FOUND", "Invoice not found");
-  return invoiceIds.reduce<Record<string, PaymentSummary & Record<string, unknown>>>((result, id) => {
+  const summaries = await Promise.all(invoiceIds.map(async (id) => {
     const invoice = invoiceById.get(id)!;
-    result[id] = normalizeSummary(balanceById.get(id) || {
+    const display = await loadInvoiceDisplayGroup(supabase, id);
+    const summary = normalizeSummary({
       invoice_id: id,
-      billing_total: invoice.billing_total,
-      paid: 0,
-      balance: numberValue(invoice.billing_total),
-      invoice_status: invoice.invoice_status,
-    }, invoice);
-    return result;
-  }, {});
+      billing_total: display.summary.total,
+      paid: display.summary.paid,
+      balance: display.summary.balance,
+      invoice_status: display.summary.invoice_status,
+      group_id: display.summary.group_id,
+      member_ids: display.summary.member_ids,
+    }, { ...invoice, tracking: display.anchor.tracking });
+    summary.group = display.summary.group_id ? {
+      group: { id: display.summary.group_id, total_amount: display.summary.total },
+      members: display.summary.member_ids.map((memberId) => ({ invoice_id: memberId })),
+    } : null;
+    return [id, summary] as const;
+  }));
+  return Object.fromEntries(summaries) as Record<string, PaymentSummary & Record<string, unknown>>;
 }
 
 async function assertLedgerReady(supabase: SupabaseClient) {
@@ -229,6 +245,28 @@ async function addReportCustomerDetails(supabase: SupabaseClient, entries: Recor
   });
 }
 
+function groupedPaymentResponse(result: Record<string, unknown>, requestedInvoiceId?: string) {
+  const rawEntries = Array.isArray(result.entries) ? result.entries.filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === "object")) : [];
+  const selectedEntry = rawEntries.find((entry) => String(entry.invoice_id || "") === requestedInvoiceId) || rawEntries[0];
+  const group = result.group && typeof result.group === "object" ? result.group as Record<string, unknown> : {};
+  const members = Array.isArray(result.members) ? result.members : [];
+  const selectedMember = members.find((member) => member && typeof member === "object" && String((member as Record<string, unknown>).invoice_id || "") === requestedInvoiceId) as Record<string, unknown> | undefined;
+  const invoiceId = requestedInvoiceId || String(selectedEntry?.invoice_id || selectedMember?.invoice_id || "");
+  return {
+    ok: true,
+    replayed: Boolean(result.replayed),
+    entry: selectedEntry ? normalizeEntry(selectedEntry) : null,
+    invoice: {
+      invoice_id: invoiceId,
+      billing_total: nullableNumber(group.total_amount ?? result.total),
+      paid: numberValue(result.paid ?? selectedMember?.paid),
+      balance: numberValue(result.balance ?? selectedMember?.balance),
+      invoice_status: selectedMember?.invoice_status == null ? null : String(selectedMember.invoice_status),
+    },
+    group: result,
+  };
+}
+
 export async function GET(request: Request) {
   try {
     const supabase = adminClient();
@@ -267,14 +305,16 @@ export async function GET(request: Request) {
     if (invoiceIdValue) {
       const invoiceId = parseUuid(invoiceIdValue, "invoice_id");
       const summaries = await getSummaries(supabase, [invoiceId]);
+      const summary = summaries[invoiceId];
+      const historyIds = summary.member_ids?.length ? summary.member_ids : [invoiceId];
       const { data: entries, error } = await supabase
         .from("invoice_payment_entries")
-        .select("id, invoice_id, entry_type, amount, method, reference, notes, payment_date, created_by, created_at, original_payment_id, idempotency_key, is_legacy")
-        .eq("invoice_id", invoiceId)
+        .select("id, invoice_id, entry_type, amount, method, reference, notes, payment_date, created_by, created_at, original_payment_id, idempotency_key, is_legacy, payment_group_id, group_payment_operation_id")
+        .in("invoice_id", historyIds)
         .order("created_at", { ascending: true })
         .order("id", { ascending: true });
       if (error) throw error;
-      return NextResponse.json({ invoice: summaries[invoiceId], entries: (entries || []).map((entry) => normalizeEntry(entry as Record<string, unknown>)) });
+      return NextResponse.json({ invoice: summary, entries: (entries || []).map((entry) => normalizeEntry(entry as Record<string, unknown>)) });
     }
 
     const rawIds = invoiceIdsValue.split(",").map((id) => id.trim()).filter(Boolean);
@@ -306,7 +346,48 @@ export async function POST(request: Request) {
     const action = body.action == null ? "payment" : String(body.action).trim().toLowerCase();
     const idempotencyKey = parseUuid(body.idempotency_key, "idempotency_key");
     let rpcData: unknown;
-    if (action === "reverse") {
+    if (action === "group_payment") {
+      const groupId = parseUuid(body.group_id, "group_id");
+      const amountCents = parseAmountCents(body.amount);
+      const method = parsePaymentMethod(body.method);
+      const reference = optionalText(body.reference, "reference", 500);
+      const notes = optionalText(body.notes, "notes", 2000);
+      const paymentDate = parsePaymentDate(body.payment_date, "payment_date", false);
+      const customerInvoiceNote = optionalText(body.customer_invoice_note, "customer_invoice_note", 2000);
+      const { data, error } = await supabase.rpc("record_invoice_group_payment", {
+        p_group_id: groupId,
+        p_amount: centsToAmount(amountCents).toFixed(2),
+        p_method: method,
+        p_reference: reference,
+        p_notes: notes,
+        p_payment_date: paymentDate,
+        p_idempotency_key: idempotencyKey,
+        p_actor: actor.id,
+        p_customer_invoice_note: customerInvoiceNote,
+      });
+      if (error) throw error;
+      const result = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;
+      if (!result || typeof result !== "object") throw new Error("Grouped payment RPC returned no response");
+      return NextResponse.json(groupedPaymentResponse(result, typeof body.invoice_id === "string" ? body.invoice_id : undefined), { status: result.replayed ? 200 : 201 });
+    } else if (action === "group_reverse") {
+      const groupId = parseUuid(body.group_id, "group_id");
+      const paymentId = parseUuid(body.payment_id, "payment_id");
+      const reason = optionalText(body.reason, "reason", 2000);
+      if (!reason) throw new PaymentInputError("reason is required for a reversal");
+      const paymentDate = parsePaymentDate(body.payment_date, "payment_date", true);
+      const { data, error } = await supabase.rpc("reverse_invoice_group_payment", {
+        p_group_id: groupId,
+        p_payment_id: paymentId,
+        p_reason: reason,
+        p_idempotency_key: idempotencyKey,
+        p_actor: actor.id,
+        p_payment_date: paymentDate,
+      });
+      if (error) throw error;
+      const result = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;
+      if (!result || typeof result !== "object") throw new Error("Grouped reversal RPC returned no response");
+      return NextResponse.json(groupedPaymentResponse(result, typeof body.invoice_id === "string" ? body.invoice_id : undefined), { status: result.replayed ? 200 : 201 });
+    } else if (action === "reverse") {
       const paymentId = parseUuid(body.payment_id, "payment_id");
       const reason = optionalText(body.reason, "reason", 2000);
       if (!reason) throw new PaymentInputError("reason is required for a reversal");
@@ -321,7 +402,7 @@ export async function POST(request: Request) {
       if (error) throw error;
       rpcData = Array.isArray(data) ? data[0] : data;
     } else {
-      if (action !== "payment") throw new HttpError(400, "INVALID_ACTION", "action must be payment or reverse");
+      if (action !== "payment") throw new HttpError(400, "INVALID_ACTION", "action must be payment, reverse, group_payment, or group_reverse");
       const invoiceId = parseUuid(body.invoice_id, "invoice_id");
       const amountCents = parseAmountCents(body.amount);
       const method = parsePaymentMethod(body.method);
@@ -329,6 +410,34 @@ export async function POST(request: Request) {
       const notes = optionalText(body.notes, "notes", 2000);
       const paymentDate = parsePaymentDate(body.payment_date, "payment_date", false);
       const customerInvoiceNote = optionalText(body.customer_invoice_note, "customer_invoice_note", 2000);
+      const display = await loadInvoiceDisplayGroup(supabase, invoiceId);
+      if (display.summary.group_id || display.summary.member_ids.length > 1) {
+        let groupId = display.summary.group_id;
+        if (!groupId) {
+          const ensured = await ensureInvoiceGroup(supabase, {
+            invoiceId,
+            memberIds: display.summary.member_ids,
+            actorId: actor.id,
+            invoiceNumber: display.summary.invoice_number,
+          });
+          groupId = ensured.group_id;
+        }
+        const { data: groupedData, error: groupedError } = await supabase.rpc("record_invoice_group_payment", {
+          p_group_id: groupId,
+          p_amount: centsToAmount(amountCents).toFixed(2),
+          p_method: method,
+          p_reference: reference,
+          p_notes: notes,
+          p_payment_date: paymentDate,
+          p_idempotency_key: idempotencyKey,
+          p_actor: actor.id,
+          p_customer_invoice_note: customerInvoiceNote,
+        });
+        if (groupedError) throw groupedError;
+        const groupedResult = (Array.isArray(groupedData) ? groupedData[0] : groupedData) as Record<string, unknown> | null;
+        if (!groupedResult || typeof groupedResult !== "object") throw new Error("Grouped payment RPC returned no response");
+        return NextResponse.json(groupedPaymentResponse(groupedResult, invoiceId), { status: groupedResult.replayed ? 200 : 201 });
+      }
       const { data, error } = await supabase.rpc("record_invoice_payment", {
         p_invoice_id: invoiceId,
         p_amount: centsToAmount(amountCents).toFixed(2),

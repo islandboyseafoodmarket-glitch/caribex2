@@ -92,6 +92,8 @@ export type PaymentLedgerEntry = {
   original_payment_id: string | null;
   idempotency_key: string;
   is_legacy: boolean;
+  payment_group_id?: string | null;
+  group_payment_operation_id?: string | null;
 };
 
 export type PaymentSummary = {
@@ -100,4 +102,10 @@ export type PaymentSummary = {
   paid: number | string;
   balance: number | string;
   invoice_status: string | null;
+  group_id?: string | null;
+  member_ids?: string[];
+  group?: {
+    group?: { id?: string; total_amount?: number | string | null } | null;
+    members?: Array<{ invoice_id: string; allocation?: number | string; billing_total?: number | string; paid?: number | string; balance?: number | string }>;
+  } | null;
 };

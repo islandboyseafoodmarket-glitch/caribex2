@@ -1,9 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { DATABASE_STATUS } from "@/lib/shipping-rules";
 import { requireScannerPermission, scannerPermissionErrorStatus } from "@/lib/scanner-permissions";
-import { getInvoicePricingSettings } from "@/lib/invoice-settings-server";
-import { calculateWorkflowBilling, formatConsolidationFeeCharge, isConsolidationFeeCharge } from "@/lib/workflow-billing";
 
 export const dynamic = "force-dynamic";
 
@@ -13,164 +10,70 @@ function adminClient() {
   if (!url || !key) throw new Error("Supabase server environment variables are missing");
   return createClient(url, key, {
     auth: { autoRefreshToken: false, persistSession: false },
-    global: {
-      fetch: (input, init) => fetch(input, { ...init, cache: "no-store" }),
-    },
+    global: { fetch: (input, init) => fetch(input, { ...init, cache: "no-store" }) },
   });
 }
 
-function normalizeCustomerId(value: unknown) {
-  const normalized = String(value ?? "").trim();
-  return normalized || null;
-}
-
-async function requireStaff(request: Request, supabase: SupabaseClient) {
-  const actor = await requireScannerPermission(request, supabase, "workflow_check_in");
-  return { user: actor.user, role: actor.role };
-}
-
 function errorResponse(error: unknown) {
-  const message = error instanceof Error ? error.message : "Unexpected error";
+  const databaseError = error as { code?: string; message?: string };
+  const message = error instanceof Error ? error.message : databaseError?.message || "Unexpected error";
+  if (["42P01", "42703", "42883", "PGRST202", "PGRST205"].includes(String(databaseError?.code || ""))) return NextResponse.json({ error: "The atomic workflow billing migration is required", code: "INVOICE_BILLING_MIGRATION_REQUIRED" }, { status: 503 });
+  if (/INVOICE_PAYMENT_LOCKED|INVOICE_CONCURRENT_CHANGE|INVOICE_BILLING_REVIEW_REQUIRED|INVOICE_PAYMENT_GROUP_MEMBERSHIP_LOCKED|INVOICE_ISSUED/i.test(message) || databaseError?.code === "23505") {
+    return NextResponse.json({ error: message }, { status: 409 });
+  }
+  if (/INVALID_BILLING_INPUT/.test(message) || databaseError?.code === "22023") return NextResponse.json({ error: message, code: "INVALID_BILLING_INPUT" }, { status: 400 });
   return NextResponse.json({ error: message }, { status: scannerPermissionErrorStatus(message) });
 }
 
-async function saveCheckinRelationship(
-  supabase: SupabaseClient,
-  paqueteId: string,
-  values: {
-    parent_box_id?: string | null;
-    numero_cliente_id?: string | null;
-    consolidacion: boolean;
-    cargos_adicionales?: string | null;
-  },
-) {
-  const { data: existing, error: lookupError } = await supabase
-    .from("paquetes_checkin")
-    .select("id")
-    .eq("paquete_id", paqueteId)
-    .maybeSingle();
-  if (lookupError) throw lookupError;
-  if (existing?.id) {
-    const { error } = await supabase.from("paquetes_checkin").update(values).eq("id", existing.id);
-    if (error) throw error;
-    return;
-  }
-  const { error } = await supabase.from("paquetes_checkin").insert({ paquete_id: paqueteId, ...values });
-  if (error) throw error;
+function normalizeIds(value: unknown) {
+  return Array.from(new Set((Array.isArray(value) ? value : []).map((id) => String(id ?? "").trim()).filter(Boolean)));
 }
 
 export async function POST(request: Request) {
   try {
     const supabase = adminClient();
-    const actor = await requireStaff(request, supabase);
+    const actor = await requireScannerPermission(request, supabase, "workflow_check_in");
     const body = await request.json();
     const boxId = String(body?.box_id || "").trim();
-    const rawChildIds = (Array.isArray(body?.child_ids) ? body.child_ids : [])
-      .map((id: unknown) => String(id ?? "").trim())
-      .filter(Boolean);
-    const childIds = Array.from(new Set(rawChildIds));
-    const customerId = normalizeCustomerId(body?.customer_id);
-    if (!boxId || !rawChildIds.length) return NextResponse.json({ error: "Select one BOX and at least one PACKAGE" }, { status: 400 });
-    if (childIds.length !== rawChildIds.length) return NextResponse.json({ error: "Duplicate child PACKAGE IDs are not allowed." }, { status: 400 });
-    if (childIds.includes(boxId)) return NextResponse.json({ error: "The BOX cannot be one of its own children" }, { status: 400 });
-
-    const { data: rows, error: rowsError } = await supabase
-      .from("paquetes_registro")
-      .select("id, tracking, tipo_paquete, estado, numero_cliente_id")
-      .in("id", [boxId, ...childIds])
-      .limit(childIds.length + 1);
-    if (rowsError) throw rowsError;
-    const box = (rows || []).find((row) => row.id === boxId);
-    const children = (rows || []).filter((row) => childIds.includes(row.id));
-    if (!box || box.tipo_paquete !== "BOX") return NextResponse.json({ error: "Select a valid BOX shipment" }, { status: 400 });
-    if (children.length !== childIds.length || children.some((row) => row.tipo_paquete !== "PACKAGE")) return NextResponse.json({ error: "Every selected child must be a PACKAGE shipment" }, { status: 400 });
-    if (box.estado !== DATABASE_STATUS.RECEIVED || children.some((child) => child.estado !== DATABASE_STATUS.RECEIVED)) {
-      return NextResponse.json({ error: "The BOX and every PACKAGE must be in Received status before consolidation." }, { status: 409 });
+    const childIds = normalizeIds(body?.child_ids);
+    const customerId = String(body?.customer_id || "").trim() || null;
+    const children = Array.isArray(body?.children) ? body.children : [];
+    const expectedTotals = Array.isArray(body?.expected_totals) ? body.expected_totals : [];
+    if (!boxId || !childIds.length) return NextResponse.json({ error: "Select one BOX and at least one PACKAGE" }, { status: 400 });
+    // Older APKs submit IDs only. The RPC derives missing details from locked
+    // saved check-ins; a mobile update is not required to duplicate fee math.
+    if (children.length > 0 && children.length !== childIds.length) {
+      return NextResponse.json({ error: "Complete child billing details are required; consolidation was not applied", code: "CONSOLIDATION_BILLING_PAYLOAD_REQUIRED" }, { status: 400 });
     }
-    const boxCustomerId = normalizeCustomerId(box.numero_cliente_id);
-    const childCustomerIds = children.map((child) => normalizeCustomerId(child.numero_cliente_id));
-    if (!boxCustomerId || childCustomerIds.some((id) => !id)) {
-      return NextResponse.json({ error: "The BOX and every PACKAGE must have an assigned customer before consolidation." }, { status: 400 });
-    }
-    const customerIds = Array.from(new Set([boxCustomerId, ...childCustomerIds, customerId].filter(Boolean).map(String)));
-    if (customerIds.length > 1) return NextResponse.json({ error: "Packages can only be consolidated when the BOX and every PACKAGE belong to the same customer." }, { status: 409 });
-
-    const { data: existingParents, error: existingParentsError } = await supabase
-      .from("paquetes_checkin")
-      .select("paquete_id, parent_box_id")
-      .in("paquete_id", [boxId, ...childIds])
-      .not("parent_box_id", "is", null)
-      .limit(5000);
-    if (existingParentsError) throw existingParentsError;
-    if ((existingParents || []).some((checkin) => checkin.paquete_id === boxId)) {
-      return NextResponse.json({ error: "The selected BOX is already assigned as a child of another BOX." }, { status: 409 });
-    }
-    if ((existingParents || []).some((checkin) => childIds.includes(checkin.paquete_id))) {
-      return NextResponse.json({ error: "A selected PACKAGE is already inside a BOX and cannot be reassigned." }, { status: 409 });
+    const childIdSet = new Set(childIds);
+    const normalizedChildren = children.map((child: any) => ({
+      id: String(child?.id || "").trim(),
+      height: child?.height ?? child?.alto ?? null,
+      width: child?.width ?? child?.ancho ?? null,
+      length: child?.length ?? child?.largo ?? null,
+      weight: child?.weight ?? child?.peso ?? null,
+      charges: Array.isArray(child?.charges) ? child.charges : String(child?.charges || child?.cargos_adicionales || "").split(",").map((value: string) => value.trim()).filter(Boolean),
+      handling_enabled: child?.handling_enabled === false ? false : true,
+      handling_rate_snapshot: child?.handling_rate_snapshot == null ? null : Number(child.handling_rate_snapshot),
+      billing_calculation_version: child?.billing_calculation_version || null,
+      lines: Array.isArray(child?.lines) ? child.lines : [],
+    }));
+    if (normalizedChildren.some((child: any) => !child.id || !childIdSet.has(child.id) || typeof child.handling_enabled !== "boolean")) {
+      return NextResponse.json({ error: "Child billing details do not match the selected packages", code: "INVALID_BILLING_INPUT" }, { status: 400 });
     }
 
-    const pricing = await getInvoicePricingSettings(supabase);
-    const consolidationCharge = formatConsolidationFeeCharge(pricing.consolidationFee);
-    const inheritedCustomerId = boxCustomerId;
-    await saveCheckinRelationship(supabase, boxId, { parent_box_id: null, numero_cliente_id: inheritedCustomerId, consolidacion: true });
-    const { data: childCheckins, error: childCheckinsError } = await supabase
-      .from("paquetes_checkin")
-      .select("paquete_id, cargos_adicionales")
-      .in("paquete_id", childIds)
-      .order("creado_en", { ascending: false })
-      .limit(5000);
-    if (childCheckinsError) throw childCheckinsError;
-    const latestChildCheckin = new Map<string, string | null>();
-    for (const checkin of childCheckins || []) {
-      if (!latestChildCheckin.has(checkin.paquete_id)) {
-        latestChildCheckin.set(checkin.paquete_id, checkin.cargos_adicionales);
-      }
-    }
-    const childBilling = new Map<string, { subtotal: number; tax: number; total: number }>();
-    for (const child of children) {
-      const existingCharges = String(latestChildCheckin.get(child.id) || "")
-        .split(",")
-        .map((charge) => charge.trim())
-        .filter(Boolean)
-        .filter((charge) => !isConsolidationFeeCharge(charge));
-      // Scanner consolidation previously always included handling. Record that
-      // selection explicitly so later recalculations preserve the same policy.
-      const hasHandling = existingCharges.some((charge) => /^handling fees(?:\s*\(|$)/i.test(charge));
-      const charges = [...existingCharges, consolidationCharge, ...(!hasHandling ? ["Handling fees"] : [])].join(", ");
-      const billing = calculateWorkflowBilling({
-        tipo_paquete: child.tipo_paquete,
-        parent_box_id: boxId,
-        cargos_adicionales: charges,
-        pricing,
-      });
-      if (!billing) throw new Error(`Unable to calculate billing for PACKAGE ${child.tracking}`);
-      childBilling.set(child.id, billing);
-      await saveCheckinRelationship(supabase, child.id, {
-        parent_box_id: boxId,
-        numero_cliente_id: inheritedCustomerId,
-        consolidacion: true,
-        cargos_adicionales: charges,
-      });
-    }
-    const { error: updateError } = await supabase.from("paquetes_registro").update({ estado: DATABASE_STATUS.CHECK_IN, numero_cliente_id: inheritedCustomerId }).eq("id", boxId);
-    if (updateError) throw updateError;
-    for (const child of children) {
-      const billing = childBilling.get(child.id);
-      if (!billing) throw new Error(`Unable to calculate billing for PACKAGE ${child.tracking}`);
-      const { error: childBillingError } = await supabase
-        .from("paquetes_registro")
-        .update({
-          estado: DATABASE_STATUS.CHECK_IN,
-          numero_cliente_id: inheritedCustomerId,
-          billing_subtotal: billing.subtotal,
-          billing_tax: billing.tax,
-          billing_total: billing.total,
-        })
-        .eq("id", child.id);
-      if (childBillingError) throw childBillingError;
-    }
-    await supabase.from("staff_action_logs").insert({ staff_user_id: actor.user.id, action: "CONSOLIDATE_SHIPMENTS", entity_type: "paquetes_registro", entity_id: boxId, details: { box_tracking: box.tracking, child_trackings: children.map((child) => child.tracking), customer_id: inheritedCustomerId } });
-    return NextResponse.json({ box_tracking: box.tracking, child_trackings: children.map((child) => child.tracking), count: children.length });
+    const { data, error } = await supabase.rpc("apply_scanner_consolidation", {
+      p_actor_id: actor.user.id,
+      p_box_id: boxId,
+      p_child_ids: childIds,
+      p_customer_id: customerId,
+      p_expected_status: "Recibido",
+      p_consolidation_fee: null,
+      p_children: normalizedChildren,
+      p_expected_totals: expectedTotals,
+    });
+    if (error) throw error;
+    return NextResponse.json({ ok: true, box_id: boxId, child_ids: childIds, ...(data && typeof data === "object" ? data : {}) });
   } catch (error) {
     return errorResponse(error);
   }

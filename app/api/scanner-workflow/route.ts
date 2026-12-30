@@ -3,8 +3,7 @@ import { NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { centralAmericaDateParts } from "../../../lib/staff-date-format";
 import { invoiceApprovalStatus } from "@/lib/invoice-approval";
-import { calculateWorkflowBilling, isBox } from "@/lib/workflow-billing";
-import { getInvoicePricingSettings } from "@/lib/invoice-settings-server";
+import { isBox } from "@/lib/workflow-billing";
 import { invoiceShipmentTypeLabel } from "@/lib/invoice-consolidation";
 import { DATABASE_STATUS, normalizeFerryPort, statusMatches } from "@/lib/shipping-rules";
 import { isInvoiceOnlyShipment } from "@/lib/shipment-eligibility";
@@ -270,39 +269,6 @@ async function getContainerInvoiceReadiness(supabase: SupabaseClient, shipment: 
   return { inContainer: true, ready: pending.length === 0, pending };
 }
 
-async function validateAndRecalculateBox(supabase: SupabaseClient, shipment: any) {
-  if (!isBox(shipment)) return;
-  const checkin = await getLatestCheckin(supabase, shipment.id);
-  const dimensionsPresent = [checkin?.alto, checkin?.ancho, checkin?.largo]
-    .every((value) => Number.isFinite(Number(value)) && Number(value) > 0);
-  if (!dimensionsPresent) {
-    throw new Error(`BOX ${shipment.tracking} cannot move to In-Transit until Length, Width, and Height are entered.`);
-  }
-
-  let billingTotal = Number(shipment.billing_total);
-  if (!Number.isFinite(billingTotal) || billingTotal <= 0) {
-    const pricing = await getInvoicePricingSettings(supabase);
-    const billing = calculateWorkflowBilling({
-      ...shipment,
-      ...checkin,
-      parent_box_id: checkin?.parent_box_id || null,
-      pricing,
-    });
-    if (!billing) throw new Error(`BOX ${shipment.tracking} cannot move to In-Transit until its billing total is calculated.`);
-    const { error } = await supabase.from("paquetes_registro").update({
-      billing_subtotal: billing.subtotal,
-      billing_tax: billing.tax,
-      billing_total: billing.total,
-      invoice_status: shipment.invoice_status || "PENDING",
-    }).eq("id", shipment.id);
-    if (error) throw error;
-    billingTotal = billing.total;
-  }
-  if (!Number.isFinite(billingTotal) || billingTotal <= 0) {
-    throw new Error(`BOX ${shipment.tracking} cannot move to In-Transit without a valid billing total.`);
-  }
-}
-
 export async function GET(request: Request) {
   try {
     const supabase = adminClient();
@@ -311,7 +277,7 @@ export async function GET(request: Request) {
     const rawCode = url.searchParams.get("code")?.trim() || "";
     if (!rawCode) return NextResponse.json({ error: "Scan or enter a tracking number" }, { status: 400 });
 
-    let query = applyShipmentVisibility(supabase.from("paquetes_registro").select("id, tracking, nombre_paqueteria, tipo_paquete, estado, issue_status, numero_cliente_id, billing_subtotal, billing_tax, billing_total, invoice_status, approval_status, registro, hora_fecha, creado_en, fecha_descargado, hora_descargado, fecha_entregado, hora_entregado, numero_cliente:numero_cliente_id (id, numero_cliente, nombre, email, telefono, puerto)"));
+    let query = applyShipmentVisibility(supabase.from("paquetes_registro").select("id, tracking, nombre_paqueteria, tipo_paquete, estado, issue_status, numero_cliente_id, billing_subtotal, billing_tax, billing_total, billing_base_snapshot, billing_extras_snapshot, handling_enabled, handling_rate_snapshot, billing_calculation_version, billing_calculated_at, billing_lines, invoice_status, approval_status, registro, hora_fecha, creado_en, fecha_descargado, hora_descargado, fecha_entregado, hora_entregado, numero_cliente:numero_cliente_id (id, numero_cliente, nombre, email, telefono, puerto)"));
     const idMatch = rawCode.match(/(?:pedidos\/)?([0-9a-f]{8}-[0-9a-f-]{27})/i);
     if (idMatch) query = query.eq("id", idMatch[1]);
     else {
@@ -469,7 +435,7 @@ export async function POST(request: Request) {
     }
     if (!shipmentId || !requestedKey) return NextResponse.json({ error: "Shipment and next status are required" }, { status: 400 });
 
-    const { data: shipment, error: lookupError } = await supabase.from("paquetes_registro").select("id, tracking, nombre_paqueteria, contenido, notas, notas_imagenes, estado, issue_status, tipo_paquete, billing_subtotal, billing_tax, billing_total, invoice_status, approval_status, fecha_descargado, hora_descargado, fecha_entregado, hora_entregado, numero_cliente_id, numero_cliente:numero_cliente_id (id, numero_cliente, nombre, email, telefono, puerto, tipo_cuenta, prepaid_rate_per_cubic_foot)").eq("id", shipmentId).maybeSingle();
+    const { data: shipment, error: lookupError } = await supabase.from("paquetes_registro").select("id, tracking, nombre_paqueteria, contenido, notas, notas_imagenes, estado, issue_status, tipo_paquete, billing_subtotal, billing_tax, billing_total, billing_base_snapshot, billing_extras_snapshot, handling_enabled, handling_rate_snapshot, billing_calculation_version, billing_calculated_at, billing_lines, invoice_status, approval_status, fecha_descargado, hora_descargado, fecha_entregado, hora_entregado, numero_cliente_id, numero_cliente:numero_cliente_id (id, numero_cliente, nombre, email, telefono, puerto, tipo_cuenta, prepaid_rate_per_cubic_foot)").eq("id", shipmentId).maybeSingle();
     if (lookupError) throw lookupError;
     if (!shipment) return NextResponse.json({ error: "Shipment not found" }, { status: 404 });
     const { data: latestCheckin, error: latestCheckinError } = await supabase.from("paquetes_checkin").select("problema, problema_categoria, parent_box_id").eq("paquete_id", shipment.id).order("creado_en", { ascending: false }).limit(1).maybeSingle();
@@ -624,27 +590,12 @@ export async function POST(request: Request) {
       }
       const approvalStatus = invoiceApprovalStatus(shipment);
       const checkin = await getLatestCheckin(supabase, shipment.id);
-      let subtotal = Number(shipment.billing_subtotal);
-      let tax = Number(shipment.billing_tax);
-      let total = Number(shipment.billing_total);
-      if (!Number.isFinite(total) || total <= 0) {
-        const pricing = await getInvoicePricingSettings(supabase);
-        const billing = calculateWorkflowBilling({
-          ...shipment,
-          ...checkin,
-          tipo_cuenta: customer?.tipo_cuenta,
-          prepaid_rate_per_cubic_foot: customer?.prepaid_rate_per_cubic_foot,
-          parent_box_id: checkin?.parent_box_id || null,
-          pricing,
-        });
-        if (billing) {
-          subtotal = billing.subtotal;
-          tax = billing.tax;
-          total = billing.total;
-          const { error: billingError } = await supabase.from("paquetes_registro").update({ billing_subtotal: subtotal, billing_tax: tax, billing_total: total }).eq("id", shipment.id);
-          if (billingError) throw billingError;
-        }
-      }
+      // Never reprice at unload. New physical shipments already carry a
+      // complete base-v2 snapshot from receiving; legacy rows with missing or
+      // ambiguous billing remain unchanged and are held for explicit review.
+      const subtotal = Number(shipment.billing_subtotal);
+      const tax = Number(shipment.billing_tax);
+      const total = Number(shipment.billing_total);
       await supabase.from("paquetes_registro").update({ approval_status: approvalStatus }).eq("id", shipment.id);
       if (checkin?.parent_box_id) invoice = { sent: false, reason: "Consolidated child packages are included on the parent box invoice." };
       const invoiceReadiness = await getContainerInvoiceReadiness(supabase, shipment);

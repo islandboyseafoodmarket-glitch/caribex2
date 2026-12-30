@@ -1,395 +1,118 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { buildInvoiceEmailOpenPixelUrl, createInvoiceEmailOpenToken, hashInvoiceEmailOpenToken } from "@/lib/invoice-email-open";
-import { calculateWorkflowBilling } from "@/lib/workflow-billing";
 import { applyShipmentVisibility } from "@/lib/shipment-visibility";
-import { getInvoicePricingSettings } from "@/lib/invoice-settings-server";
-import { invoiceShipmentTypeLabel } from "@/lib/invoice-consolidation";
-
 import { renderCustomerInvoiceDocument } from "@/lib/customer-invoice-document";
-
-const RESEND_API_KEY = process.env.RESEND_API_KEY;
-const formatBoxMeasurements = (typeLabel: unknown, checkin: Record<string, unknown> | null | undefined) => {
-  if (!/\b(box|caja)\b/i.test(String(typeLabel || ""))) return null;
-  const dimensions = [checkin?.largo, checkin?.ancho, checkin?.alto].map(Number);
-  if (!dimensions.every((value) => Number.isFinite(value) && value > 0)) return null;
-  return dimensions.map((value) => String(value)).join(" × ");
-};
-
-if (!RESEND_API_KEY) {
-  console.warn("RESEND_API_KEY is not set. Email sending will fail.");
-}
+import { InvoiceDisplayError, loadInvoiceDisplayGroup } from "@/lib/invoice-display-server";
+import { ensureInvoiceGroup, InvoiceGroupPaymentError } from "@/lib/invoice-group-payments-server";
 
 export async function POST(request: Request) {
   try {
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
     const bearer = request.headers.get("authorization") || "";
-    if (!url || !serviceKey || !bearer.startsWith("Bearer ")) {
-      return NextResponse.json({ error: "Authentication required" }, { status: 401 });
-    }
-    const authClient = createClient(url, serviceKey, { auth: { autoRefreshToken: false, persistSession: false } });
-    const { data: authData } = await authClient.auth.getUser(bearer.slice(7));
-    if (!authData.user) return NextResponse.json({ error: "Authentication required" }, { status: 401 });
-    const [{ data: admin }, { data: staff }] = await Promise.all([
-      authClient.from("administradores").select("id").eq("id", authData.user.id).maybeSingle(),
-      authClient.from("personal").select("id").eq("id", authData.user.id).maybeSingle(),
+    if (!url || !serviceKey || !bearer.startsWith("Bearer ")) return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+    const supabase = createClient(url, serviceKey, { auth: { autoRefreshToken: false, persistSession: false } });
+    const { data: auth, error: authError } = await supabase.auth.getUser(bearer.slice(7));
+    if (authError || !auth.user) return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+    const actorId = auth.user.id;
+    const [{ data: admin, error: adminError }, { data: staff, error: staffError }] = await Promise.all([
+      supabase.from("administradores").select("id").eq("id", actorId).maybeSingle(),
+      supabase.from("personal").select("id, nombre, nombre_personal, rol").eq("id", actorId).maybeSingle(),
     ]);
+    if (adminError || staffError) throw adminError || staffError;
     if (!admin && !staff) return NextResponse.json({ error: "Admin or staff access required" }, { status: 403 });
     const body = await request.json();
+    const tracking = typeof body.tracking === "string" ? body.tracking.trim() : "";
+    const to = typeof body.to === "string" ? body.to.trim() : "";
+    const subject = typeof body.subject === "string" ? body.subject.trim() : "";
+    if (!to || !subject || !tracking) return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
+    const resendKey = process.env.RESEND_API_KEY;
+    if (!resendKey) return NextResponse.json({ error: "Email service not configured" }, { status: 500 });
 
-    const {
-      to,
-      subject,
-      clientName,
-      clientNumber,
-      tracking,
-      typeLabel,
-      contents,
-      subtotal,
-      tax,
-      total,
-      extraCharges,
-      isConsolidationBox,
-      consolidatedPackagesCount,
-      serviceDate,
-      customerInvoiceNote,
-    } = body as {
-      to: string;
-      subject: string;
-      clientName?: string | null;
-      clientNumber?: number | null;
-      tracking: string;
-      typeLabel: string;
-      contents?: string | null;
-      subtotal: number;
-      tax: number;
-      total: number;
-      extraCharges?: string[];
-      isConsolidationBox?: boolean;
-      consolidatedPackagesCount?: number | null;
-      serviceDate?: string | null;
-      customerInvoiceNote?: string | null;
-    };
+    const { data: selected, error: selectedError } = await applyShipmentVisibility(supabase.from("paquetes_registro")
+      .select("id, numero_cliente_id").eq("tracking", tracking)).neq("estado", "Archivado")
+      .order("creado_en", { ascending: false }).limit(1).maybeSingle();
+    if (selectedError) throw selectedError;
+    if (!selected) return NextResponse.json({ error: "Saved invoice not found" }, { status: 404 });
+    const { data: checkin, error: checkinError } = await supabase.from("paquetes_checkin")
+      .select("parent_box_id, cargos_adicionales, consolidacion").eq("paquete_id", selected.id)
+      .order("creado_en", { ascending: false }).order("id", { ascending: false }).limit(1).maybeSingle();
+    if (checkinError) throw checkinError;
+    if (checkin?.parent_box_id) return NextResponse.json({ error: "Consolidated child packages must be included on the parent box invoice." }, { status: 409 });
 
-    if (!to || !subject || !tracking) {
-      return NextResponse.json(
-        { error: "Missing required fields" },
-        { status: 400 },
-      );
+    // Read-only discovery is shared by previews, portal documents and payments.
+    // Every monetary value comes from saved rows or issued group snapshots.
+    const display = await loadInvoiceDisplayGroup(supabase, selected.id);
+    if (display.summary.total > 0 && display.summary.balance <= 0) return NextResponse.json({ error: "This invoice is already paid. Use payment history instead of sending a new payment request." }, { status: 409 });
+    const { data: customer, error: customerError } = await supabase.from("numero_cliente")
+      .select("id, nombre, numero_cliente").eq("id", selected.numero_cliente_id).maybeSingle();
+    if (customerError) throw customerError;
+    if (!customer) return NextResponse.json({ error: "Invoice customer not found" }, { status: 409 });
+    const sentAt = new Date().toISOString();
+    let invoiceNumber = display.summary.invoice_number;
+    if (!invoiceNumber) {
+      const { data, error } = await supabase.rpc("allocate_invoice_number", { p_account_number: customer.numero_cliente, p_invoice_date: sentAt });
+      if (error || !data) throw error || new Error("Could not allocate invoice number");
+      invoiceNumber = String(data);
     }
-
-    if (!RESEND_API_KEY) {
-      return NextResponse.json(
-        { error: "Email service not configured" },
-        { status: 500 },
-      );
+    const group = await ensureInvoiceGroup(supabase, { invoiceId: display.summary.anchor_id, memberIds: display.summary.member_ids, actorId, invoiceNumber });
+    // A concurrent charge/payment must never cause a different email than the
+    // verified snapshot. Retry discovery rather than silently sending stale data.
+    if (group.total !== display.summary.total || group.subtotal !== display.summary.subtotal || group.tax !== display.summary.tax || group.paid !== display.summary.paid) {
+      return NextResponse.json({ error: "Invoice changed while preparing the email. Reload it and try again.", code: "INVOICE_CONCURRENT_CHANGE" }, { status: 409 });
     }
-
-    const pricing = await getInvoicePricingSettings(authClient);
-    type InvoiceItem = { id?: string; tracking: string; typeLabel: string; contents?: string | null; dimensions?: string | null; isManualInvoice?: boolean; subtotal: number; tax: number; total: number };
-    let invoiceItems: InvoiceItem[] = [{
-      tracking,
-      typeLabel,
-      contents,
-      dimensions: null,
-      isManualInvoice: false,
-      subtotal: Number(subtotal) || 0,
-      tax: Number(tax) || 0,
-      total: Number(total) || 0,
-    }];
-    let resolvedServiceDate = serviceDate || null;
-    let groupedShipmentIds: string[] = [];
-    let persistedExtraCharges: string[] = [];
-    let parentBoxIds = new Set<string>();
-
-    // Invoices are grouped by customer and operational container. This keeps
-    // one customer from receiving a separate email for every item in the same
-    // shipment/container while preserving each item's tracking and charge.
-    const { data: currentShipment } = await applyShipmentVisibility(authClient
-      .from("paquetes_registro")
-      .select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, numero_cliente_id, estado, billing_subtotal, billing_tax, billing_total, invoice_status, invoice_number, creado_en"))
-      .eq("tracking", tracking)
-      .neq("estado", "Archivado")
-      .order("creado_en", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (currentShipment) {
-      if (String(currentShipment.invoice_status || "").toUpperCase() === "PAID") {
-        return NextResponse.json({ error: "This invoice is already paid. Use payment history instead of sending a new payment request." }, { status: 409 });
-      }
-      const [{ data: currentLink }, { data: currentCheckin }] = await Promise.all([
-        authClient
-        .from("contenedor_paquetes")
-        .select("contenedor_id")
-        .eq("paquete_id", currentShipment.id)
-        .limit(1)
-        .maybeSingle(),
-        authClient
-          .from("paquetes_checkin")
-          .select("parent_box_id, alto, ancho, largo, cargos_adicionales")
-          .eq("paquete_id", currentShipment.id)
-          .order("creado_en", { ascending: false })
-          .limit(1)
-          .maybeSingle(),
-      ]);
-      if (currentCheckin?.parent_box_id) {
-        return NextResponse.json({ error: "Consolidated child packages must be included on the parent box invoice." }, { status: 409 });
-      }
-      persistedExtraCharges = String(currentCheckin?.cargos_adicionales || "")
-        .split(",")
-        .map((value) => value.trim())
-        .filter(Boolean);
-      const currentStoredTotal = Number(currentShipment.billing_total);
-      // Customer-facing invoice content comes from package contents. Never
-      // allow the internal notas/staff-notes field to be rendered here.
-      invoiceItems[0] = {
-        ...invoiceItems[0],
-        id: currentShipment.id,
-        typeLabel: invoiceShipmentTypeLabel(currentShipment.tipo_paquete, currentCheckin?.parent_box_id),
-        contents: currentShipment.contenido || null,
-        subtotal: Number(currentShipment.billing_subtotal ?? invoiceItems[0].subtotal),
-        tax: Number(currentShipment.billing_tax ?? invoiceItems[0].tax),
-        total: Number(currentShipment.billing_total ?? invoiceItems[0].total),
-        dimensions: formatBoxMeasurements(currentShipment.tipo_paquete, currentCheckin),
-        isManualInvoice: /manual\s+invoice/i.test(String(currentShipment.nombre_paqueteria || "")),
-      };
-      if (!Number.isFinite(currentStoredTotal) || currentStoredTotal <= 0) {
-        const currentBilling = calculateWorkflowBilling({ ...currentShipment, ...currentCheckin, pricing });
-        if (currentBilling) {
-          invoiceItems[0] = {
-            ...invoiceItems[0],
-            subtotal: currentBilling.subtotal,
-            tax: currentBilling.tax,
-            total: currentBilling.total,
-          };
-          await authClient.from("paquetes_registro").update({
-            billing_subtotal: currentBilling.subtotal,
-            billing_tax: currentBilling.tax,
-            billing_total: currentBilling.total,
-          }).eq("id", currentShipment.id);
-        }
-      }
-      let containerId = currentLink?.contenedor_id || null;
-      if (!containerId && currentCheckin?.parent_box_id) {
-        const { data: parentLink } = await authClient
-          .from("contenedor_paquetes")
-          .select("contenedor_id")
-          .eq("paquete_id", currentCheckin.parent_box_id)
-          .limit(1)
-          .maybeSingle();
-        containerId = parentLink?.contenedor_id || null;
-      }
-      if (containerId) {
-        const [{ data: container }, { data: links }] = await Promise.all([
-          authClient.from("contenedores").select("creado_en").eq("id", containerId).limit(1).maybeSingle(),
-          authClient.from("contenedor_paquetes").select("paquete_id").eq("contenedor_id", containerId).limit(5000),
-        ]);
-        resolvedServiceDate = resolvedServiceDate || container?.creado_en || null;
-        const packageIds = (links || []).map((link) => link.paquete_id).filter(Boolean);
-        if (packageIds.length) {
-          const { data: directRows } = await applyShipmentVisibility(authClient
-            .from("paquetes_registro")
-            .select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, numero_cliente_id, estado, billing_subtotal, billing_tax, billing_total"))
-            .in("id", packageIds)
-            .eq("numero_cliente_id", currentShipment.numero_cliente_id)
-            .neq("estado", "Archivado")
-            .limit(5000);
-          const direct = directRows || [];
-          const directIds = direct.map((row) => row.id);
-          const { data: childLinks } = directIds.length
-            ? await authClient.from("paquetes_checkin").select("paquete_id, parent_box_id").in("parent_box_id", directIds).limit(5000)
-            : { data: [] };
-          const childIds = Array.from(new Set((childLinks || []).map((link) => link.paquete_id).filter((id) => !directIds.includes(id))));
-          const { data: childRows } = childIds.length
-              ? await applyShipmentVisibility(authClient
-                .from("paquetes_registro")
-                .select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, numero_cliente_id, estado, billing_subtotal, billing_tax, billing_total"))
-                .in("id", childIds)
-                .eq("numero_cliente_id", currentShipment.numero_cliente_id)
-                .neq("estado", "Archivado")
-                .limit(5000)
-            : { data: [] };
-          const rows = [...direct, ...(childRows || [])];
-          if (rows.length > 1) {
-            groupedShipmentIds = rows.map((row) => row.id);
-            parentBoxIds = new Set(
-              (childLinks || [])
-                .map((link) => link.parent_box_id)
-                .filter((id): id is string => Boolean(id))
-                .map(String),
-            );
-            if (currentCheckin?.parent_box_id) {
-              parentBoxIds.add(String(currentCheckin.parent_box_id));
-            }
-            const { data: checkins } = await authClient
-              .from("paquetes_checkin")
-              .select("paquete_id, parent_box_id, alto, ancho, largo, cargos_adicionales, creado_en")
-              .in("paquete_id", groupedShipmentIds)
-              .order("creado_en", { ascending: false })
-              .limit(5000);
-            const latestCheckin = new Map<string, any>();
-            for (const checkin of checkins || []) {
-              if (!latestCheckin.has(checkin.paquete_id)) latestCheckin.set(checkin.paquete_id, checkin);
-            }
-            const activeRows = rows.filter((row) => directIds.includes(row.id)
-              || directIds.includes(String(latestCheckin.get(row.id)?.parent_box_id || "")));
-            groupedShipmentIds = activeRows.map((row) => row.id);
-            parentBoxIds = new Set(activeRows.map((row) => latestCheckin.get(row.id)?.parent_box_id).filter(Boolean).map(String));
-            const billingUpdates: Promise<unknown>[] = [];
-            invoiceItems = activeRows.map((row) => {
-              const isCurrent = row.id === currentShipment.id;
-              const checkin = latestCheckin.get(row.id) || null;
-              const storedTotal = Number(row.billing_total);
-              const calculated = (!Number.isFinite(storedTotal) || storedTotal <= 0)
-                ? calculateWorkflowBilling({ ...row, ...checkin, pricing })
-                : null;
-              if (calculated) {
-                billingUpdates.push(
-                  Promise.resolve(authClient.from("paquetes_registro").update({
-                    billing_subtotal: calculated.subtotal,
-                    billing_tax: calculated.tax,
-                    billing_total: calculated.total,
-                  }).eq("id", row.id)),
-                );
-              }
-              return {
-                id: row.id,
-                tracking: row.tracking,
-                typeLabel: invoiceShipmentTypeLabel(row.tipo_paquete, checkin?.parent_box_id),
-                contents: row.contenido || null,
-                dimensions: formatBoxMeasurements(row.tipo_paquete, checkin),
-                isManualInvoice: /manual\s+invoice/i.test(String(row.nombre_paqueteria || "")),
-                subtotal: calculated?.subtotal ?? (Number(isCurrent && !Number(row.billing_subtotal) ? subtotal : row.billing_subtotal) || 0),
-                tax: calculated?.tax ?? (Number(isCurrent && !Number(row.billing_tax) ? tax : row.billing_tax) || 0),
-                total: calculated?.total ?? (Number(isCurrent && !Number(row.billing_total) ? total : row.billing_total) || 0),
-              };
-            });
-            await Promise.all(billingUpdates);
-          }
-        }
+    let serviceDate = display.anchor.creado_en;
+    if (!/manual[\s_]+invoice/i.test(String(display.anchor.nombre_paqueteria || display.anchor.tipo_paquete || ""))) {
+      const { data: link, error } = await supabase.from("contenedor_paquetes").select("contenedor_id").eq("paquete_id", display.summary.anchor_id).limit(1).maybeSingle();
+      if (error) throw error;
+      if (link?.contenedor_id) {
+        const { data: container, error: containerError } = await supabase.from("contenedores").select("creado_en").eq("id", link.contenedor_id).maybeSingle();
+        if (containerError) throw containerError;
+        serviceDate = container?.creado_en || serviceDate;
       }
     }
-    // Keep the parent BOX (and its tracking) ahead of consolidated children.
-    // Preserve the previous value ordering only within each parent/child group.
-    invoiceItems.sort((left, right) => {
-      const leftIsParent = left.id ? parentBoxIds.has(left.id) : false;
-      const rightIsParent = right.id ? parentBoxIds.has(right.id) : false;
-      return Number(rightIsParent) - Number(leftIsParent)
-        || right.total - left.total
-        || right.subtotal - left.subtotal;
-    });
-    const invoiceSubtotal = invoiceItems.reduce((sum, item) => sum + item.subtotal, 0);
-    const invoiceTax = invoiceItems.reduce((sum, item) => sum + item.tax, 0);
-    const invoiceTotal = invoiceItems.reduce((sum, item) => sum + item.total, 0);
-    const invoiceSentAt = new Date().toISOString();
-    let invoiceNumber = currentShipment?.invoice_number || null;
-    if (!invoiceNumber && currentShipment && typeof clientNumber === "number") {
-      const { data: allocatedInvoiceNumber, error: allocationError } = await authClient.rpc("allocate_invoice_number", {
-        p_account_number: clientNumber,
-        p_invoice_date: invoiceSentAt,
-      });
-      if (allocationError || !allocatedInvoiceNumber) throw allocationError || new Error("Could not allocate invoice number");
-      invoiceNumber = String(allocatedInvoiceNumber);
-    }
-
-    const trackingInvoiceIds = groupedShipmentIds.length
-      ? groupedShipmentIds
-      : currentShipment?.id
-        ? [currentShipment.id]
-        : [];
-    const invoiceOpenToken = trackingInvoiceIds.length ? createInvoiceEmailOpenToken() : null;
-    const invoiceOpenTrackingHash = invoiceOpenToken ? hashInvoiceEmailOpenToken(invoiceOpenToken) : null;
-    let invoiceOpenPixelUrl: string | null = null;
-    if (invoiceOpenToken && invoiceOpenTrackingHash) {
-      const { error: trackingInsertError } = await authClient
-        .from("invoice_email_open_tracking")
-        .insert({ token_hash: invoiceOpenTrackingHash, invoice_ids: trackingInvoiceIds });
-      if (trackingInsertError) {
-        console.warn("Invoice email open tracking could not be initialized:", trackingInsertError.message);
-      } else {
-        invoiceOpenPixelUrl = buildInvoiceEmailOpenPixelUrl(invoiceOpenToken);
-      }
-    }
-
+    const token = createInvoiceEmailOpenToken();
+    const tokenHash = hashInvoiceEmailOpenToken(token);
+    let pixelUrl: string | null = null;
+    const { error: trackingError } = await supabase.from("invoice_email_open_tracking").insert({ token_hash: tokenHash, invoice_ids: group.member_ids });
+    if (trackingError) console.warn("Invoice email open tracking unavailable:", trackingError.message);
+    else pixelUrl = buildInvoiceEmailOpenPixelUrl(token);
     const html = renderCustomerInvoiceDocument({
-      invoiceItems, invoiceNumber, clientName, clientNumber, serviceDate: resolvedServiceDate,
-      extraCharges: currentShipment ? persistedExtraCharges : extraCharges,
-      customerInvoiceNote, isConsolidationBox, consolidatedPackagesCount, invoiceOpenPixelUrl,
+      invoiceItems: display.items, invoiceNumber: group.invoice_number || invoiceNumber,
+      clientName: customer.nombre, clientNumber: customer.numero_cliente, serviceDate,
+      extraCharges: display.items.length === 1 ? String(checkin?.cargos_adicionales || "").split(",").map(value => value.trim()).filter(Boolean) : [],
+      customerInvoiceNote: typeof body.customerInvoiceNote === "string" ? body.customerInvoiceNote : null,
+      isConsolidationBox: Boolean(checkin?.consolidacion),
+      consolidatedPackagesCount: display.items.filter(item => item.typeLabel === "Consolidated package").length,
+      invoiceOpenPixelUrl: pixelUrl,
     });
-
-    const resendResponse = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${RESEND_API_KEY}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        from: "CARIBEX <no-reply@caribexlogisticsgroup.com>",
-        to,
-        subject,
-        html,
-      }),
+    const response = await fetch("https://api.resend.com/emails", {
+      method: "POST", headers: { Authorization: `Bearer ${resendKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ from: "CARIBEX <no-reply@caribexlogisticsgroup.com>", to, subject, html }),
     });
-
-    if (!resendResponse.ok) {
-      const errText = await resendResponse.text();
-      console.error("Resend API error:", errText);
-      if (invoiceOpenTrackingHash) {
-        const { error: cleanupError } = await authClient
-          .from("invoice_email_open_tracking")
-          .delete()
-          .eq("token_hash", invoiceOpenTrackingHash);
-        if (cleanupError) console.warn("Could not clean up rejected invoice email tracking:", cleanupError.message);
-      }
-      return NextResponse.json(
-        { error: "Failed to send email" },
-        { status: 502 },
-      );
+    if (!response.ok) {
+      if (pixelUrl) await supabase.from("invoice_email_open_tracking").delete().eq("token_hash", tokenHash);
+      console.error("Invoice provider rejected email:", response.status);
+      return NextResponse.json({ error: "Failed to send email" }, { status: 502 });
     }
-
-    const sentShipmentIds = trackingInvoiceIds;
-    if (sentShipmentIds.length) {
-      const { error: timestampError } = await authClient
-        .from("paquetes_registro")
-        .update({ invoice_number: invoiceNumber, invoice_sent_at: invoiceSentAt })
-        .in("id", sentShipmentIds)
-        .is("invoice_sent_at", null);
-      if (timestampError) throw timestampError;
-      const { error: groupedStatusError } = await authClient
-        .from("paquetes_registro")
-        .update({ invoice_status: "SENT" })
-        .in("id", sentShipmentIds)
-        .or("invoice_status.is.null,invoice_status.neq.PAID");
-      if (groupedStatusError) throw groupedStatusError;
-    }
-
-    const { data: actorProfile } = await authClient
-      .from("personal")
-      .select("nombre, nombre_personal, rol")
-      .eq("id", authData.user.id)
-      .maybeSingle();
-    await authClient.from("staff_action_logs").insert({
-      actor_id: authData.user.id,
-      actor_name: admin ? "Admin" : actorProfile?.nombre || actorProfile?.nombre_personal || authData.user.email || null,
-      actor_email: authData.user.email || null,
-      actor_role: admin ? "admin" : "staff",
-      action: "send_invoice",
-      entity_type: "invoice_email",
-      tracking,
-      customer_name: clientName || null,
-      customer_account_number: typeof clientNumber === "number" ? clientNumber : null,
-      success: true,
-      details: { recipient: to, subject, total, sender: "CARIBEX <billing@caribexlogisticsgroup.com>" },
+    const { error: timestampError } = await supabase.from("paquetes_registro")
+      .update({ invoice_number: group.invoice_number || invoiceNumber, invoice_sent_at: sentAt }).in("id", group.member_ids).is("invoice_sent_at", null);
+    if (timestampError) throw timestampError;
+    const { error: statusError } = await supabase.from("paquetes_registro").update({ invoice_status: "SENT" }).in("id", group.member_ids).or("invoice_status.is.null,invoice_status.neq.PAID");
+    if (statusError) throw statusError;
+    const { error: auditError } = await supabase.from("staff_action_logs").insert({
+      actor_id: actorId, actor_name: admin ? "Admin" : staff?.nombre || staff?.nombre_personal || auth.user.email || null,
+      actor_email: auth.user.email || null, actor_role: admin ? "admin" : "staff", action: "send_invoice", entity_type: "invoice_email", tracking,
+      customer_name: customer.nombre, customer_account_number: customer.numero_cliente, success: true,
+      details: { recipient: to, subject, total: group.total, group_id: group.group_id, member_ids: group.member_ids, sender: "CARIBEX <no-reply@caribexlogisticsgroup.com>" },
       user_agent: request.headers.get("user-agent") || null,
     });
-
-    return NextResponse.json({ ok: true, groupedItemCount: invoiceItems.length });
-  } catch (e: any) {
-    console.error("Error in /api/send-invoice:", e);
-    return NextResponse.json(
-      { error: "Unexpected error" },
-      { status: 500 },
-    );
+    if (auditError) console.warn("Invoice email sent but activity logging failed:", auditError.message);
+    return NextResponse.json({ ok: true, groupedItemCount: display.items.length, invoiceNumber: group.invoice_number || invoiceNumber, total: group.total });
+  } catch (error: unknown) {
+    if (error instanceof InvoiceDisplayError || error instanceof InvoiceGroupPaymentError) return NextResponse.json({ error: error.message, code: error.code }, { status: error.status });
+    console.error("Error in /api/send-invoice:", error);
+    return NextResponse.json({ error: "Unexpected error" }, { status: 500 });
   }
 }

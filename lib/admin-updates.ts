@@ -10,6 +10,14 @@ export type AdminUpdate = {
 export const RECENT_ADMIN_UPDATES: AdminUpdate[] = [
   {
     date: "2026-12-30",
+    version: "Invoice billing integration — source only",
+    area: "Base snapshots, canonical invoice scope, and grouped payments",
+    platform: "Admin, Staff, Scanner APIs, CRM, Client 360, and customer portal",
+    summary: "Integrated base-only handling into manual billing, add-ons, and Scanner workflows with explicit saved base, extras, rate, and waiver snapshots. Invoice views, sends, and payments resolve the same parent-and-child membership and saved totals; sending no longer recalculates prices. Exact decimal aggregation preserves historical fractional cents without rounding each child first. Added local migrations for atomic billing/consolidation, grouped payment allocation and reversals, and compatibility with the approved one-time 5% late fee after seven days. Historical invoices are not backfilled or silently repriced; ambiguous billing requires explicit Admin review, and ordinary edits to issued payment groups remain locked pending a separate amendment workflow. Local calculation, scope, permissions, TypeScript, and isolated PostgreSQL billing/payment checks passed. Older IDs-only Scanner consolidation requests remain accepted by the server; native APK source/device compatibility and publication are not certified. This records committed source only: these migrations were not applied to production, and no production invoice, payment, email, Android release, or deployment was changed.",
+    reference: "this commit: Integrate base handling snapshots and canonical grouped invoice billing",
+  },
+  {
+    date: "2026-12-30",
     version: "Invoice handling — source only",
     area: "Base-only handling arithmetic and consolidated preview totals",
     platform: "Shared invoice calculation, Admin/Staff previews, and customer documents",
