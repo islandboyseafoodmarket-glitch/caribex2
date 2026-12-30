@@ -10,6 +10,14 @@ export type AdminUpdate = {
 export const RECENT_ADMIN_UPDATES: AdminUpdate[] = [
   {
     date: "2026-12-30",
+    version: "Invoice handling — source only",
+    area: "Base-only handling arithmetic and consolidated preview totals",
+    platform: "Shared invoice calculation, Admin/Staff previews, and customer documents",
+    summary: "Added explicit base-only handling calculation with decimal half-up cent rounding and preserved zero rates and waivers. Workflow calculations can use an explicit handling decision while legacy callers retain marker behavior. Preview headers and footers now share saved parent-plus-child totals; item breakdowns no longer divide the base by 1.15 or duplicate handling. Historical amounts remain unchanged. Twenty-eight local calculation/rendering checks passed twice, and 880 simulated cases matched an independent decimal reference. Catalog/add-on/manual writer integration, persisted handling snapshots, and grouped payment reconciliation remain pending. This records committed source only, not a production deployment or a complete system-wide billing correction; no database migration, historical repricing, payment change, or email send was performed.",
+    reference: "this commit: Correct base handling arithmetic and consolidated invoice rendering",
+  },
+  {
+    date: "2026-12-30",
     version: "Shipments v1.0.1",
     area: "Admin shipment workflow refresh and issue handling",
     platform: "Admin web",

@@ -1,5 +1,6 @@
 import { parseInvoiceChargeLine } from "./invoice-pricing";
 import { formatCustomerName } from "./customer-format";
+import { sumSavedInvoiceAmounts } from "./invoice-saved-totals";
 
 const escapeHtml = (value: string) => value.replace(/[&<>'"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[character] || character));
 
@@ -75,9 +76,7 @@ function getDisplayExtraCharges(labels: string[]): DisplayExtraCharge[] {
 export function renderCustomerInvoiceDocument({ invoiceItems, invoiceNumber, clientName, clientNumber,
   serviceDate, extraCharges, customerInvoiceNote, isConsolidationBox, consolidatedPackagesCount,
   invoiceOpenPixelUrl, paid = false }: CustomerInvoiceDocumentInput): string {
-    const invoiceSubtotal = invoiceItems.reduce((sum, item) => sum + item.subtotal, 0);
-    const invoiceTax = invoiceItems.reduce((sum, item) => sum + item.tax, 0);
-    const invoiceTotal = invoiceItems.reduce((sum, item) => sum + item.total, 0);
+    const { subtotal: invoiceSubtotal, tax: invoiceTax, total: invoiceTotal } = sumSavedInvoiceAmounts(invoiceItems);
     const safeClientName = escapeHtml(formatCustomerName(clientName, "-"));
     const normalizedCustomerNote = String(customerInvoiceNote || "").trim().replace(/\s+/g, " ").toLowerCase();
     const noteAlreadyShownUnderTracking = invoiceItems.some((item) => item.isManualInvoice) && Boolean(normalizedCustomerNote) && invoiceItems.some((item) =>
@@ -104,43 +103,14 @@ export function renderCustomerInvoiceDocument({ invoiceItems, invoiceNumber, cli
     // consolidated child, the consolidation fee is its item price, not another line.
     const isConsolidatedPackage = invoiceItems.length === 1 && invoiceItems[0].typeLabel.toLowerCase() === "consolidated package";
     const displayExtraCharges = invoiceItems.length === 1
-      ? getDisplayExtraCharges(extrasList).filter((charge) => !isConsolidatedPackage || (charge.description.toLowerCase() !== "consolidation fee" && !charge.isHandling))
+      ? getDisplayExtraCharges(extrasList).filter((charge) => !charge.isHandling && (!isConsolidatedPackage || charge.description.toLowerCase() !== "consolidation fee"))
       : [];
 
-    const hasHandling = !isConsolidatedPackage && extrasList.some((label) => {
-      const parsed = parseInvoiceChargeLine(label);
-      return parsed.description === "Handling fees" && parsed.amount === 0;
-    });
-
-    const sumFixedExtras = displayExtraCharges.reduce(
-      (acc, charge) => acc + (charge.isHandling ? 0 : charge.amount),
-      0,
-    );
-
-    let baseAmount = invoiceSubtotal;
-    let handlingAmount = 0;
-
-    if (invoiceItems.length === 1 && invoiceSubtotal > 0) {
-      if (hasHandling) {
-        const rawBase = (invoiceSubtotal - sumFixedExtras) / 1.15;
-        if (Number.isFinite(rawBase) && rawBase >= 0) {
-          baseAmount = rawBase;
-          handlingAmount = baseAmount * 0.15;
-        }
-      } else {
-        const rawBase = invoiceSubtotal - sumFixedExtras;
-        if (Number.isFinite(rawBase) && rawBase >= 0) {
-          baseAmount = rawBase;
-        }
-      }
-    }
-
-    const getExtraAmount = (charge: DisplayExtraCharge): number => {
-      if (charge.isHandling) {
-        return handlingAmount > 0 ? handlingAmount : 0;
-      }
-      return charge.amount;
-    };
+    // Saved subtotal excludes the separate handling fee. Show it once in the
+    // footer, not as an inferred item derived by dividing the base by 1.15.
+    const sumFixedExtras = displayExtraCharges.reduce((sum, charge) => sum + charge.amount, 0);
+    const baseAmount = invoiceSubtotal - sumFixedExtras;
+    const getExtraAmount = (charge: DisplayExtraCharge): number => charge.amount;
 
     return `<!DOCTYPE html>
 <html>
@@ -252,7 +222,7 @@ export function renderCustomerInvoiceDocument({ invoiceItems, invoiceNumber, cli
                           <td align="right" style="padding:2px 0;">$${invoiceSubtotal.toFixed(2)}</td>
                         </tr>
                         <tr>
-                          <td style="padding:2px 0 6px 0; border-bottom:1px solid #e5e7eb;">${invoiceTax > 0 ? "Handling fee (15%)" : "Handling fee (not applied)"}</td>
+                          <td style="padding:2px 0 6px 0; border-bottom:1px solid #e5e7eb;">${invoiceTax !== 0 ? "Handling fee" : "Handling fee (not applied)"}</td>
                           <td align="right" style="padding:2px 0 6px 0; border-bottom:1px solid #e5e7eb;">$${invoiceTax.toFixed(2)}</td>
                         </tr>
                         <tr>

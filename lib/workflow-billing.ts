@@ -4,8 +4,8 @@ import {
   MINIMUM_PACKAGE_CHARGE,
   CONSOLIDATION_UNIT_PRICE,
   parseInvoiceChargeLine,
-  roundMoney,
 } from "./invoice-pricing";
+import { calculateBaseHandling } from "./invoice-handling";
 
 export type WorkflowBillingPricing = {
   handlingFeeRate?: number;
@@ -25,6 +25,8 @@ export type WorkflowBillingInput = {
   tipo_cuenta?: unknown;
   prepaid_rate_per_cubic_foot?: unknown;
   pricing?: WorkflowBillingPricing;
+  /** Explicit persisted choice for new invoices; legacy callers retain marker behavior. */
+  handlingEnabled?: boolean;
 };
 
 export type WorkflowBillingResult = {
@@ -138,12 +140,13 @@ export function calculateWorkflowBilling(input: WorkflowBillingInput): WorkflowB
   }
 
   const { extrasAmount, handlingSelected } = extrasAndHandling(input.cargos_adicionales, isConsolidatedPackage);
-  const subtotal = roundMoney(base + extrasAmount);
-  const handlingRate = positiveNumber(pricing.handlingFeeRate, HANDLING_FEE_RATE);
-  const handlingCharge = handlingSelected ? roundMoney(base * handlingRate) : 0;
-  const tax = handlingCharge;
-  const total = roundMoney(subtotal + tax);
-  return { subtotal, tax, total, base, handlingCharge: roundMoney(handlingCharge), volumeFt3 };
+  const amounts = calculateBaseHandling({
+    base,
+    extras: extrasAmount,
+    handlingEnabled: input.handlingEnabled ?? handlingSelected,
+    handlingRate: pricing.handlingFeeRate ?? HANDLING_FEE_RATE,
+  });
+  return { subtotal: amounts.subtotal, tax: amounts.tax, total: amounts.total, base, handlingCharge: amounts.handlingCharge, volumeFt3 };
 }
 
 export function isBox(input: WorkflowBillingInput) {

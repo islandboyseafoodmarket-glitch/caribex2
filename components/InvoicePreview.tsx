@@ -3,6 +3,7 @@
 import React from "react";
 import { parseInvoiceChargeLine } from "../lib/invoice-pricing";
 import { formatCustomerName } from "../lib/customer-name";
+import { sumSavedInvoiceAmounts } from "../lib/invoice-saved-totals";
 
 export type InvoicePreviewProps = {
   clientName?: string | null;
@@ -141,7 +142,7 @@ const InvoicePreview: React.FC<InvoicePreviewProps> = ({
   const extrasList = extraCharges || [];
   const isConsolidatedPackage = typeLabel.trim().replace(/\s+/g, " ").toLowerCase() === "consolidated package";
   const displayExtraCharges = getDisplayExtraCharges(extrasList, isConsolidatedPackage)
-    .filter((charge) => !isConsolidatedPackage || !charge.isHandling);
+    .filter((charge) => !charge.isHandling);
   const isBoxItem = /\b(box|caja)\b/i.test(typeLabel.trim());
   const isManualInvoice = /manual\s+invoice/i.test(carrier || "");
   const itemLabel = isManualInvoice
@@ -159,56 +160,18 @@ const InvoicePreview: React.FC<InvoicePreviewProps> = ({
     lateFeeApplied && "Late fee: 5% applied",
   ].filter(Boolean) as string[];
 
-  const hasHandling = !isConsolidatedPackage && extrasList.some((label) => {
-    const parsed = parseInvoiceChargeLine(label);
-    return parsed.description.trim().toLowerCase() === "handling fees" && parsed.amount === 0;
-  });
-
-  const displayedFixedExtras = displayExtraCharges.reduce(
-    (acc, charge) => acc + (charge.isHandling ? 0 : charge.amount),
-    0,
-  );
-  const sumFixedExtras = displayedFixedExtras;
-
-  let baseAmount = subtotal;
-  let handlingAmount = 0;
-
-  if (subtotal > 0) {
-    if (hasHandling) {
-      // Fórmula: subtotal = base + extrasFijos + 0.15 * base = 1.15 * base + extrasFijos
-      // => base = (subtotal - extrasFijos) / 1.15
-      const rawBase = (subtotal - sumFixedExtras) / 1.15;
-      if (Number.isFinite(rawBase) && rawBase >= 0) {
-        baseAmount = rawBase;
-        handlingAmount = baseAmount * 0.15;
-      }
-    } else {
-      // Sin manejo de carga: subtotal = base + extrasFijos
-      const rawBase = subtotal - sumFixedExtras;
-      if (Number.isFinite(rawBase) && rawBase >= 0) {
-        baseAmount = rawBase;
-      }
-    }
-  }
-
-  // Helper para obtener el monto de cada cargo extra individual
-  const getExtraAmount = (charge: DisplayExtraCharge): number => {
-    if (charge.isHandling) {
-      return handlingAmount > 0 ? handlingAmount : 0;
-    }
-    return charge.amount;
-  };
+  // billing_subtotal is base plus fixed extras; handling is separately saved
+  // in billing_tax. Never divide by 1.15 or invent another handling line.
+  const sumFixedExtras = displayExtraCharges.reduce((sum, charge) => sum + charge.amount, 0);
+  const baseAmount = subtotal - sumFixedExtras;
+  const getExtraAmount = (charge: DisplayExtraCharge): number => charge.amount;
   const itemChargeAmount = baseAmount;
   const actualConsolidatedPackages = (consolidatedPackages || []).filter((child) => {
     const childType = child.typeLabel?.trim().replace(/\s+/g, " ").toLowerCase();
     return !childType || childType === "package" || childType === "consolidated package";
   });
-  const consolidatedSubtotal = actualConsolidatedPackages.reduce((sum, child) => sum + (Number.isFinite(Number(child.subtotal)) ? Number(child.subtotal) : 0), 0);
-  const consolidatedTax = actualConsolidatedPackages.reduce((sum, child) => sum + (Number.isFinite(Number(child.tax)) ? Number(child.tax) : 0), 0);
-  const consolidatedTotal = actualConsolidatedPackages.reduce((sum, child) => sum + (Number.isFinite(Number(child.total)) ? Number(child.total) : 0), 0);
-  const displayedSubtotal = subtotal + consolidatedSubtotal;
-  const displayedTax = tax + consolidatedTax;
-  const displayedTotal = total + consolidatedTotal;
+  const { subtotal: displayedSubtotal, tax: displayedTax, total: displayedTotal } =
+    sumSavedInvoiceAmounts([{ subtotal, tax, total }, ...actualConsolidatedPackages]);
 
   return (
     <div
@@ -293,13 +256,13 @@ const InvoicePreview: React.FC<InvoicePreviewProps> = ({
           <div>Invoice number</div>
           <div>{invoiceNumber || "-"}</div>
           <div>Subtotal</div>
-          <div>${subtotal.toFixed(2)}</div>
+          <div>${displayedSubtotal.toFixed(2)}</div>
         </div>
 
         <div>
           <div style={{ fontWeight: 600, marginBottom: 6 }}>Payment</div>
           <div>Due on delivery</div>
-          <div>${total.toFixed(2)}</div>
+          <div>${displayedTotal.toFixed(2)}</div>
         </div>
       </section>
 
@@ -438,7 +401,7 @@ const InvoicePreview: React.FC<InvoicePreviewProps> = ({
               borderBottom: "1px solid #e5e7eb",
             }}
           >
-            <span>{tax > 0 ? "Handling fee (15%)" : "Handling fee (not applied)"}</span>
+            <span>{displayedTax !== 0 ? "Handling fee" : "Handling fee (not applied)"}</span>
             <span>${displayedTax.toFixed(2)}</span>
           </div>
           <div
