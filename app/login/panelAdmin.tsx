@@ -1379,6 +1379,23 @@ const App = () => {
     cargarPedidos();
   };
 
+  const handleSetIssueStatus = async (pedido: Pedido, status: "OPEN" | "RESOLVED") => {
+    const label = status === "RESOLVED" ? "resolve" : "reopen";
+    if (!window.confirm(`Mark shipment ${pedido.tracking || pedido.id} as ${label}?`)) return;
+
+    const { error } = await supabase
+      .from("paquetes_registro")
+      .update({ issue_status: status })
+      .eq("id", pedido.id);
+
+    if (error) {
+      alert(error.message || `Could not ${label} the issue`);
+      return;
+    }
+
+    setPedidos((current) => current.map((item) => item.id === pedido.id ? { ...item, issue_status: status } : item));
+  };
+
   const handleUpdatePedido = async () => {
     if (!pedidoEditId) return;
     const pedidoOriginal = pedidos.find((p) => p.id === pedidoEditId) || null;
@@ -1684,7 +1701,7 @@ const App = () => {
         ? await Promise.all([
             supabase.from("contenedor_paquetes").select("paquete_id, contenedor_id").in("paquete_id", packageIds),
             supabase.from("contenedores").select("id, codigo"),
-            supabase.from("paquetes_checkin").select("paquete_id, parent_box_id, consolidacion, problema, problema_notas, creado_en, largo, ancho, alto").in("paquete_id", packageIds).order("creado_en", { ascending: false }),
+            supabase.from("paquetes_checkin").select("paquete_id, parent_box_id, consolidacion, problema, problema_notas, creado_en, largo, ancho, alto, peso").in("paquete_id", packageIds).order("creado_en", { ascending: false }),
           ])
         : [{ data: [] }, { data: [] }, { data: [] }];
       const containerById = new Map((containers || []).map((container: any) => [String(container.id), String(container.codigo || container.id)]));
@@ -1695,7 +1712,7 @@ const App = () => {
         labelsByPackage.set(String(link.paquete_id), labels);
       });
       const insideBoxIds = new Set((checkins || []).filter((row: any) => row.parent_box_id).map((row: any) => String(row.paquete_id)));
-      const checkinByPackage = new Map<string, { problema?: boolean | null; problema_notas?: string | null; creado_en?: string | null; largo?: number | null; ancho?: number | null; alto?: number | null }>();
+      const checkinByPackage = new Map<string, { problema?: boolean | null; problema_notas?: string | null; creado_en?: string | null; largo?: number | null; ancho?: number | null; alto?: number | null; peso?: number | null }>();
       (checkins || []).forEach((row: any) => {
         const packageId = String(row.paquete_id);
         if (!checkinByPackage.has(packageId)) checkinByPackage.set(packageId, row);
@@ -1720,7 +1737,7 @@ const App = () => {
         problema_notas: checkinByPackage.get(String(row.id))?.problema_notas || null,
         issue_status: row.issue_status || null,
         cubic_feet: row.cubic_feet ?? null,
-        peso: row.peso ?? null,
+        peso: checkinByPackage.get(String(row.id))?.peso ?? row.peso ?? null,
         prepaid_review_required: Boolean(row.prepaid_review_required),
         prepaid_review_status: row.prepaid_review_status || null,
         numero_cliente_id: row.numero_cliente_id || row.numero_cliente?.id || null,
@@ -1946,6 +1963,36 @@ const App = () => {
       )
       .subscribe();
 
+    const checkinSubscription = supabase
+      .channel("realtime-pedido-checkins")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "paquetes_checkin" },
+        () => {
+          void cargarPedidos();
+          void cargarFacturas();
+        },
+      )
+      .subscribe();
+
+    const containerLinkSubscription = supabase
+      .channel("realtime-pedido-container-links")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "contenedor_paquetes" },
+        () => { void cargarPedidos(); },
+      )
+      .subscribe();
+
+    const containerSubscription = supabase
+      .channel("realtime-pedido-containers")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "contenedores" },
+        () => { void cargarPedidos(); },
+      )
+      .subscribe();
+
     const clienteSubscription = supabase
       .channel("realtime-numero-cliente")
       .on(
@@ -1965,6 +2012,9 @@ const App = () => {
 
     return () => {
       supabase.removeChannel(pedidoSubscription);
+      supabase.removeChannel(checkinSubscription);
+      supabase.removeChannel(containerLinkSubscription);
+      supabase.removeChannel(containerSubscription);
       supabase.removeChannel(clienteSubscription);
       supabase.removeChannel(signupSubscription);
       supabase.removeChannel(leadSubscription);
@@ -1997,7 +2047,7 @@ const App = () => {
 
   useEffect(() => {
     const interval = setInterval(() => {
-      if (activeTab === "pedidos") {
+      if (activeTab === "pedidos" || activeTab === "track" || activeTab === "incidencias") {
         cargarPedidos();
       } else if (activeTab === "facturas") {
         cargarFacturas();
@@ -4001,6 +4051,14 @@ const App = () => {
                         style={{ borderRadius: "999px", border: "1px solid #cbd5f5", backgroundColor: "#eff6ff", cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "0.3rem", color: "#1d4ed8", padding: "0.35rem 0.65rem", fontSize: "0.75rem", fontWeight: 700, whiteSpace: "nowrap" }}
                       >
                         <Pencil size={14} /> Edit / assign owner
+                      </button>
+                      <button
+                        type="button"
+                        title={p.issue_status === "RESOLVED" ? "Reopen issue" : "Resolve issue"}
+                        onClick={() => void handleSetIssueStatus(p, p.issue_status === "RESOLVED" ? "OPEN" : "RESOLVED")}
+                        style={{ borderRadius: "999px", border: "1px solid #bbf7d0", backgroundColor: "#f0fdf4", cursor: "pointer", color: "#166534", padding: "0.35rem 0.65rem", fontSize: "0.75rem", fontWeight: 700, whiteSpace: "nowrap" }}
+                      >
+                        {p.issue_status === "RESOLVED" ? "Reopen" : "Resolve"}
                       </button>
                       <button
                         type="button"

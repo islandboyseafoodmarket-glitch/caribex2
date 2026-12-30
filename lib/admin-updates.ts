@@ -9,6 +9,14 @@ export type AdminUpdate = {
 
 export const RECENT_ADMIN_UPDATES: AdminUpdate[] = [
   {
+    date: "2026-12-30",
+    version: "Shipments v1.0.1",
+    area: "Admin shipment workflow refresh and issue handling",
+    platform: "Admin web",
+    summary: "Admin shipment, Track Package, and Issues views now refresh when check-in or container records change, while saved package weight remains optional and is loaded when present. Admins can explicitly resolve or reopen shipment issues without changing shipment, invoice, customer, container, or mobile data. TypeScript and diff checks passed; lint setup remains unchanged and deployment is not claimed.",
+    reference: "this commit: Refresh Admin shipment workflows and issue handling",
+  },
+  {
     date: "2026-12-25",
     version: "Scanner Security v1.0.1",
     area: "Server-side scanner inactivity expiry",
