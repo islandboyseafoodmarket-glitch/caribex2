@@ -10,6 +10,14 @@ export type AdminUpdate = {
 export const RECENT_ADMIN_UPDATES: AdminUpdate[] = [
   {
     date: "2026-12-30",
+    version: "Invoice rollout compatibility — source only",
+    area: "Receiving production-schema compatibility",
+    platform: "Scanner Receiving API",
+    summary: "Production preflight confirmed that shipment rows do not have the optional late_fee_applied column. Removed that unused field from the Receiving update lookup so the approved billing integration does not fail with a missing-column error. Existing sent-date, saved billing, permissions, and atomic measurement guards remain intact. No additional migration or historical repricing is introduced. The user authorized the three invoice migrations and production deployment; this entry records the compatibility source correction, not a deployment success claim. Release verification is reported separately.",
+    reference: "this commit: Keep Receiving lookup compatible with production invoice schema",
+  },
+  {
+    date: "2026-12-30",
     version: "Invoice billing integration — source only",
     area: "Base snapshots, canonical invoice scope, and grouped payments",
     platform: "Admin, Staff, Scanner APIs, CRM, Client 360, and customer portal",

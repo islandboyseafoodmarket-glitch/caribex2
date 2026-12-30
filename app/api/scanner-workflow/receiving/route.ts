@@ -437,7 +437,7 @@ export async function PATCH(request: Request) {
     if (!update.tracking) return NextResponse.json({ error: "Tracking number is required" }, { status: 400 });
     const { data: existingPackage, error: existingPackageError } = await supabase
       .from("paquetes_registro")
-      .select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, notas_imagenes, issue_status, numero_cliente_id, billing_subtotal, billing_tax, billing_total, billing_base_snapshot, billing_extras_snapshot, handling_enabled, handling_rate_snapshot, billing_calculation_version, invoice_status, invoice_sent_at, late_fee_applied")
+      .select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, notas_imagenes, issue_status, numero_cliente_id, billing_subtotal, billing_tax, billing_total, billing_base_snapshot, billing_extras_snapshot, handling_enabled, handling_rate_snapshot, billing_calculation_version, invoice_status, invoice_sent_at")
       .eq("id", id)
       .maybeSingle();
     if (existingPackageError) throw existingPackageError;
