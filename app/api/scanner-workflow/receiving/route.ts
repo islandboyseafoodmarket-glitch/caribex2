@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { CHECK_IN_STAGE_QUERY, RECEIVING_STAGE_QUERY } from "@/lib/shipping-rules";
@@ -54,7 +55,7 @@ async function requireStaff(request: Request, supabase: SupabaseClient) {
 
 function errorResponse(error: unknown) {
   const message = error instanceof Error ? error.message : "Unexpected error";
-  const databaseError = error as { code?: string };
+  const databaseError = error && typeof error === "object" ? error as { code?: string } : {};
   if (databaseError.code === "23505" || /paquetes_registro_tracking_unique_idx/i.test(message)) {
     return NextResponse.json({
       error: "This tracking number is already registered and cannot be received a second time.",
@@ -68,6 +69,47 @@ function errorResponse(error: unknown) {
     return NextResponse.json({ error: message, code: message.match(/INVOICE_[A-Z_]+/)?.[0] || "INVOICE_BILLING_LOCKED" }, { status: 409 });
   }
   return NextResponse.json({ error: message }, { status: scannerPermissionErrorStatus(message) });
+}
+
+function safeDiagnosticText(value: string) {
+  return value
+    .replace(/Bearer\s+\S+/gi, "Bearer [REDACTED]")
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[REDACTED_EMAIL]")
+    .replace(/\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b/gi, "[REDACTED_UUID]")
+    .replace(/\b[A-Z0-9]{5,}-[A-Z0-9-]{2,}\b/gi, "[REDACTED_TRACKING]")
+    .slice(0, 6000);
+}
+
+function receivingRequestId(request: Request) {
+  const platformRequestId = request.headers.get("x-vercel-id")?.trim() || "";
+  return /^[A-Za-z0-9._:-]{1,128}$/.test(platformRequestId) ? platformRequestId : randomUUID();
+}
+
+function receivingErrorResponse(error: unknown, requestId: string, method: string, stage: string, shipmentRef: string | null) {
+  const response = errorResponse(error);
+  if (response.status >= 500) {
+    const errorRecord = error && typeof error === "object" ? error as Record<string, unknown> : {};
+    const rawMessage = error instanceof Error
+      ? error.message
+      : typeof errorRecord.message === "string"
+        ? errorRecord.message
+        : typeof error === "string" ? error : "Non-Error exception";
+    const rawStack = error instanceof Error ? error.stack : null;
+    console.error("[scanner-receiving] request_failed", {
+      event: "request_failed",
+      request_id: requestId,
+      method,
+      stage,
+      shipment_ref: shipmentRef,
+      error_name: safeDiagnosticText(typeof errorRecord.name === "string" ? errorRecord.name : error instanceof Error ? error.name : typeof error),
+      error_message: safeDiagnosticText(rawMessage || "Unknown error"),
+      error_code: typeof errorRecord.code === "string" ? safeDiagnosticText(errorRecord.code) : null,
+      error_hint: typeof errorRecord.hint === "string" ? safeDiagnosticText(errorRecord.hint) : null,
+      error_details_present: typeof errorRecord.details === "string" && errorRecord.details.length > 0,
+      error_stack: typeof rawStack === "string" ? safeDiagnosticText(rawStack) : null,
+    });
+  }
+  return response;
 }
 
 function normalizeUspsTracking(tracking: string) {
@@ -412,12 +454,18 @@ export async function POST(request: Request) {
 }
 
 export async function PATCH(request: Request) {
+  const requestId = receivingRequestId(request);
+  let stage = "initialize_admin_client";
+  let shipmentRef: string | null = null;
   try {
     const supabase = adminClient();
+    stage = "parse_json_body";
     const body = await request.json();
+    stage = "authenticate_and_authorize";
     const actor = await requireScannerPermission(request, supabase, body?.stage === "check_in" ? "workflow_check_in" : "workflow_receiving");
     const id = String(body?.id || "").trim();
     if (!id) return NextResponse.json({ error: "Package id is required" }, { status: 400 });
+    shipmentRef = createHash("sha256").update(id).digest("hex").slice(0, 12);
     const customerId = String(body?.customer_id || "").trim() || null;
     const carrier = String(body?.carrier || "").trim();
     const problemCategoryKey = String(body?.problem_category || "").trim();
@@ -435,6 +483,7 @@ export async function PATCH(request: Request) {
       ...(body?.problem === true ? { issue_status: "OPEN" } : {}),
     };
     if (!update.tracking) return NextResponse.json({ error: "Tracking number is required" }, { status: 400 });
+    stage = "read_shipment";
     const { data: existingPackage, error: existingPackageError } = await supabase
       .from("paquetes_registro")
       .select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, notas_imagenes, issue_status, numero_cliente_id, billing_subtotal, billing_tax, billing_total, billing_base_snapshot, billing_extras_snapshot, handling_enabled, handling_rate_snapshot, billing_calculation_version, invoice_status, invoice_sent_at")
@@ -445,10 +494,12 @@ export async function PATCH(request: Request) {
     if (actor.role !== "admin" && String(existingPackage.numero_cliente_id || "") !== String(customerId || "")) {
       return NextResponse.json({ error: "Staff cannot reassign a shipment to a different customer." }, { status: 403 });
     }
+    stage = "validate_manual_label_owner";
     const ownerMismatch = await getManualLabelCustomerMismatch(supabase, updateTracking, customerId);
     if (ownerMismatch) {
       return NextResponse.json({ error: ownerMismatch, code: "MANUAL_LABEL_CUSTOMER_MISMATCH" }, { status: 409 });
     }
+    stage = "check_duplicate_tracking";
     const existingMatches = await findTrackingMatches(supabase, update.tracking, carrier, id);
     if (existingMatches.length) {
       return NextResponse.json({
@@ -460,13 +511,19 @@ export async function PATCH(request: Request) {
     }
     const changedFields: string[] = (Object.keys(update) as Array<keyof typeof update>).filter((field) => String(existingPackage[field] ?? "") !== String(update[field] ?? ""));
     const hasCheckinFields = [body?.alto, body?.ancho, body?.largo, body?.peso, body?.cargos_adicionales, body?.problem_category].some((value) => value !== undefined);
-    const { data: existingCheckin } = hasCheckinFields
+    stage = "read_existing_checkin";
+    const checkinRead = hasCheckinFields
       ? await supabase.from("paquetes_checkin").select("id, alto, ancho, largo, peso, cargos_adicionales, problema, problema_notas, problema_categoria, parent_box_id").eq("paquete_id", id).order("creado_en", { ascending: false }).limit(1).maybeSingle()
-      : { data: null };
+      : { data: null, error: null };
+    if (checkinRead.error) throw checkinRead.error;
+    const existingCheckin = checkinRead.data;
     if (actor.role !== "admin" && body?.cargos_adicionales !== undefined) {
       const priorCharges = String(existingCheckin?.cargos_adicionales || "").trim();
       const nextCharges = String(body?.cargos_adicionales || "").trim();
-      if (nextCharges !== priorCharges) await requireScannerPermission(request, supabase, "shipment_add_operational_fee");
+      if (nextCharges !== priorCharges) {
+        stage = "authorize_operational_fee";
+        await requireScannerPermission(request, supabase, "shipment_add_operational_fee");
+      }
     }
     const measurementValue = (key: "alto" | "ancho" | "largo" | "peso") => {
       if (body?.[key] === undefined) return existingCheckin?.[key] ?? null;
@@ -512,6 +569,7 @@ export async function PATCH(request: Request) {
     }
     let measurementApplied = false;
     if (shouldApplyMeasurementRpc && checkinPayload) {
+      stage = "apply_invoice_measurement_rpc";
       const { error: measurementError } = await supabase.rpc("apply_workflow_invoice_measurements", {
         p_actor_id: actor.user.id,
         p_invoice_id: id,
@@ -528,19 +586,22 @@ export async function PATCH(request: Request) {
         if (String(existingCheckin?.[field] ?? "") !== String(checkinUpdate[field] ?? "")) changedFields.push(`checkin.${field}`);
       });
     }
+    stage = "update_shipment";
     const { data, error } = await supabase.from("paquetes_registro").update({ ...update }).eq("id", id).select("id, tracking, nombre_paqueteria, tipo_paquete, contenido, notas, registro, estado, hora_fecha, numero_cliente_id, billing_subtotal, billing_tax, billing_total, billing_base_snapshot, billing_extras_snapshot, handling_enabled, handling_rate_snapshot, billing_calculation_version, billing_calculated_at, billing_lines").single();
     if (error) throw error;
     if (hasCheckinFields && !measurementApplied && checkinPayload) {
+      stage = "write_checkin_measurements";
       const checkinResult = existingCheckin?.id
         ? await supabase.from("paquetes_checkin").update(checkinPayload).eq("id", existingCheckin.id)
         : await supabase.from("paquetes_checkin").insert(checkinPayload);
       if (checkinResult.error) throw checkinResult.error;
     }
     if (changedFields.length) {
+      stage = "write_receiving_audit_log";
       await supabase.from("staff_action_logs").insert({ actor_id: actor.user.id, actor_name: actor.name, actor_email: actor.user.email || null, actor_role: actor.role, action: "receiving_package_updated", entity_type: "paquetes_registro", entity_id: id, tracking: data.tracking, success: true, details: { changed_fields: changedFields, customer_id: customerId, source: "scanner_workflow_app" } });
     }
     return NextResponse.json({ package: data, changed: changedFields.length > 0, changed_fields: changedFields });
-  } catch (error) { return errorResponse(error); }
+  } catch (error) { return receivingErrorResponse(error, requestId, "PATCH", stage, shipmentRef); }
 }
 
 export async function DELETE(request: Request) {

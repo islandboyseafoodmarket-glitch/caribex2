@@ -17,6 +17,14 @@ export const RECENT_ADMIN_UPDATES: AdminUpdate[] = [
     reference: "this commit: Keep Receiving lookup compatible with production invoice schema",
   },
   {
+    date: "2026-12-31",
+    version: "Receiving diagnostics — source only; preview pending",
+    area: "Receiving PATCH error diagnostics",
+    platform: "Scanner Receiving API",
+    summary: "Added request-correlated, stage-specific logging for Receiving PATCH server failures, including sanitized exception fields and a shortened hash of the shipment reference; Check-In read errors now reach the diagnostic handler. Focused configured tests (7/7), route TypeScript transpilation, and diff checks passed. A Vercel preview is pending; this is committed source only and is not a production release. No authenticated Receiving write or production data change was performed.",
+    reference: "this commit: Add stage-specific Receiving error diagnostics",
+  },
+  {
     date: "2026-12-30",
     version: "Invoice billing integration — source only",
     area: "Base snapshots, canonical invoice scope, and grouped payments",
