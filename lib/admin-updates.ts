@@ -10,6 +10,14 @@ export type AdminUpdate = {
 export const RECENT_ADMIN_UPDATES: AdminUpdate[] = [
   {
     date: "2026-12-31",
+    version: "Migration ledger reconciliation — source correction",
+    area: "Local Supabase migrations and production ledger",
+    platform: "Database migration history / Admin Updates",
+    summary: "Read-only reconciliation confirmed production records the three invoice migrations under versions 20261230201116, 20261230201128, and 20261230201137, while the local filenames use different prefixes. Version differences were not treated as unapplied migrations by themselves. The audit also found remaining local/production inventory drift and a duplicate local version prefix. No migration was applied, no production ledger entry was repaired, and no production schema or data was changed.",
+    reference: "this commit: Reconcile migration ledger status in Admin Updates",
+  },
+  {
+    date: "2026-12-31",
     version: "Warehouse scanner-session recovery — source only",
     area: "Missing scanner token during protected Warehouse actions",
     platform: "Admin/Warehouse Check-In, consolidation, and bulk workflow",
@@ -34,10 +42,10 @@ export const RECENT_ADMIN_UPDATES: AdminUpdate[] = [
   },
   {
     date: "2026-12-30",
-    version: "Invoice billing integration — source only",
+    version: "Invoice billing integration — source commit; migration status reconciled",
     area: "Base snapshots, canonical invoice scope, and grouped payments",
     platform: "Admin, Staff, Scanner APIs, CRM, Client 360, and customer portal",
-    summary: "Integrated base-only handling into manual billing, add-ons, and Scanner workflows with explicit saved base, extras, rate, and waiver snapshots. Invoice views, sends, and payments resolve the same parent-and-child membership and saved totals; sending no longer recalculates prices. Exact decimal aggregation preserves historical fractional cents without rounding each child first. Added local migrations for atomic billing/consolidation, grouped payment allocation and reversals, and compatibility with the approved one-time 5% late fee after seven days. Historical invoices are not backfilled or silently repriced; ambiguous billing requires explicit Admin review, and ordinary edits to issued payment groups remain locked pending a separate amendment workflow. Local calculation, scope, permissions, TypeScript, and isolated PostgreSQL billing/payment checks passed. Older IDs-only Scanner consolidation requests remain accepted by the server; native APK source/device compatibility and publication are not certified. This records committed source only: these migrations were not applied to production, and no production invoice, payment, email, Android release, or deployment was changed.",
+    summary: "Integrated base-only handling into manual billing, add-ons, and Scanner workflows with explicit saved base, extras, rate, and waiver snapshots. Invoice views, sends, and payments resolve the same parent-and-child membership and saved totals; sending no longer recalculates prices. Exact decimal aggregation preserves historical fractional cents without rounding each child first. Added local migrations for atomic billing/consolidation, grouped payment allocation and reversals, and compatibility with the approved one-time 5% late fee after seven days. Historical invoices are not backfilled or silently repriced; ambiguous billing requires explicit Admin review, and ordinary edits to issued payment groups remain locked pending a separate amendment workflow. Local calculation, scope, permissions, TypeScript, and isolated PostgreSQL billing/payment checks passed. Older IDs-only Scanner consolidation requests remain accepted by the server; native APK source/device compatibility and publication are not certified. The production migration ledger records the three matching invoice migrations as applied under production versions 20261230201116, 20261230201128, and 20261230201137, which differ from the local filename prefixes. That ledger check does not certify application deployment or invoice/payment behavior.",
     reference: "this commit: Integrate base handling snapshots and canonical grouped invoice billing",
   },
   {
