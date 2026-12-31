@@ -9,6 +9,14 @@ export type AdminUpdate = {
 
 export const RECENT_ADMIN_UPDATES: AdminUpdate[] = [
   {
+    date: "2026-12-31",
+    version: "Warehouse scanner-session recovery — source only",
+    area: "Missing scanner token during protected Warehouse actions",
+    platform: "Admin/Warehouse Check-In, consolidation, and bulk workflow",
+    summary: "Warehouse now detects when the current tab lacks a scanner-session token and asks before initializing one, warning that this replaces the account's active scanner session on another device. It stores the returned token and uses it for protected Check-In, consolidation, and bulk workflow requests; existing tokens are reused and server-side permissions remain enforced. Four focused local regression checks, seven repository tests, three scanner-session expiry tests, TypeScript, and the production build passed. No authenticated live workflow request, shipment write, or production database change was performed. This records source on the fix branch only, not a production deployment.",
+    reference: "this commit: Initialize Warehouse scanner session before protected workflow actions",
+  },
+  {
     date: "2026-12-30",
     version: "Invoice rollout compatibility — source only",
     area: "Receiving production-schema compatibility",

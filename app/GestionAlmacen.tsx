@@ -82,6 +82,57 @@ import {
 import { getConfiguredBillableInvoiceItems } from "../lib/invoice-catalog-pricing";
 import type { WorkflowBillingPricing } from "../lib/workflow-billing";
 import { applyShipmentVisibility, visibleShipments } from "../lib/shipment-visibility";
+import { ensureScannerSessionToken } from "../lib/scanner-session-client";
+
+async function getScannerWorkflowHeaders(isEs: boolean): Promise<Record<string, string> | null> {
+  const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+  if (sessionError) throw sessionError;
+  const refreshToken = sessionData.session?.refresh_token;
+  let accessToken = sessionData.session?.access_token || "";
+  if (!refreshToken || !accessToken) {
+    throw new Error(isEs ? "La sesión del personal expiró. Inicia sesión de nuevo." : "Your staff sign-in session expired. Sign in again.");
+  }
+
+  const scannerSession = await ensureScannerSessionToken(
+    typeof window !== "undefined" ? window.sessionStorage.getItem("caribex_scanner_session") : null,
+    () => window.confirm(isEs
+      ? "No hay una sesión de escáner activa en esta pestaña. ¿Iniciar una aquí? Esto cerrará la sesión de escáner activa en cualquier otro dispositivo que use esta misma cuenta de personal."
+      : "There is no scanner session active in this tab. Start one here? This will sign out any active scanner session on another device using this same staff account."),
+    async () => {
+      const response = await fetch("/api/scanner-auth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          refresh_token: refreshToken,
+          device_label: "Caribex Warehouse",
+          device_platform: typeof navigator !== "undefined" ? navigator.platform || "web" : "web",
+          app_version: "web",
+        }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      const scannerAuthSession = payload.session;
+      if (!response.ok || !scannerAuthSession?.access_token || !scannerAuthSession?.refresh_token || !scannerAuthSession?.scanner_session_token) {
+        throw new Error(payload.error || (isEs ? "No se pudo iniciar la sesión de escáner." : "Could not start the scanner session."));
+      }
+
+      const { error: setSessionError } = await supabase.auth.setSession({
+        access_token: scannerAuthSession.access_token,
+        refresh_token: scannerAuthSession.refresh_token,
+      });
+      if (setSessionError) throw setSessionError;
+      accessToken = scannerAuthSession.access_token;
+      window.sessionStorage.setItem("caribex_scanner_session", scannerAuthSession.scanner_session_token);
+      return scannerAuthSession.scanner_session_token;
+    },
+  );
+
+  if (!scannerSession) return null;
+  return {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${accessToken}`,
+    "x-scanner-session": scannerSession,
+  };
+}
 
 const EXTRA_CHARGE_OPTIONS = [
   "Storage fees (daily)",
@@ -3352,15 +3403,11 @@ export default function GestionAlmacen() {
         return;
       }
       try {
-        const { data: sessionData } = await supabase.auth.getSession();
-        const scannerSession = typeof window !== "undefined" ? window.sessionStorage.getItem("caribex_scanner_session") || "" : "";
+        const headers = await getScannerWorkflowHeaders(isEs);
+        if (!headers) return;
         const response = await fetch("/api/scanner-workflow/consolidate", {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${sessionData.session?.access_token || ""}`,
-            "x-scanner-session": scannerSession,
-          },
+          headers,
           body: JSON.stringify({
             box_id: mainPackageId,
             child_ids: childBillingPayload.map((child: any) => child.id),
@@ -3381,14 +3428,8 @@ export default function GestionAlmacen() {
     }
 
     try {
-      const { data: sessionData } = await supabase.auth.getSession();
-      const token = sessionData.session?.access_token || "";
-      const scannerSession = typeof window !== "undefined" ? window.sessionStorage.getItem("caribex_scanner_session") || "" : "";
-      const headers = {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-        "x-scanner-session": scannerSession,
-      };
+      const headers = await getScannerWorkflowHeaders(isEs);
+      if (!headers) return;
       const receivingResponse = await fetch("/api/scanner-workflow/receiving", {
         method: "PATCH",
         headers,
@@ -3523,15 +3564,11 @@ const handlePackageCreated = (pkg: Package) => {
       : `Create a container and move ${checkInPackages.length} shipment(s) from Check In to In-Transit?`;
     if (!window.confirm(confirmText)) return;
     try {
-      const { data: sessionData } = await supabase.auth.getSession();
-      const scannerSession = typeof window !== "undefined" ? window.sessionStorage.getItem("caribex_scanner_session") || "" : "";
+      const headers = await getScannerWorkflowHeaders(isEs);
+      if (!headers) return;
       const response = await fetch("/api/scanner-workflow/bulk", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${sessionData.session?.access_token || ""}`,
-          "x-scanner-session": scannerSession,
-        },
+        headers,
         body: JSON.stringify({ next_key: "IN_TRANSIT" }),
       });
       const payload = await response.json().catch(() => ({}));
