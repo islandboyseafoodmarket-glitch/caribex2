@@ -9,6 +9,14 @@ export type AdminUpdate = {
 
 export const RECENT_ADMIN_UPDATES: AdminUpdate[] = [
   {
+    date: "2027-01-01",
+    version: "CRM v1.0.11 — source only",
+    area: "Staff CRM payment balance verification",
+    platform: "Staff and Admin CRM",
+    summary: "The Staff CRM now excludes consolidated child packages and rows without a saved billing total before requesting payment balances, matching the Admin invoice scope. The CRM error banner now shows the API's specific safe error message so staff can tell what failed. TypeScript, all seven configured tests, and the production build passed. No payment or shipment records were changed; this is source only and is not a production deployment.",
+    reference: "this commit: Fix Staff CRM payment balance verification",
+  },
+  {
     date: "2026-12-31",
     version: "Migration ledger reconciliation — source correction",
     area: "Local Supabase migrations and production ledger",

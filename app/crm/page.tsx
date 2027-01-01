@@ -76,6 +76,33 @@ type Invoice = {
   customer_invoice_note?: string | null;
 };
 
+const INVOICE_CHECKIN_BATCH_SIZE = 200;
+const INVOICE_CHECKIN_PAGE_SIZE = 500;
+
+async function loadLatestInvoiceParents(invoiceIds: string[]): Promise<Map<string, string | null>> {
+  const parentByPackage = new Map<string, string | null>();
+  for (let offset = 0; offset < invoiceIds.length; offset += INVOICE_CHECKIN_BATCH_SIZE) {
+    const batch = invoiceIds.slice(offset, offset + INVOICE_CHECKIN_BATCH_SIZE);
+    for (let pageOffset = 0; ; pageOffset += INVOICE_CHECKIN_PAGE_SIZE) {
+      const { data, error } = await supabase
+        .from("paquetes_checkin")
+        .select("paquete_id, parent_box_id, creado_en, id")
+        .in("paquete_id", batch)
+        .order("creado_en", { ascending: false })
+        .order("id", { ascending: false })
+        .range(pageOffset, pageOffset + INVOICE_CHECKIN_PAGE_SIZE - 1);
+      if (error) throw error;
+      for (const row of data || []) {
+        const packageId = String(row.paquete_id || "");
+        if (!packageId || parentByPackage.has(packageId)) continue;
+        parentByPackage.set(packageId, row.parent_box_id == null ? null : String(row.parent_box_id));
+      }
+      if (!data || data.length < INVOICE_CHECKIN_PAGE_SIZE) break;
+    }
+  }
+  return parentByPackage;
+}
+
 function CrmWorkspace() {
   const router = useRouter();
   const [clientes, setClientes] = useState<Customer[]>([]);
@@ -239,9 +266,13 @@ function CrmWorkspace() {
         .from("paquetes_registro")
         .select("id, tracking, estado, invoice_number, nombre_paqueteria, tipo_paquete, contenido, billing_subtotal, billing_tax, billing_total, approval_status, invoice_status, invoice_sent_at, payment_method, payment_reference, payment_notes, payment_date, customer_invoice_note, creado_en, numero_cliente_id, numero_cliente:numero_cliente_id (id, numero_cliente, nombre, email)")
         .or("estado.ilike.%descargado%,estado.ilike.%entregado%")
+        .not("billing_total", "is", null)
         .order("creado_en", { ascending: false });
       if (error) throw error;
-      const mapped: Invoice[] = visibleShipments<any>(data).map((row: any) => ({
+      const invoiceRows = visibleShipments<any>(data);
+      const invoiceIds = invoiceRows.map((row: any) => String(row.id)).filter(Boolean);
+      const parentByPackage = await loadLatestInvoiceParents(invoiceIds);
+      const mapped: Invoice[] = invoiceRows.filter((row: any) => !parentByPackage.get(String(row.id))).map((row: any) => ({
         id: String(row.id),
         tracking: String(row.tracking || "-"),
         invoice_number: row.invoice_number ?? null,
